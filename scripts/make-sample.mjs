@@ -4,7 +4,7 @@ import writeXlsxFile from "write-excel-file/node";
 
 const customers = ["Butik Norr", "Grossist Syd", "Restaurang Öst", "Café Väst", "Livs Centrum"];
 
-// [product, cartons per customer for Mon..Thu]
+// [product, cartons per customer for Mon..Thu]; Fri..Sun are derived below
 const products = [
   ["Hummus Classic 500 g", [[100, 50, 30, 0, 20], [80, 40, 0, 10, 20], [60, 0, 30, 0, 10], [120, 60, 20, 10, 30]]],
   ["Hummus Chili 250 g", [[40, 20, 0, 0, 10], [0, 20, 0, 0, 0], [30, 0, 0, 5, 10], [40, 20, 0, 0, 10]]],
@@ -22,7 +22,11 @@ const newOnThursday = ["Hummus Pesto 250 g", [0, 15, 0, 0, 5]];
 // Cartons the production manager has already reported (only Monday so far).
 const producedMonday = { "Hummus Classic 500 g": 200, "Falafel 1 kg": 150 };
 
-const days = ["Måndag", "Tisdag", "Onsdag", "Torsdag"];
+const days = ["Måndag", "Tisdag", "Onsdag", "Torsdag", "Fredag", "Lördag", "Söndag"];
+// Weekend days: smaller orders (Fri = half of Monday, Sat/Sun = half of Tuesday/Wednesday).
+for (const [, perDay] of products) {
+  perDay.push(perDay[0].map((n) => Math.round(n / 2)), perDay[1].map((n) => Math.round(n / 2)), perDay[2].map((n) => Math.round(n / 2)));
+}
 const bold = (value) => ({ value, fontWeight: "bold" });
 const num = (n) => (n === 0 ? null : n); // empty cell instead of 0, like a real sheet
 

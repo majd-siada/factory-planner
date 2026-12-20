@@ -20,7 +20,7 @@ export interface SchedulerState {
 export function isDue(now: Date, settings: Settings, state: SchedulerState): boolean {
   if (!settings.autoRun) return false;
   const { date, time } = factoryNow(now);
-  if (!isWorkingDay(date)) return false; // runs Mon-Thu; Thursday plans Monday
+  if (!isWorkingDay(date)) return false; // runs on working days (all 7 days by default)
   if (time < settings.runTime) return false; // "HH:MM" strings compare correctly
   if (state.doneDate === date) return false;
   const attempts = state.attemptsDate === date ? state.attempts : 0;

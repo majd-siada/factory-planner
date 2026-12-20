@@ -19,7 +19,7 @@ describe("nextDateOnWeekday", () => {
 });
 
 describe("planFromUpload (trial)", () => {
-  it("defaults to the next working day and picks lines from product names", async () => {
+  it("defaults to tomorrow and picks lines from product names", async () => {
     const run = await planFromUpload(xlsx(), null, SUNDAY);
     expect(run.planDate).toBe("2026-12-21");
     expect(run.result!.problems).toEqual([]);
@@ -34,10 +34,10 @@ describe("planFromUpload (trial)", () => {
     expect(run.result!.lines[0].items.map((i) => i.product)).toContain("Hummus Pesto 250 g");
   });
 
-  it("plans Friday to Sunday too; a missing sheet is reported", async () => {
+  it("plans Friday to Sunday too", async () => {
     const sunday = await planFromUpload(xlsx(), "0", SUNDAY);
     expect(sunday.planDate).toBe("2026-12-27");
-    expect(sunday.result!.problems).toEqual([{ kind: "sheet_missing", sheet: "söndag" }]);
+    expect(sunday.result!.problems).toEqual([]);
     expect((await planFromUpload(xlsx(), "5", SUNDAY)).planDate).toBe("2026-12-25");
   });
 

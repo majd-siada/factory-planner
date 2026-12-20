@@ -13,9 +13,15 @@ describe("sample order file", () => {
     "Ompackning Oliver 1 kg": 4, "Ompackning Pitabröd 6-pack": 4,
   } as const;
 
-  it("has one sheet per working day", async () => {
+  it("has one sheet per day of the week", async () => {
     const wb = await source.read();
-    expect(wb.sheets.map((s) => s.name)).toEqual(["Måndag", "Tisdag", "Onsdag", "Torsdag"]);
+    expect(wb.sheets.map((s) => s.name)).toEqual(["Måndag", "Tisdag", "Onsdag", "Torsdag", "Fredag", "Lördag", "Söndag"]);
+  });
+
+  it("plans Saturday (half of Tuesday's orders)", async () => {
+    const plan = planForWeekday((await source.read()).sheets, 6, lines);
+    expect(plan.problems).toEqual([]);
+    expect(plan.lines[0].items[0]).toEqual({ product: "Hummus Classic 500 g", cartons: 75 }); // (80+40+10+20)/2
   });
 
   it("plans Monday: sums customers and subtracts produced", async () => {

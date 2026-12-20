@@ -2,22 +2,27 @@ import { describe, expect, it } from "vitest";
 import { addDays, factoryNow, isoWeek, nextWorkingDay } from "@/lib/dates";
 import { buildPlan, parseCartons, parseDaySheet, planForWeekday, findDaySheet } from "@/lib/planning";
 
-describe("nextWorkingDay (Mon-Thu working week)", () => {
-  // 2026-12-21 is a Monday
-  it.each([
-    ["2026-12-21", "2026-12-22"], // Mon -> Tue
-    ["2026-12-22", "2026-12-23"], // Tue -> Wed
-    ["2026-12-23", "2026-12-24"], // Wed -> Thu
-    ["2026-12-24", "2026-12-28"], // Thu -> next Mon
-    ["2026-12-25", "2026-12-28"], // Fri -> Mon
-    ["2026-12-26", "2026-12-28"], // Sat -> Mon
-    ["2026-12-27", "2026-12-28"], // Sun -> Mon
-  ])("%s -> %s", (from, to) => {
-    expect(nextWorkingDay(from)).toBe(to);
+describe("nextWorkingDay", () => {
+  it("is always tomorrow with the default 7-day week", () => {
+    expect(nextWorkingDay("2026-12-24")).toBe("2026-12-25"); // Thu -> Fri
+    expect(nextWorkingDay("2026-12-26")).toBe("2026-12-27"); // Sat -> Sun
+    expect(nextWorkingDay("2026-12-31")).toBe("2027-01-01"); // year boundary
   });
 
-  it("crosses a year boundary", () => {
-    expect(nextWorkingDay("2026-12-31")).toBe("2027-01-04"); // Thu -> Mon
+  // A shorter week still works if WORKING_DAYS is changed (e.g. back to Mon-Thu).
+  const monThu = [1, 2, 3, 4];
+  it.each([
+    ["2026-12-21", "2026-12-22"], // Mon -> Tue
+    ["2026-12-23", "2026-12-24"], // Wed -> Thu
+    ["2026-12-24", "2026-12-28"], // Thu -> next Mon
+    ["2026-12-27", "2026-12-28"], // Sun -> Mon
+    ["2026-12-31", "2027-01-04"], // Thu -> Mon across the year
+  ])("Mon-Thu week: %s -> %s", (from, to) => {
+    expect(nextWorkingDay(from, monThu)).toBe(to);
+  });
+
+  it("rejects an empty week", () => {
+    expect(() => nextWorkingDay("2026-12-21", [])).toThrow();
     expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
   });
 });

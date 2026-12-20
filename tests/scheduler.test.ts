@@ -13,10 +13,10 @@ describe("isDue", () => {
     expect(isDue(at("2026-12-21T16:30:00Z"), settings, fresh)).toBe(true); // catches up after a restart
   });
 
-  it("runs on Thursday (for Monday) but not Friday to Sunday", () => {
-    expect(isDue(at("2026-12-24T14:00:00Z"), settings, fresh)).toBe(true);
-    expect(isDue(at("2026-12-25T14:00:00Z"), settings, fresh)).toBe(false);
-    expect(isDue(at("2026-12-27T14:00:00Z"), settings, fresh)).toBe(false);
+  it("runs every day of the week, weekends included", () => {
+    for (const day of ["21", "22", "23", "24", "25", "26", "27"]) {
+      expect(isDue(at(`2026-12-${day}T14:00:00Z`), settings, fresh)).toBe(true);
+    }
   });
 
   it("does not run when turned off or already done today", () => {

@@ -38,7 +38,7 @@ Try it locally: `TRIAL_MODE=1 SITE_PASSWORD=test npm start`.
 
 ## Excel layout the app expects
 
-One sheet per working day, named `Måndag`/`Monday` … `Torsdag`/`Thursday`.
+One sheet per day, named `Måndag`/`Monday` … `Söndag`/`Sunday`.
 
 | Produkt | Customer A | Customer B | … | Producerat (optional) |
 |---|---|---|---|---|
@@ -46,7 +46,7 @@ One sheet per working day, named `Måndag`/`Monday` … `Torsdag`/`Thursday`.
 
 ## Rules
 
-1. Plan date = next working day (Mon–Thu; Thursday plans Monday), Stockholm time.
+1. Plan date = next working day, Stockholm time. All 7 days are working days (`WORKING_DAYS` in `src/lib/dates.ts`), so this is tomorrow.
 2. Read that weekday's sheet, sum cartons per product over all customers.
 3. Subtract `Producerat` if present (never below 0).
 4. Put each product on its line (set once under *Products & lines*).

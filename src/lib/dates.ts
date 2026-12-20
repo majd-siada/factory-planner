@@ -35,16 +35,21 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Working days are Monday to Thursday. */
-export function isWorkingDay(date: string): boolean {
-  const wd = weekdayOf(date);
-  return wd >= 1 && wd <= 4;
+/**
+ * The factory's working days (0 = Sunday ... 6 = Saturday).
+ * Majd, 2026-12-20: all 7 days. Change this list if the week gets shorter again.
+ */
+export const WORKING_DAYS: readonly number[] = [0, 1, 2, 3, 4, 5, 6];
+
+export function isWorkingDay(date: string, workingDays: readonly number[] = WORKING_DAYS): boolean {
+  return workingDays.includes(weekdayOf(date));
 }
 
-/** The first working day strictly after `date`. Thursday to Sunday -> Monday. */
-export function nextWorkingDay(date: string): string {
+/** The first working day strictly after `date` (with all 7 days: tomorrow). */
+export function nextWorkingDay(date: string, workingDays: readonly number[] = WORKING_DAYS): string {
+  if (workingDays.length === 0) throw new Error("No working days configured");
   let d = addDays(date, 1);
-  while (!isWorkingDay(d)) d = addDays(d, 1);
+  while (!isWorkingDay(d, workingDays)) d = addDays(d, 1);
   return d;
 }
 

@@ -57,7 +57,7 @@ export function isoWeek(date: string): number {
   return Math.ceil(((d.getTime() - yearStart) / 86400000 + 1) / 7);
 }
 
-/** The first date after `today` that falls on `weekday` (1 = Monday ... 4 = Thursday). */
+/** The first date after `today` that falls on `weekday` (0 = Sunday, 1 = Monday ... 6 = Saturday). */
 export function nextDateOnWeekday(today: string, weekday: number): string {
   if (weekday < 0 || weekday > 6) throw new Error(`Invalid weekday: ${weekday}`);
   let d = addDays(today, 1);

@@ -34,6 +34,13 @@ describe("planFromUpload (trial)", () => {
     expect(run.result!.lines[0].items.map((i) => i.product)).toContain("Hummus Pesto 250 g");
   });
 
+  it("plans Friday to Sunday too; a missing sheet is reported", async () => {
+    const sunday = await planFromUpload(xlsx(), "0", SUNDAY);
+    expect(sunday.planDate).toBe("2026-12-27");
+    expect(sunday.result!.problems).toEqual([{ kind: "sheet_missing", sheet: "söndag" }]);
+    expect((await planFromUpload(xlsx(), "5", SUNDAY)).planDate).toBe("2026-12-25");
+  });
+
   it.each([
     ["no file", null, "no_file"],
     ["wrong type", xlsx(sample, "orders.csv"), "not_xlsx"],

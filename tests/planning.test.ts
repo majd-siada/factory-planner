@@ -141,6 +141,9 @@ describe("planForWeekday", () => {
   it("finds sheets by Swedish or English weekday name, ignoring case and spaces", () => {
     expect(findDaySheet(sheets, 2)?.name).toBe(" TISDAG ");
     expect(findDaySheet([{ name: "Thursday" }], 4)?.name).toBe("Thursday");
+    expect(findDaySheet([{ name: "Lördag" }], 6)?.name).toBe("Lördag");
+    expect(findDaySheet([{ name: "Söndag" }, { name: "Sunday" }], 0)?.name).toBe("Söndag");
+    expect(findDaySheet([{ name: "Fredag" }], 5)?.name).toBe("Fredag");
   });
 
   it("plans only the requested day", () => {

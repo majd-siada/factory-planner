@@ -71,7 +71,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
           {tr.planDay}
           <select name="weekday" defaultValue="">
             <option value="">{tr.nextWorkingDayOption}</option>
-            {[1, 2, 3, 4].map((d) => <option key={d} value={d}>{tr.weekdays[d]}</option>)}
+            {[1, 2, 3, 4, 5, 6, 0].map((d) => <option key={d} value={d}>{tr.weekdays[d]}</option>)}
           </select>
         </label>
         <button type="submit" disabled={busy} aria-busy={busy}>{busy ? tr.working : tr.createPlan}</button>

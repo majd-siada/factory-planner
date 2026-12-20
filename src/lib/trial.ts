@@ -28,8 +28,10 @@ export async function planFromUpload(file: File | null, weekdayParam: string | n
   if (!file.name.toLowerCase().endsWith(".xlsx")) throw new UploadError("not_xlsx");
 
   const today = factoryNow(now).date;
-  const weekday = Number(weekdayParam);
-  const planDate = weekday >= 1 && weekday <= 4 ? nextDateOnWeekday(today, weekday) : nextWorkingDay(today);
+  // "0".."6" = a chosen weekday (0 = Sunday); empty = next working day.
+  const planDate = weekdayParam && /^[0-6]$/.test(weekdayParam)
+    ? nextDateOnWeekday(today, Number(weekdayParam))
+    : nextWorkingDay(today);
 
   let sheets;
   try {

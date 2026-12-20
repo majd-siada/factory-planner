@@ -1,8 +1,8 @@
 // The planning rules. Pure functions only (no files, no database), so they are
 // easy to test. See tests/planning.test.ts.
 //
-// Expected Excel layout: one sheet per working day, named after the weekday
-// (Swedish or English, e.g. "Måndag" or "Monday"). On each sheet:
+// Expected Excel layout: one sheet per day, named after the weekday
+// (Swedish or English, e.g. "Måndag" or "Monday"; all 7 days are recognised). On each sheet:
 //   row 1:     [any label] | customer 1 | customer 2 | ... | (optional) "Producerat"/"Produced"
 //   row 2...:  product name | cartons    | cartons    | ... | cartons already produced
 
@@ -41,13 +41,16 @@ const WEEKDAY_NAMES: Record<number, string[]> = {
   2: ["tisdag", "tuesday", "tis", "tue"],
   3: ["onsdag", "wednesday", "ons", "wed"],
   4: ["torsdag", "thursday", "tor", "thu"],
+  5: ["fredag", "friday", "fre", "fri"],
+  6: ["lördag", "lordag", "saturday", "lör", "sat"],
+  0: ["söndag", "sondag", "sunday", "sön", "sun"],
 };
 
 const PRODUCED_HEADERS = ["producerat", "produced"];
 
 const norm = (v: Cell) => (v === null || v === undefined ? "" : String(v).trim());
 
-/** Find the sheet for a weekday (1 = Monday ... 4 = Thursday) by its name. */
+/** Find the sheet for a weekday (0 = Sunday, 1 = Monday ... 6 = Saturday) by its name. */
 export function findDaySheet<T extends { name: string }>(sheets: T[], weekday: number): T | undefined {
   const names = WEEKDAY_NAMES[weekday] ?? [];
   return sheets.find((s) => names.includes(s.name.trim().toLowerCase()));

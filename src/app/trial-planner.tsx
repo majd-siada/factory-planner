@@ -12,6 +12,7 @@ interface PlanResponse {
   lines: { line: Line; items: PlanItem[] }[];
   totalCartons: number;
   problems: string[];
+  ruleText: string;
 }
 
 export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
@@ -74,6 +75,16 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
             {[1, 2, 3, 4, 5, 6, 0].map((d) => <option key={d} value={d}>{tr.weekdays[d]}</option>)}
           </select>
         </label>
+        <label>
+          {tr.orDate}
+          <input type="date" name="date" />
+        </label>
+        <label>
+          {tr.lookahead}
+          <select name="lookahead" defaultValue="1">
+            {tr.lookaheadOptions.map((label, n) => <option key={n} value={n}>{label}</option>)}
+          </select>
+        </label>
         <button type="submit" disabled={busy} aria-busy={busy}>{busy ? tr.working : tr.createPlan}</button>
         {plan && (
           <button type="button" className="button secondary" disabled={busy} onClick={() => void send("pdf")}>
@@ -88,7 +99,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
       {plan && (
         <section aria-live="polite">
           <h2 className="plan-title">{plan.title} · {tr.week} {plan.week}</h2>
-          <PlanView lines={plan.lines} totalCartons={plan.totalCartons} problems={plan.problems} labels={tr} />
+          <PlanView lines={plan.lines} totalCartons={plan.totalCartons} problems={plan.problems} ruleText={plan.ruleText} labels={tr} />
         </section>
       )}
     </>

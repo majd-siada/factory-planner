@@ -7,15 +7,21 @@ export interface PlanViewLabels {
   lineNames: Record<number, string>;
   product: string;
   cartons: string;
+  colStock: string;
+  colOrders: string;
+  colAhead: string;
+  colSuggested: string;
+  colPlanner: string;
   nothingOnLine: string;
   problems: string;
   total: string;
 }
 
-export function PlanView({ lines, totalCartons, problems, labels: tr }: {
+export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }: {
   lines: { line: Line; items: PlanItem[] }[];
   totalCartons: number;
   problems: string[];
+  ruleText: string;
   labels: PlanViewLabels;
 }) {
   return (
@@ -26,7 +32,8 @@ export function PlanView({ lines, totalCartons, problems, labels: tr }: {
           <ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
         </section>
       )}
-      <div className="lines">
+      <p className="muted small">{ruleText}</p>
+      <div className="lines wide">
         {lines.map(({ line, items }) => (
           <section key={line} className="card" aria-labelledby={`line-${line}`}>
             <h2 id={`line-${line}`}>{tr.line} {line} – {tr.lineNames[line]}</h2>
@@ -34,10 +41,26 @@ export function PlanView({ lines, totalCartons, problems, labels: tr }: {
               <p className="muted">{tr.nothingOnLine}</p>
             ) : (
               <table>
-                <thead><tr><th scope="col">{tr.product}</th><th scope="col" className="num">{tr.cartons}</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th scope="col">{tr.product}</th>
+                    <th scope="col" className="num">{tr.colStock}</th>
+                    <th scope="col" className="num">{tr.colOrders}</th>
+                    <th scope="col" className="num">{tr.colAhead}</th>
+                    <th scope="col" className="num">{tr.colSuggested}</th>
+                    <th scope="col" className="num">{tr.colPlanner}</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {items.map((i) => (
-                    <tr key={i.product}><td>{i.product}</td><td className="num">{i.cartons}</td></tr>
+                    <tr key={i.id}>
+                      <td>{i.product} <span className="muted small">{i.id}</span></td>
+                      <td className={`num plain${i.stock < 0 ? " negative" : ""}`}>{i.stock}</td>
+                      <td className="num plain">{i.orders}</td>
+                      <td className="num plain">{i.ordersAhead}</td>
+                      <td className="num">{i.cartons}</td>
+                      <td className="num plain muted">{i.plannerPlan || "–"}</td>
+                    </tr>
                   ))}
                 </tbody>
               </table>

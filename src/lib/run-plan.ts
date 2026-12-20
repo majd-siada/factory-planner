@@ -1,16 +1,17 @@
 // One "plan run": read the order file, apply the rules, store the result.
 // Used by both the button and the daily schedule.
-import { factoryNow, nextWorkingDay, weekdayOf } from "./dates";
-import { getProductLines, insertPlanRun, type PlanRun } from "./db";
+import { factoryNow, nextWorkingDay } from "./dates";
+import { getProductLines, getSettings, insertPlanRun, type PlanRun } from "./db";
 import { getOrderSource } from "./order-source";
-import { planForWeekday } from "./planning";
+import { planForDate } from "./planning";
 
 export async function runPlan(trigger: PlanRun["trigger"], now: Date = new Date()): Promise<PlanRun["status"]> {
   const planDate = nextWorkingDay(factoryNow(now).date);
   const base = { createdAt: now.toISOString(), planDate, trigger };
   try {
     const workbook = await getOrderSource().read();
-    const result = planForWeekday(workbook.sheets, weekdayOf(planDate), getProductLines());
+    const lines = getProductLines();
+    const result = planForDate(workbook.sheets, planDate, (p) => lines[p.id], getSettings().lookaheadDays);
     insertPlanRun({ ...base, status: "ok", error: null, sourceLabel: workbook.label, sourceVersion: workbook.version, result });
     console.info(`[plan] ${trigger} run for ${planDate}: ${result.totalCartons} cartons, ${result.problems.length} problem(s)`);
     return "ok";

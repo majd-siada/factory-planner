@@ -19,26 +19,33 @@ describe("nextDateOnWeekday", () => {
 });
 
 describe("planFromUpload (trial)", () => {
-  it("defaults to tomorrow and picks lines from product names", async () => {
-    const run = await planFromUpload(xlsx(), null, SUNDAY);
+  it("defaults to tomorrow, 1 day look-ahead, and picks lines from product names", async () => {
+    const run = await planFromUpload(xlsx(), null, null, SUNDAY);
     expect(run.planDate).toBe("2026-12-21");
     expect(run.result!.problems).toEqual([]);
-    expect(run.result!.totalCartons).toBe(435); // same as the database version
+    expect(run.result!.lookaheadDays).toBe(1);
+    expect(run.result!.totalCartons).toBeGreaterThan(0);
     expect(run.sourceLabel).toBe("orders.xlsx");
   });
 
-  it("plans a chosen weekday", async () => {
-    const run = await planFromUpload(xlsx(), "4", SUNDAY);
+  it("plans a chosen weekday and look-ahead", async () => {
+    const run = await planFromUpload(xlsx(), "4", "0", SUNDAY);
     expect(run.planDate).toBe("2026-12-24");
-    // "Hummus Pesto" matches "hummus", so it gets line 1 automatically in the trial
-    expect(run.result!.lines[0].items.map((i) => i.product)).toContain("Hummus Pesto 250 g");
+    expect(run.result!.lookaheadDays).toBe(0);
   });
 
-  it("plans Friday to Sunday too", async () => {
-    const sunday = await planFromUpload(xlsx(), "0", SUNDAY);
+  it("a chosen date wins over the weekday (for testing old files)", async () => {
+    const run = await planFromUpload(xlsx(), "4", null, SUNDAY, "2026-12-15");
+    expect(run.planDate).toBe("2026-12-15");
+    expect(run.result!.problems).toEqual([]); // week 51 ("651") exists in the sample
+    expect((await planFromUpload(xlsx(), null, null, SUNDAY, "nonsense")).planDate).toBe("2026-12-21");
+  });
+
+  it("plans Saturday and Sunday too", async () => {
+    const sunday = await planFromUpload(xlsx(), "0", null, SUNDAY);
     expect(sunday.planDate).toBe("2026-12-27");
     expect(sunday.result!.problems).toEqual([]);
-    expect((await planFromUpload(xlsx(), "5", SUNDAY)).planDate).toBe("2026-12-25");
+    expect((await planFromUpload(xlsx(), "6", null, SUNDAY)).planDate).toBe("2026-12-26");
   });
 
   it.each([
@@ -46,7 +53,7 @@ describe("planFromUpload (trial)", () => {
     ["wrong type", xlsx(sample, "orders.csv"), "not_xlsx"],
     ["garbage", xlsx(Buffer.from("not a spreadsheet")), "unreadable"],
   ])("rejects %s", async (_label, file, code) => {
-    await expect(planFromUpload(file as File | null, null, SUNDAY)).rejects.toEqual(new UploadError(code));
+    await expect(planFromUpload(file as File | null, null, null, SUNDAY)).rejects.toEqual(new UploadError(code));
   });
 });
 

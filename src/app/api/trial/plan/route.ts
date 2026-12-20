@@ -18,7 +18,7 @@ export async function POST(request: Request) {
 
   let run;
   try {
-    run = await planFromUpload(file instanceof File ? file : null, String(form.get("weekday") ?? ""));
+    run = await planFromUpload(file instanceof File ? file : null, String(form.get("weekday") ?? ""), String(form.get("lookahead") ?? ""), new Date(), String(form.get("date") ?? ""));
   } catch (err) {
     if (err instanceof UploadError) return Response.json({ error: err.message }, { status: 400 });
     console.error("[trial] plan failed", err);
@@ -44,5 +44,6 @@ export async function POST(request: Request) {
     lines: result.lines,
     totalCartons: result.totalCartons,
     problems: result.problems.map((p) => tr.problem(p)),
+    ruleText: tr.ruleExplain(result.lookaheadDays),
   });
 }

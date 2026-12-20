@@ -50,15 +50,22 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
   const date = formatPlanDate(run.planDate, lang);
   text(`${tr.planFor} ${date}`, MARGIN, 18, bold);
   y -= 22;
-  text(`${tr.week} ${isoWeek(run.planDate)}`, MARGIN, 12, regular, rgb(0.35, 0.35, 0.35));
+  const result = run.result!;
+  text(`${tr.week} ${isoWeek(run.planDate)} \u00b7 ${tr.ruleExplain(result.lookaheadDays ?? 1)}`, MARGIN, 10, regular, rgb(0.35, 0.35, 0.35));
   y -= 30;
 
-  const result = run.result!;
+  // Right edges of the number columns.
+  const right = MARGIN + width - 8;
+  const COL = { suggested: right, ahead: right - 70, orders: right - 140, stock: right - 200 };
+  const fit = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}\u2026` : s);
   for (const { line, items } of result.lines) {
     ensureSpace(60);
     page.drawRectangle({ x: MARGIN, y: y - 6, width, height: 22, color: rgb(0.92, 0.92, 0.92) });
     text(`${tr.line} ${line} \u2013 ${tr.lineNames[line]}`, MARGIN + 8, 13, bold);
-    textRight(tr.cartons, MARGIN + width - 8, 11, bold);
+    textRight(tr.colStock, COL.stock, 9, bold);
+    textRight(tr.colOrders, COL.orders, 9, bold);
+    textRight(tr.colAhead, COL.ahead, 9, bold);
+    textRight(tr.colSuggested, COL.suggested, 9, bold);
     y -= 26;
     if (items.length === 0) {
       text(tr.nothingOnLine, MARGIN + 8, 11, regular, rgb(0.45, 0.45, 0.45));
@@ -66,8 +73,11 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
     }
     for (const item of items) {
       ensureSpace(18);
-      text(item.product, MARGIN + 8, 12);
-      textRight(String(item.cartons), MARGIN + width - 8, 12, bold);
+      text(fit(item.product, 44), MARGIN + 8, 10.5);
+      textRight(String(item.stock), COL.stock, 10.5);
+      textRight(String(item.orders), COL.orders, 10.5);
+      textRight(String(item.ordersAhead), COL.ahead, 10.5);
+      textRight(String(item.cartons), COL.suggested, 12, bold);
       y -= 6;
       page.drawLine({ start: { x: MARGIN, y }, end: { x: MARGIN + width, y }, thickness: 0.5, color: rgb(0.8, 0.8, 0.8) });
       y -= 14;

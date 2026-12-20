@@ -2,7 +2,7 @@
 // a few users; can move to PostgreSQL later if the app becomes multi-factory.
 import Database from "better-sqlite3";
 import path from "node:path";
-import type { Line, PlanResult } from "./planning";
+import { DEFAULT_LOOKAHEAD_DAYS, type Line, type PlanResult } from "./planning";
 
 const globalForDb = globalThis as unknown as { plannerDb?: Database.Database };
 
@@ -11,7 +11,7 @@ function open(): Database.Database {
   db.pragma("journal_mode = WAL");
   db.exec(`
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS product_lines (product TEXT PRIMARY KEY, line INTEGER NOT NULL CHECK (line BETWEEN 1 AND 4));
+    CREATE TABLE IF NOT EXISTS product_lines (product TEXT PRIMARY KEY /* article number */, line INTEGER NOT NULL CHECK (line BETWEEN 1 AND 4));
     CREATE TABLE IF NOT EXISTS plan_runs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       created_at TEXT NOT NULL,
@@ -36,8 +36,9 @@ export function db(): Database.Database {
 export interface Settings {
   runTime: string; // "HH:MM", factory time
   autoRun: boolean;
+  lookaheadDays: number; // also cover orders this many days ahead (0-3)
 }
-const DEFAULTS: Settings = { runTime: "15:00", autoRun: true };
+const DEFAULTS: Settings = { runTime: "15:00", autoRun: true, lookaheadDays: DEFAULT_LOOKAHEAD_DAYS };
 
 export function getSettings(): Settings {
   const rows = db().prepare("SELECT key, value FROM settings").all() as { key: string; value: string }[];
@@ -45,6 +46,7 @@ export function getSettings(): Settings {
   return {
     runTime: map.runTime ?? DEFAULTS.runTime,
     autoRun: map.autoRun === undefined ? DEFAULTS.autoRun : map.autoRun === "1",
+    lookaheadDays: map.lookaheadDays === undefined ? DEFAULTS.lookaheadDays : Number(map.lookaheadDays),
   };
 }
 
@@ -53,6 +55,7 @@ export function saveSettings(s: Settings): void {
   db().transaction(() => {
     put.run("runTime", s.runTime);
     put.run("autoRun", s.autoRun ? "1" : "0");
+    put.run("lookaheadDays", String(s.lookaheadDays));
   })();
 }
 

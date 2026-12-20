@@ -1,164 +1,236 @@
 // The planning rules. Pure functions only (no files, no database), so they are
 // easy to test. See tests/planning.test.ts.
 //
-// Expected Excel layout: one sheet per day, named after the weekday
-// (Swedish or English, e.g. "Måndag" or "Monday"; all 7 days are recognised). On each sheet:
-//   row 1:     [any label] | customer 1 | customer 2 | ... | (optional) "Producerat"/"Produced"
-//   row 2...:  product name | cartons    | cartons    | ... | cartons already produced
+// The factory's order file has ONE SHEET PER WEEK, named by the last digit of
+// the year + the week number (e.g. "250" = 2022 week 50, "301" = 2023 week 1;
+// "2652" with a 2-digit year is accepted too). On each sheet:
+//   - a header row with "Artikelnr" and "Artikel" (product id and name),
+//   - "Inv. Jeeves": stock at the start of the week (from the ERP),
+//   - for each day a block of columns:  Ordersum. | Saldo | Inv. | Plan <DAY> | customer | customer | ...
+//     where "Plan <DAY>" is what the planner intends to produce that day and the
+//     customer columns hold ordered cartons. The block ends at the next "Ordersum.".
+// Column positions change from week to week, so everything is found by header text.
+
+import { isoWeek, isoWeekYear, weekdayOf } from "./dates";
 
 export type Cell = string | number | boolean | Date | null | undefined;
+
+/** Default: also cover the next day's orders (gives a buffer, and Finland/Norway orders cannot be packed and shipped the same day). */
+export const DEFAULT_LOOKAHEAD_DAYS = 1;
 
 export type Line = 1 | 2 | 3 | 4;
 export const LINES: Line[] = [1, 2, 3, 4];
 
 export type Problem =
   | { kind: "sheet_missing"; sheet: string }
-  | { kind: "header_missing"; sheet: string }
+  | { kind: "header_missing"; sheet: string; column: string }
+  | { kind: "day_missing"; sheet: string; day: number }
   | { kind: "invalid_number"; row: number; product: string; column: string; value: string }
-  | { kind: "produced_exceeds"; product: string; ordered: number; produced: number }
   | { kind: "unknown_product"; product: string };
 
-export interface ProductTotal {
-  product: string;
-  ordered: number;
-  produced: number;
+export interface ProductRef {
+  id: string; // Artikelnr
+  name: string;
+}
+
+export interface DayFigures {
+  orders: number;
+  plan: number; // what the planner wrote in "Plan <DAY>"
+}
+
+export interface ProductWeek extends ProductRef {
+  startStock: number;
+  days: Partial<Record<number, DayFigures>>; // key = weekday, 0 = Sunday ... 6 = Saturday
 }
 
 export interface PlanItem {
+  id: string;
   product: string;
-  cartons: number;
+  cartons: number; // suggested production
+  stock: number; // expected stock at the start of the day
+  orders: number; // orders that day
+  ordersAhead: number; // orders in the look-ahead days
+  plannerPlan: number; // what the planner already wrote for that day
 }
 
 export interface PlanResult {
   lines: { line: Line; items: PlanItem[] }[];
   totalCartons: number;
-  products: string[]; // every product seen in the sheet, in file order
+  products: ProductRef[]; // every product on the sheet, in file order
+  lookaheadDays: number;
   problems: Problem[];
 }
 
-const WEEKDAY_NAMES: Record<number, string[]> = {
-  1: ["måndag", "mandag", "monday", "mån", "mon"],
-  2: ["tisdag", "tuesday", "tis", "tue"],
-  3: ["onsdag", "wednesday", "ons", "wed"],
-  4: ["torsdag", "thursday", "tor", "thu"],
-  5: ["fredag", "friday", "fre", "fri"],
-  6: ["lördag", "lordag", "saturday", "lör", "sat"],
-  0: ["söndag", "sondag", "sunday", "sön", "sun"],
-};
+// ---------- reading the weekly sheet ----------
 
-const PRODUCED_HEADERS = ["producerat", "produced"];
-
-const norm = (v: Cell) => (v === null || v === undefined ? "" : String(v).trim());
-
-/** Find the sheet for a weekday (0 = Sunday, 1 = Monday ... 6 = Saturday) by its name. */
-export function findDaySheet<T extends { name: string }>(sheets: T[], weekday: number): T | undefined {
-  const names = WEEKDAY_NAMES[weekday] ?? [];
-  return sheets.find((s) => names.includes(s.name.trim().toLowerCase()));
+/** Accepted sheet names for the week containing `date`, preferred first: ["652", "2652"] for 2026 week 52. */
+export function weekSheetNames(date: string): string[] {
+  const year = isoWeekYear(date);
+  const week = String(isoWeek(date)).padStart(2, "0");
+  return [`${year % 10}${week}`, `${String(year % 100).padStart(2, "0")}${week}`];
 }
 
-/** Read a cell as a carton count. Empty -> 0. Returns null if it is not a whole number >= 0. */
-export function parseCartons(v: Cell): number | null {
-  if (v === null || v === undefined) return 0;
-  if (typeof v === "string") {
-    const s = v.trim().replace(/\s/g, "");
-    if (s === "") return 0;
-    if (!/^\d+$/.test(s)) return null;
-    return Number(s);
-  }
-  if (typeof v === "number" && Number.isInteger(v) && v >= 0) return v;
+const DAY_PREFIXES: [RegExp, number][] = [
+  [/^m[åa]n/, 1],
+  [/^tis/, 2],
+  [/^ons/, 3],
+  [/^tor/, 4],
+  [/^fre/, 5],
+  [/^l[öo]r/, 6],
+  [/^s[öo]n/, 0],
+];
+
+const norm = (v: Cell) => (v === null || v === undefined ? "" : String(v).trim());
+const lower = (v: Cell) => norm(v).toLowerCase();
+
+/** "Plan MÅN" -> 1, "Plan Tis" -> 2 ... ; anything else -> null */
+export function planHeaderDay(header: Cell): number | null {
+  const m = /^plan\s+(.+)$/.exec(lower(header));
+  if (!m) return null;
+  for (const [re, day] of DAY_PREFIXES) if (re.test(m[1])) return day;
   return null;
 }
 
-/** Sum ordered cartons per product across all customers, and read the produced column. */
-export function parseDaySheet(sheetName: string, rows: Cell[][]): { totals: ProductTotal[]; problems: Problem[] } {
+/** Read a cell as cartons. Empty -> 0. Returns null if it is not a number >= 0. */
+export function parseCartons(v: Cell): number | null {
+  if (v === null || v === undefined) return 0;
+  if (typeof v === "string") {
+    const s = v.trim().replace(/\s/g, "").replace(",", ".");
+    if (s === "") return 0;
+    if (!/^\d+(\.\d+)?$/.test(s)) return null;
+    return Number(s);
+  }
+  if (typeof v === "number" && Number.isFinite(v) && v >= 0) return v;
+  return null;
+}
+
+export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: ProductWeek[]; problems: Problem[] } {
   const problems: Problem[] = [];
-  const headerIndex = rows.findIndex((r) => r.some((c) => norm(c) !== ""));
-  if (headerIndex === -1) return { totals: [], problems: [{ kind: "header_missing", sheet: sheetName }] };
+  const headerIndex = rows.findIndex((r) => r.some((c) => lower(c) === "artikelnr"));
+  if (headerIndex === -1) return { products: [], problems: [{ kind: "header_missing", sheet: sheetName, column: "Artikelnr" }] };
+  const header = rows[headerIndex];
+  const find = (test: (h: string) => boolean) => header.findIndex((c) => test(lower(c)));
 
-  const header = rows[headerIndex].map(norm);
-  let producedCol = -1;
-  const customerCols: number[] = [];
-  header.forEach((h, i) => {
-    if (i === 0 || h === "") return;
-    if (PRODUCED_HEADERS.includes(h.toLowerCase())) producedCol = i;
-    else customerCols.push(i);
+  const idCol = find((h) => h === "artikelnr");
+  const nameCol = find((h) => h === "artikel");
+  const stockCol = find((h) => /^inv\.?\s*jeeves/.test(h));
+  if (nameCol === -1) problems.push({ kind: "header_missing", sheet: sheetName, column: "Artikel" });
+  if (stockCol === -1) problems.push({ kind: "header_missing", sheet: sheetName, column: "Inv. Jeeves" });
+  if (nameCol === -1) return { products: [], problems };
+
+  // Day blocks: from each "Plan <DAY>" column, customers run until the next "Ordersum." column.
+  const blocks: { day: number; planCol: number; customerCols: number[] }[] = [];
+  header.forEach((h, col) => {
+    const day = planHeaderDay(h);
+    if (day === null) return;
+    const end = header.findIndex((c, i) => i > col && lower(c).startsWith("ordersum"));
+    const customerCols: number[] = [];
+    if (end !== -1) for (let i = col + 1; i < end; i++) if (norm(header[i]) !== "") customerCols.push(i);
+    blocks.push({ day, planCol: col, customerCols });
   });
-  if (customerCols.length === 0) return { totals: [], problems: [{ kind: "header_missing", sheet: sheetName }] };
 
-  const byProduct = new Map<string, ProductTotal>();
+  const products: ProductWeek[] = [];
   rows.slice(headerIndex + 1).forEach((row, offset) => {
-    const product = norm(row[0]);
-    if (product === "") return;
+    const id = norm(row[idCol]);
+    const name = norm(row[nameCol]);
+    if (id === "" || name === "") return; // notes and total rows have no article number
     const rowNumber = headerIndex + offset + 2; // as shown in Excel (1-based)
-    const total = byProduct.get(product) ?? { product, ordered: 0, produced: 0 };
-
     const read = (col: number): number => {
       const n = parseCartons(row[col]);
       if (n === null) {
-        problems.push({ kind: "invalid_number", row: rowNumber, product, column: header[col], value: norm(row[col]) });
+        problems.push({ kind: "invalid_number", row: rowNumber, product: name, column: norm(header[col]), value: norm(row[col]) });
         return 0;
       }
       return n;
     };
-
-    for (const col of customerCols) total.ordered += read(col);
-    if (producedCol !== -1) total.produced += read(producedCol);
-    byProduct.set(product, total);
+    const days: ProductWeek["days"] = {};
+    for (const b of blocks) {
+      days[b.day] = { plan: read(b.planCol), orders: b.customerCols.reduce((s, c) => s + read(c), 0) };
+    }
+    products.push({ id, name, startStock: stockCol === -1 ? 0 : read(stockCol), days });
   });
-
-  return { totals: [...byProduct.values()], problems };
+  return { products, problems };
 }
 
-/** Turn product totals into the plan: remaining cartons per product, grouped by line. */
-export function buildPlan(totals: ProductTotal[], productLines: Record<string, Line>): PlanResult {
-  const problems: Problem[] = [];
+// ---------- the suggestion rule ----------
+
+/** Monday-first position in the week: Mon = 0 ... Sun = 6. */
+const position = (weekday: number) => (weekday + 6) % 7;
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+/**
+ * Suggested production for one product on `weekday`:
+ *
+ *   expected stock = start stock + (planned production - orders) for each earlier day this week
+ *   need           = orders that day + orders in the next `lookaheadDays` days (same week)
+ *   suggestion     = need - expected stock, never below 0
+ *
+ * Earlier days use the planner's "Plan" numbers as production, because the
+ * file has no separate "produced" column.
+ */
+export function suggest(p: ProductWeek, weekday: number, lookaheadDays: number): Omit<PlanItem, "id" | "product"> {
+  const pos = position(weekday);
+  let stock = p.startStock;
+  for (const d of WEEK_ORDER.slice(0, pos)) stock += (p.days[d]?.plan ?? 0) - (p.days[d]?.orders ?? 0);
+  const orders = p.days[weekday]?.orders ?? 0;
+  const ordersAhead = WEEK_ORDER.slice(pos + 1, pos + 1 + lookaheadDays).reduce((s, d) => s + (p.days[d]?.orders ?? 0), 0);
+  const cartons = Math.max(0, Math.ceil(orders + ordersAhead - stock));
+  return { cartons, stock, orders, ordersAhead, plannerPlan: p.days[weekday]?.plan ?? 0 };
+}
+
+/** Full rule: pick the week's sheet, read it, suggest production for `planDate`, group by line.
+ *  `lineFor` says which line a product is made on (saved settings, or a guess from the name in the trial). */
+export function planForDate(
+  sheets: { name: string; rows: Cell[][] }[],
+  planDate: string,
+  lineFor: (p: ProductRef) => Line | undefined,
+  lookaheadDays: number,
+): PlanResult {
+  const names = weekSheetNames(planDate);
+  const sheet = sheets.find((s) => names.includes(s.name.trim()));
+  const sheetName = names[0];
+  const empty = { lines: LINES.map((line) => ({ line, items: [] })), totalCartons: 0, products: [], lookaheadDays };
+  if (!sheet) return { ...empty, problems: [{ kind: "sheet_missing", sheet: sheetName }] };
+
+  const parsed = parseWeekSheet(sheet.name, sheet.rows);
+  const problems = [...parsed.problems];
+  const weekday = weekdayOf(planDate);
+  const dayInFile = parsed.products.some((p) => p.days[weekday] !== undefined);
+  if (parsed.products.length > 0 && !dayInFile && weekday >= 1 && weekday <= 5) {
+    problems.push({ kind: "day_missing", sheet: sheet.name, day: weekday });
+  }
+
   const lines = LINES.map((line) => ({ line, items: [] as PlanItem[] }));
-
-  for (const t of totals) {
-    if (t.produced > t.ordered) {
-      problems.push({ kind: "produced_exceeds", product: t.product, ordered: t.ordered, produced: t.produced });
-    }
-    const remaining = Math.max(0, t.ordered - t.produced);
-    if (remaining === 0) continue;
-
-    const line = productLines[t.product];
+  for (const p of parsed.products) {
+    const s = suggest(p, weekday, lookaheadDays);
+    if (s.cartons === 0 && s.plannerPlan === 0) continue;
+    const line = lineFor(p);
     if (!line) {
-      problems.push({ kind: "unknown_product", product: t.product });
+      problems.push({ kind: "unknown_product", product: `${p.name} (${p.id})` });
       continue;
     }
-    lines[line - 1].items.push({ product: t.product, cartons: remaining });
+    lines[line - 1].items.push({ id: p.id, product: p.name, ...s });
   }
 
   return {
     lines,
-    totalCartons: lines.reduce((sum, l) => sum + l.items.reduce((s, i) => s + i.cartons, 0), 0),
-    products: totals.map((t) => t.product),
+    totalCartons: lines.reduce((sum, l) => sum + l.items.reduce((t, i) => t + i.cartons, 0), 0),
+    products: parsed.products.map(({ id, name }) => ({ id, name })),
+    lookaheadDays,
     problems,
   };
 }
 
-/** Full rule: pick the sheet for the plan date's weekday, sum it, and build the plan. */
-export function planForWeekday(
-  sheets: { name: string; rows: Cell[][] }[],
-  weekday: number,
-  productLines: Record<string, Line>,
-): PlanResult {
-  const sheet = findDaySheet(sheets, weekday);
-  if (!sheet) {
-    const expected = WEEKDAY_NAMES[weekday]?.[0] ?? String(weekday);
-    return { lines: [], totalCartons: 0, products: [], problems: [{ kind: "sheet_missing", sheet: expected }] };
-  }
-  const parsed = parseDaySheet(sheet.name, sheet.rows);
-  const plan = buildPlan(parsed.totals, productLines);
-  return { ...plan, problems: [...parsed.problems, ...plan.problems] };
-}
-
-/** Pre-selects a line on the Products page. Only a suggestion: the planner confirms it. */
+/**
+ * Pre-selects a line from the product name. Matches the file's own groups
+ * (HUM&röror, FAL, Vitlök). Only a suggestion: the planner confirms it,
+ * except in the trial where nothing is saved.
+ */
 export function suggestLine(product: string): Line | undefined {
   const p = product.toLowerCase();
-  if (p.includes("hummus")) return 1;
-  if (p.includes("falafel")) return 2;
-  if (/(sås|sauce|dressing|tahini)/.test(p)) return 3;
   if (/(ompack|repack)/.test(p)) return 4;
+  if (/(falafel|burgare|borgare|smet|ärtröra fryst)/.test(p)) return 2;
+  if (/(sås|sauce|dressing|vinaigrette|vitlök pressad)/.test(p)) return 3;
+  if (/(hummus|hum |röra|gucamole|guacamole|tapenade)/.test(p)) return 1;
   return undefined;
 }

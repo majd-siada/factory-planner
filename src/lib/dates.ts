@@ -53,6 +53,13 @@ export function nextWorkingDay(date: string, workingDays: readonly number[] = WO
   return d;
 }
 
+/** The year an ISO week belongs to (the year of that week's Thursday). 2027-01-01 -> 2026. */
+export function isoWeekYear(date: string): number {
+  const d = toUtc(date);
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  return d.getUTCFullYear();
+}
+
 /** ISO 8601 week number (weeks start on Monday, week 1 holds the first Thursday). */
 export function isoWeek(date: string): number {
   const d = toUtc(date);

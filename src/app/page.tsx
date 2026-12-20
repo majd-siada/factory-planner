@@ -55,6 +55,7 @@ export default async function HomePage() {
           lines={run.result.lines}
           totalCartons={run.result.totalCartons}
           problems={run.result.problems.map((p) => tr.problem(p))}
+          ruleText={tr.ruleExplain(run.result.lookaheadDays ?? 1)}
           labels={tr}
         />
       )}

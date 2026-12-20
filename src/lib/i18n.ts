@@ -6,6 +6,8 @@ export type Lang = "sv" | "en";
 export const LANGS: Lang[] = ["sv", "en"];
 export const isLang = (v: unknown): v is Lang => v === "sv" || v === "en";
 
+const SV_DAYS: Record<number, string> = { 1: "MÅN", 2: "Tis", 3: "Ons", 4: "TOR", 5: "FRE", 6: "Lör", 0: "Sön" };
+
 const sv = {
   appName: "Produktionsplan",
   navPlan: "Plan",
@@ -26,6 +28,14 @@ const sv = {
   lineNames: { 1: "Hummus", 2: "Falafel", 3: "Såser", 4: "Ompackning" } as Record<number, string>,
   product: "Produkt",
   cartons: "Kartonger",
+  colStock: "Lager",
+  colOrders: "Order",
+  colAhead: "Order framåt",
+  colSuggested: "Förslag",
+  colPlanner: "Planerat i filen",
+  ruleExplain: (days: number) => `Förslag = order samma dag + order ${days} dag(ar) framåt - förväntat lager.`,
+  lookahead: "Täck även order för",
+  lookaheadOption: (n: number) => (n === 0 ? "Bara samma dag" : `${n} dag${n > 1 ? "ar" : ""} framåt`),
   total: "Totalt",
   nothingOnLine: "Inget att producera",
   problems: "Problem i filen",
@@ -47,7 +57,8 @@ const sv = {
   createdAt: "Skapad",
   trialTitle: "Testversion",
   trialIntro: "Ladda upp orderfilen (Excel) och välj vilken dag planen gäller. Filen sparas inte.",
-  trialLinesNote: "I testversionen väljs linjen utifrån produktnamnet (hummus \u2192 1, falafel \u2192 2, sås \u2192 3, ompackning \u2192 4).",
+  trialLinesNote: "I testversionen väljs linjen utifrån produktnamnet (hummus/röror \u2192 1, falafel/burgare \u2192 2, såser/pressad vitlök \u2192 3, ompackning \u2192 4). Produkter som inte känns igen visas som problem.",
+  orDate: "Eller ett datum",
   orderFileLabel: "Orderfil (.xlsx)",
   planDay: "Plan för",
   weekdays: { 1: "Måndag", 2: "Tisdag", 3: "Onsdag", 4: "Torsdag", 5: "Fredag", 6: "Lördag", 0: "Söndag" } as Record<number, string>,
@@ -62,10 +73,10 @@ const sv = {
   } as Record<string, string>,
   problem: (p: Problem): string => {
     switch (p.kind) {
-      case "sheet_missing": return `Fliken \u201d${p.sheet}\u201d saknas i filen.`;
-      case "header_missing": return `Fliken \u201d${p.sheet}\u201d saknar rubrikrad med kundnamn.`;
+      case "sheet_missing": return `Fliken \u201d${p.sheet}\u201d (år + vecka) saknas i filen.`;
+      case "header_missing": return `Fliken \u201d${p.sheet}\u201d saknar kolumnen \u201d${p.column}\u201d.`;
+      case "day_missing": return `Fliken \u201d${p.sheet}\u201d har ingen kolumn \u201dPlan ${SV_DAYS[p.day]}\u201d.`;
       case "invalid_number": return `Rad ${p.row}, ${p.product}, kolumn \u201d${p.column}\u201d: \u201d${p.value}\u201d är inte ett giltigt antal kartonger (räknas som 0).`;
-      case "produced_exceeds": return `${p.product}: producerat (${p.produced}) är mer än beställt (${p.ordered}).`;
       case "unknown_product": return `${p.product}: ingen linje vald. Välj linje under Produkter & linjer.`;
     }
   },
@@ -93,6 +104,14 @@ const en: Dict = {
   lineNames: { 1: "Hummus", 2: "Falafel", 3: "Sauces", 4: "Repacking" },
   product: "Product",
   cartons: "Cartons",
+  colStock: "Stock",
+  colOrders: "Orders",
+  colAhead: "Orders ahead",
+  colSuggested: "Suggested",
+  colPlanner: "Planned in file",
+  ruleExplain: (days: number) => `Suggested = orders that day + orders ${days} day(s) ahead - expected stock.`,
+  lookahead: "Also cover orders for",
+  lookaheadOption: (n: number) => (n === 0 ? "Same day only" : `${n} day${n > 1 ? "s" : ""} ahead`),
   total: "Total",
   nothingOnLine: "Nothing to produce",
   problems: "Problems in the file",
@@ -114,7 +133,8 @@ const en: Dict = {
   createdAt: "Created",
   trialTitle: "Trial version",
   trialIntro: "Upload the order file (Excel) and choose which day the plan is for. The file is not stored.",
-  trialLinesNote: "In the trial the line is chosen from the product name (hummus \u2192 1, falafel \u2192 2, sauce/sås \u2192 3, repacking \u2192 4).",
+  trialLinesNote: "In the trial the line is chosen from the product name (hummus/spreads \u2192 1, falafel/burgers \u2192 2, sauces/pressed garlic \u2192 3, repacking \u2192 4). Products it does not recognise are shown as problems.",
+  orDate: "Or a date",
   orderFileLabel: "Order file (.xlsx)",
   planDay: "Plan for",
   weekdays: { 1: "Monday", 2: "Tuesday", 3: "Wednesday", 4: "Thursday", 5: "Friday", 6: "Saturday", 0: "Sunday" },
@@ -129,10 +149,10 @@ const en: Dict = {
   },
   problem: (p: Problem): string => {
     switch (p.kind) {
-      case "sheet_missing": return `The sheet \u201c${p.sheet}\u201d is missing from the file.`;
-      case "header_missing": return `The sheet \u201c${p.sheet}\u201d has no header row with customer names.`;
+      case "sheet_missing": return `The sheet \u201c${p.sheet}\u201d (year + week) is missing from the file.`;
+      case "header_missing": return `The sheet \u201c${p.sheet}\u201d has no \u201c${p.column}\u201d column.`;
+      case "day_missing": return `The sheet \u201c${p.sheet}\u201d has no \u201cPlan ${SV_DAYS[p.day]}\u201d column.`;
       case "invalid_number": return `Row ${p.row}, ${p.product}, column \u201c${p.column}\u201d: \u201c${p.value}\u201d is not a valid number of cartons (counted as 0).`;
-      case "produced_exceeds": return `${p.product}: produced (${p.produced}) is more than ordered (${p.ordered}).`;
       case "unknown_product": return `${p.product}: no line chosen. Pick a line under Products & lines.`;
     }
   },
@@ -144,8 +164,8 @@ export function t(lang: Lang): Dict {
 
 /** Plain-text labels for the trial page (it runs in the browser, so no functions). */
 export function trialLabels(lang: Lang) {
-  const { problem: _problem, ...plain } = t(lang);
-  return plain;
+  const { problem: _problem, ruleExplain: _rule, lookaheadOption: _opt, ...plain } = t(lang);
+  return { ...plain, lookaheadOptions: [0, 1, 2, 3].map((n) => t(lang).lookaheadOption(n)) };
 }
 export type TrialLabels = ReturnType<typeof trialLabels>;
 

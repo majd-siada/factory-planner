@@ -80,3 +80,6 @@ select, input[type="time"] { font: inherit; padding: 6px 8px; border: 1px solid 
 .small { font-size: 0.85rem; }
 .plan-title { font-size: 1.3rem; margin: 24px 0 16px; }
 h1 .badge { vertical-align: middle; }
+td.num.plain { font-weight: 400; font-size: 0.95rem; }
+td.negative { color: var(--err-line); font-weight: 700; }
+.lines.wide { grid-template-columns: 1fr; }

@@ -40,7 +40,8 @@ export async function saveSettingsAction(formData: FormData) {
   blockInTrial();
   const runTime = String(formData.get("runTime") ?? "");
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(runTime)) redirect("/settings?error=time");
-  saveSettings({ runTime, autoRun: formData.get("autoRun") === "on" });
+  const lookahead = Number(formData.get("lookaheadDays"));
+  saveSettings({ runTime, autoRun: formData.get("autoRun") === "on", lookaheadDays: [0, 1, 2, 3].includes(lookahead) ? lookahead : 1 });
   revalidatePath("/settings");
   redirect("/settings?saved=1");
 }

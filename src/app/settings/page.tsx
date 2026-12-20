@@ -31,6 +31,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <input type="checkbox" name="autoRun" defaultChecked={s.autoRun} /> {tr.autoRun}
         </label>
         <p className="muted">{tr.autoRunHelp}</p>
+        <label>
+          {tr.lookahead}
+          <select name="lookaheadDays" defaultValue={s.lookaheadDays}>
+            {[0, 1, 2, 3].map((n) => <option key={n} value={n}>{tr.lookaheadOption(n)}</option>)}
+          </select>
+        </label>
+        <p className="muted">{tr.ruleExplain(s.lookaheadDays)}</p>
         <SubmitButton>{tr.save}</SubmitButton>
       </form>
       <section className="card">

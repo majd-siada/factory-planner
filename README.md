@@ -36,21 +36,26 @@ see the plan and download the PDF. Lines are guessed from product names
 
 Try it locally: `TRIAL_MODE=1 SITE_PASSWORD=test npm start`.
 
-## Excel layout the app expects
+## Excel layout the app expects (the factory's real order file)
 
-One sheet per day, named `Måndag`/`Monday` … `Söndag`/`Sunday`.
+One sheet per **week**, named last digit of year + ISO week (`250` = 2022 week 50; `2652` also works).
+Row with `Artikelnr` / `Artikel` headers; `Inv. Jeeves` = stock at the start of the week. Each day is a block:
 
-| Produkt | Customer A | Customer B | … | Producerat (optional) |
-|---|---|---|---|---|
-| Hummus Classic 500 g | 100 | 50 | … | 0 |
+| Ordersum. | Saldo | Inv. | Plan MÅN | customer | customer | … |
+|---|---|---|---|---|---|---|
+
+Columns move from week to week, so everything is found by header text.
 
 ## Rules
 
-1. Plan date = next working day, Stockholm time. All 7 days are working days (`WORKING_DAYS` in `src/lib/dates.ts`), so this is tomorrow.
-2. Read that weekday's sheet, sum cartons per product over all customers.
-3. Subtract `Producerat` if present (never below 0).
-4. Put each product on its line (set once under *Products & lines*).
-5. Show problems: missing sheet/header, invalid numbers, produced > ordered, product with no line.
+1. Plan date = tomorrow (all 7 days are working days), Stockholm time.
+2. Expected stock = `Inv. Jeeves` + (Plan − orders) for each earlier day of the week.
+3. **Suggested production** = orders that day + orders for the next N days (setting, default 1) − expected stock, never below 0.
+4. The planner's own `Plan` number for that day is shown next to the suggestion.
+5. Each product goes on its line by article number (set once under *Products & lines*; guessed from the name in the trial).
+6. Problems are listed: missing week sheet / column, invalid numbers, product with no line.
+
+Check against a real file (kept out of git): `REAL_ORDERS_FILE=/path/file.xlsx npx vitest run tests/real-file.test.ts`.
 
 ## Structure
 

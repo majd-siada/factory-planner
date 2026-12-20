@@ -5,10 +5,14 @@ import { getLang } from "@/lib/lang";
 import { LINES, suggestLine } from "@/lib/planning";
 import { SubmitButton } from "../submit-button";
 
+import { redirect } from "next/navigation";
+import { isTrialMode } from "@/lib/mode";
+
 export const dynamic = "force-dynamic";
 
 export default async function ProductsPage({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {
   const { saved } = await searchParams;
+  if (isTrialMode()) redirect("/"); // no saved settings in the trial
   const tr = t(await getLang());
   const assigned = getProductLines();
   // Products from the latest file read, plus any saved earlier that are not in today's sheet.

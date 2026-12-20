@@ -4,6 +4,7 @@ import "./globals.css";
 import { setLanguage } from "./actions";
 import { t, LANGS } from "@/lib/i18n";
 import { getLang } from "@/lib/lang";
+import { isTrialMode } from "@/lib/mode";
 
 export const metadata: Metadata = { title: "Produktionsplan" };
 
@@ -17,8 +18,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <span className="brand">{tr.appName}</span>
           <nav aria-label="Main">
             <Link href="/">{tr.navPlan}</Link>
-            <Link href="/products">{tr.navProducts}</Link>
-            <Link href="/settings">{tr.navSettings}</Link>
+            {!isTrialMode() && (
+              <>
+                <Link href="/products">{tr.navProducts}</Link>
+                <Link href="/settings">{tr.navSettings}</Link>
+              </>
+            )}
           </nav>
           <form action={setLanguage} className="lang">
             {LANGS.map((l) => (

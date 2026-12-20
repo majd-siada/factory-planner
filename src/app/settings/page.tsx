@@ -5,10 +5,14 @@ import { getLang } from "@/lib/lang";
 import { getOrderSource } from "@/lib/order-source";
 import { SubmitButton } from "../submit-button";
 
+import { redirect } from "next/navigation";
+import { isTrialMode } from "@/lib/mode";
+
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string }> }) {
   const { saved, error } = await searchParams;
+  if (isTrialMode()) redirect("/"); // no saved settings in the trial
   const tr = t(await getLang());
   const s = getSettings();
   const sourceLabel = await getOrderSource().read().then((w) => w.label, (e: Error) => `${e.message}`);

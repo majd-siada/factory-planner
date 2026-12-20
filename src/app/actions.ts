@@ -7,14 +7,22 @@ import { saveProductLines, saveSettings } from "@/lib/db";
 import { isLang } from "@/lib/i18n";
 import { LINES, type Line } from "@/lib/planning";
 import { runPlan } from "@/lib/run-plan";
+import { isTrialMode } from "@/lib/mode";
+
+// The trial stores nothing, so these actions are switched off there.
+function blockInTrial() {
+  if (isTrialMode()) redirect("/");
+}
 
 export async function createPlanNow() {
+  blockInTrial();
   await runPlan("manual");
   revalidatePath("/");
   redirect("/");
 }
 
 export async function saveLines(formData: FormData) {
+  blockInTrial();
   const lines: Record<string, Line | null> = {};
   for (const [key, value] of formData.entries()) {
     if (!key.startsWith("line:")) continue;
@@ -29,6 +37,7 @@ export async function saveLines(formData: FormData) {
 }
 
 export async function saveSettingsAction(formData: FormData) {
+  blockInTrial();
   const runTime = String(formData.get("runTime") ?? "");
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(runTime)) redirect("/settings?error=time");
   saveSettings({ runTime, autoRun: formData.get("autoRun") === "on" });

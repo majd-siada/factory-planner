@@ -1,15 +1,19 @@
 import { createPlanNow } from "./actions";
 import { isoWeek } from "@/lib/dates";
 import { latestPlanRun } from "@/lib/db";
-import { formatPlanDate, formatTimestamp, t } from "@/lib/i18n";
+import { formatPlanDate, formatTimestamp, t, trialLabels } from "@/lib/i18n";
 import { getLang } from "@/lib/lang";
 import { SubmitButton } from "./submit-button";
+import { PlanView } from "./plan-view";
+import { TrialPlanner } from "./trial-planner";
+import { isTrialMode } from "@/lib/mode";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const lang = await getLang();
   const tr = t(lang);
+  if (isTrialMode()) return <TrialPlanner lang={lang} tr={trialLabels(lang)} />;
   const run = latestPlanRun();
 
   return (
@@ -47,35 +51,12 @@ export default async function HomePage() {
       )}
 
       {run?.result && (
-        <>
-          {run.result.problems.length > 0 && (
-            <section className="alert warn" aria-labelledby="problems">
-              <h2 id="problems">{tr.problems}</h2>
-              <ul>{run.result.problems.map((p, i) => <li key={i}>{tr.problem(p)}</li>)}</ul>
-            </section>
-          )}
-
-          <div className="lines">
-            {run.result.lines.map(({ line, items }) => (
-              <section key={line} className="card" aria-labelledby={`line-${line}`}>
-                <h2 id={`line-${line}`}>{tr.line} {line} – {tr.lineNames[line]}</h2>
-                {items.length === 0 ? (
-                  <p className="muted">{tr.nothingOnLine}</p>
-                ) : (
-                  <table>
-                    <thead><tr><th scope="col">{tr.product}</th><th scope="col" className="num">{tr.cartons}</th></tr></thead>
-                    <tbody>
-                      {items.map((i) => (
-                        <tr key={i.product}><td>{i.product}</td><td className="num">{i.cartons}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </section>
-            ))}
-          </div>
-          <p className="total">{tr.total}: <strong>{run.result.totalCartons}</strong> {tr.cartons.toLowerCase()}</p>
-        </>
+        <PlanView
+          lines={run.result.lines}
+          totalCartons={run.result.totalCartons}
+          problems={run.result.problems.map((p) => tr.problem(p))}
+          labels={tr}
+        />
       )}
     </>
   );

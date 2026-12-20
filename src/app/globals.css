@@ -74,3 +74,9 @@ select, input[type="time"] { font: inherit; padding: 6px 8px; border: 1px solid 
 .form label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
 .form label.check { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
 .form button { align-self: flex-start; }
+
+.upload { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.upload label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.small { font-size: 0.85rem; }
+.plan-title { font-size: 1.3rem; margin: 24px 0 16px; }
+h1 .badge { vertical-align: middle; }

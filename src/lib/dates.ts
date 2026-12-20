@@ -56,3 +56,11 @@ export function isoWeek(date: string): number {
   const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
   return Math.ceil(((d.getTime() - yearStart) / 86400000 + 1) / 7);
 }
+
+/** The first date after `today` that falls on `weekday` (1 = Monday ... 4 = Thursday). */
+export function nextDateOnWeekday(today: string, weekday: number): string {
+  if (weekday < 0 || weekday > 6) throw new Error(`Invalid weekday: ${weekday}`);
+  let d = addDays(today, 1);
+  while (weekdayOf(d) !== weekday) d = addDays(d, 1);
+  return d;
+}

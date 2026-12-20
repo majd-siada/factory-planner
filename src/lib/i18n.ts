@@ -45,6 +45,21 @@ const sv = {
   orderFileHelp: "Just nu läses en lokal exempelfil. Kopplingen till OneDrive läggs till när företagets Microsoft 365-konto finns.",
   invalidTime: "Ange tid som TT:MM, t.ex. 15:00.",
   createdAt: "Skapad",
+  trialTitle: "Testversion",
+  trialIntro: "Ladda upp orderfilen (Excel) och välj vilken dag planen gäller. Filen sparas inte.",
+  trialLinesNote: "I testversionen väljs linjen utifrån produktnamnet (hummus \u2192 1, falafel \u2192 2, sås \u2192 3, ompackning \u2192 4).",
+  orderFileLabel: "Orderfil (.xlsx)",
+  planDay: "Plan för",
+  weekdays: { 1: "Måndag", 2: "Tisdag", 3: "Onsdag", 4: "Torsdag" } as Record<number, string>,
+  nextWorkingDayOption: "Nästa arbetsdag",
+  createPlan: "Skapa plan",
+  working: "Arbetar\u2026",
+  uploadErrors: {
+    no_file: "Välj en Excel-fil först.",
+    too_large: "Filen är för stor (max 4 MB).",
+    not_xlsx: "Filen måste vara en Excel-fil (.xlsx).",
+    unreadable: "Filen kunde inte läsas. Är det en giltig .xlsx-fil?",
+  } as Record<string, string>,
   problem: (p: Problem): string => {
     switch (p.kind) {
       case "sheet_missing": return `Fliken \u201d${p.sheet}\u201d saknas i filen.`;
@@ -97,6 +112,21 @@ const en: Dict = {
   orderFileHelp: "A local sample file is read for now. The OneDrive connection is added once the company's Microsoft 365 account exists.",
   invalidTime: "Enter the time as HH:MM, e.g. 15:00.",
   createdAt: "Created",
+  trialTitle: "Trial version",
+  trialIntro: "Upload the order file (Excel) and choose which day the plan is for. The file is not stored.",
+  trialLinesNote: "In the trial the line is chosen from the product name (hummus \u2192 1, falafel \u2192 2, sauce/sås \u2192 3, repacking \u2192 4).",
+  orderFileLabel: "Order file (.xlsx)",
+  planDay: "Plan for",
+  weekdays: { 1: "Monday", 2: "Tuesday", 3: "Wednesday", 4: "Thursday" },
+  nextWorkingDayOption: "Next working day",
+  createPlan: "Create plan",
+  working: "Working\u2026",
+  uploadErrors: {
+    no_file: "Choose an Excel file first.",
+    too_large: "The file is too large (max 4 MB).",
+    not_xlsx: "The file must be an Excel file (.xlsx).",
+    unreadable: "The file could not be read. Is it a valid .xlsx file?",
+  },
   problem: (p: Problem): string => {
     switch (p.kind) {
       case "sheet_missing": return `The sheet \u201c${p.sheet}\u201d is missing from the file.`;
@@ -111,6 +141,13 @@ const en: Dict = {
 export function t(lang: Lang): Dict {
   return lang === "en" ? en : sv;
 }
+
+/** Plain-text labels for the trial page (it runs in the browser, so no functions). */
+export function trialLabels(lang: Lang) {
+  const { problem: _problem, ...plain } = t(lang);
+  return plain;
+}
+export type TrialLabels = ReturnType<typeof trialLabels>;
 
 const locale = (lang: Lang) => (lang === "en" ? "en-GB" : "sv-SE");
 

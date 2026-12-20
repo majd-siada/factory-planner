@@ -21,6 +21,20 @@ Environment variables (all optional):
 | `ORDERS_FILE` | `data/sample-orders.xlsx` | Order workbook to read |
 | `DB_FILE` | `data/planner.db` | SQLite database file |
 | `DISABLE_SCHEDULER` | unset | `1` turns off the daily automatic run |
+| `TRIAL_MODE` | on when `VERCEL=1` | Trial: upload Excel in the browser, nothing stored. `0` forces it off |
+| `SITE_PASSWORD` | unset | If set, the whole site asks for this password (browser login box, any user name) |
+
+## Trial on Vercel
+
+Trial mode needs no database and no scheduler: testers upload the order Excel, pick the day,
+see the plan and download the PDF. Lines are guessed from product names
+(hummus → 1, falafel → 2, sås/sauce → 3, ompack/repack → 4).
+
+1. vercel.com → sign up with GitHub → **Add New → Project** → import `factory-planner`.
+2. Before **Deploy**, open **Environment Variables** and add `SITE_PASSWORD` = a password of your choice.
+3. Deploy. Share the `*.vercel.app` link and the password.
+
+Try it locally: `TRIAL_MODE=1 SITE_PASSWORD=test npm start`.
 
 ## Excel layout the app expects
 

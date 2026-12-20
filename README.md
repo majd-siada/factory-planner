@@ -1,2 +1,57 @@
 # factory-planner
 Next-day production planner for a food factory. Reads weekly orders from a shared Excel file (OneDrive), sums cartons per product, assigns production lines and generates a printable PDF plan. Built with Next.js + TypeScript. Swedish/English UI.
+
+
+Reads the weekly order workbook and produces the **next working day's production plan**
+(product, line, cartons) as a screen and a PDF. Runs by button or automatically each day.
+
+## Run it
+
+```bash
+npm install
+npm run sample      # (re)creates data/sample-orders.xlsx
+npm run build && npm start   # http://127.0.0.1:3000
+npm test            # planning, file reading and scheduler tests
+```
+
+Environment variables (all optional):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ORDERS_FILE` | `data/sample-orders.xlsx` | Order workbook to read |
+| `DB_FILE` | `data/planner.db` | SQLite database file |
+| `DISABLE_SCHEDULER` | unset | `1` turns off the daily automatic run |
+
+## Excel layout the app expects
+
+One sheet per working day, named `Måndag`/`Monday` … `Torsdag`/`Thursday`.
+
+| Produkt | Customer A | Customer B | … | Producerat (optional) |
+|---|---|---|---|---|
+| Hummus Classic 500 g | 100 | 50 | … | 0 |
+
+## Rules
+
+1. Plan date = next working day (Mon–Thu; Thursday plans Monday), Stockholm time.
+2. Read that weekday's sheet, sum cartons per product over all customers.
+3. Subtract `Producerat` if present (never below 0).
+4. Put each product on its line (set once under *Products & lines*).
+5. Show problems: missing sheet/header, invalid numbers, produced > ordered, product with no line.
+
+## Structure
+
+- `src/lib/planning.ts` – the rules (pure functions, fully tested)
+- `src/lib/dates.ts` – working days, Stockholm clock, ISO week
+- `src/lib/order-source.ts` – where the workbook comes from (local file now, OneDrive/Graph later)
+- `src/lib/run-plan.ts` – one plan run (used by button and schedule)
+- `src/lib/scheduler.ts` + `instrumentation.ts` – daily automatic run with 3 retries
+- `src/lib/db.ts` – SQLite: settings, product→line, plan runs
+- `src/lib/pdf.ts` – PDF plan
+- `src/lib/i18n.ts` – Swedish / English texts
+- `src/app/` – pages: Plan, Products & lines, Settings
+
+## Not yet built (deferred)
+
+- Microsoft 365 sign-in and the OneDrive connector (needs the company account). Until then the app
+  has **no login**, so it listens on 127.0.0.1 only and must not be exposed to the internet.
+- Saving the PDF to OneDrive, automatic printing, hosting.

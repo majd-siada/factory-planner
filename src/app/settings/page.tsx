@@ -1,0 +1,39 @@
+import { saveSettingsAction } from "../actions";
+import { getSettings } from "@/lib/db";
+import { t } from "@/lib/i18n";
+import { getLang } from "@/lib/lang";
+import { getOrderSource } from "@/lib/order-source";
+import { SubmitButton } from "../submit-button";
+
+export const dynamic = "force-dynamic";
+
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string }> }) {
+  const { saved, error } = await searchParams;
+  const tr = t(await getLang());
+  const s = getSettings();
+  const sourceLabel = await getOrderSource().read().then((w) => w.label, (e: Error) => `${e.message}`);
+
+  return (
+    <>
+      <h1>{tr.navSettings}</h1>
+      {saved && <p className="alert ok" role="status">{tr.saved}</p>}
+      {error === "time" && <p className="alert error" role="alert">{tr.invalidTime}</p>}
+      <form action={saveSettingsAction} className="card form">
+        <label>
+          {tr.runTime}
+          <input type="time" name="runTime" defaultValue={s.runTime} required />
+        </label>
+        <label className="check">
+          <input type="checkbox" name="autoRun" defaultChecked={s.autoRun} /> {tr.autoRun}
+        </label>
+        <p className="muted">{tr.autoRunHelp}</p>
+        <SubmitButton>{tr.save}</SubmitButton>
+      </form>
+      <section className="card">
+        <h2>{tr.orderFile}</h2>
+        <p><code>{sourceLabel}</code></p>
+        <p className="muted">{tr.orderFileHelp}</p>
+      </section>
+    </>
+  );
+}

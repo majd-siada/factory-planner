@@ -1,0 +1,58 @@
+// Calendar helpers. Dates are plain "YYYY-MM-DD" strings so that time zones
+// never shift a day by accident. The factory's clock is Europe/Stockholm.
+
+export const FACTORY_TIME_ZONE = "Europe/Stockholm";
+
+/** Current date and time on the factory clock. */
+export function factoryNow(now: Date = new Date()): { date: string; time: string; weekday: number } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: FACTORY_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)!.value;
+  const date = `${get("year")}-${get("month")}-${get("day")}`;
+  return { date, time: `${get("hour")}:${get("minute")}`, weekday: weekdayOf(date) };
+}
+
+function toUtc(date: string): Date {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`Invalid date: ${date}`);
+  return new Date(`${date}T00:00:00Z`);
+}
+
+/** 0 = Sunday, 1 = Monday ... 6 = Saturday */
+export function weekdayOf(date: string): number {
+  return toUtc(date).getUTCDay();
+}
+
+export function addDays(date: string, days: number): string {
+  const d = toUtc(date);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Working days are Monday to Thursday. */
+export function isWorkingDay(date: string): boolean {
+  const wd = weekdayOf(date);
+  return wd >= 1 && wd <= 4;
+}
+
+/** The first working day strictly after `date`. Thursday to Sunday -> Monday. */
+export function nextWorkingDay(date: string): string {
+  let d = addDays(date, 1);
+  while (!isWorkingDay(d)) d = addDays(d, 1);
+  return d;
+}
+
+/** ISO 8601 week number (weeks start on Monday, week 1 holds the first Thursday). */
+export function isoWeek(date: string): number {
+  const d = toUtc(date);
+  const wd = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - wd); // Thursday of this week
+  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
+  return Math.ceil(((d.getTime() - yearStart) / 86400000 + 1) / 7);
+}

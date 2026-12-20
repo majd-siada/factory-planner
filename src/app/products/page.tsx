@@ -1,0 +1,55 @@
+import { saveLines } from "../actions";
+import { getProductLines, latestPlanRun } from "@/lib/db";
+import { t } from "@/lib/i18n";
+import { getLang } from "@/lib/lang";
+import { LINES, suggestLine } from "@/lib/planning";
+import { SubmitButton } from "../submit-button";
+
+export const dynamic = "force-dynamic";
+
+export default async function ProductsPage({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {
+  const { saved } = await searchParams;
+  const tr = t(await getLang());
+  const assigned = getProductLines();
+  // Products from the latest file read, plus any saved earlier that are not in today's sheet.
+  const fromFile = latestPlanRun()?.result?.products ?? [];
+  const products = [...new Set([...fromFile, ...Object.keys(assigned)])];
+
+  return (
+    <>
+      <h1>{tr.navProducts}</h1>
+      <p className="muted">{tr.productsIntro}</p>
+      {saved && <p className="alert ok" role="status">{tr.savedAndReplanned}</p>}
+      {products.length === 0 ? (
+        <p>{tr.productsEmpty}</p>
+      ) : (
+        <form action={saveLines} className="card">
+          <table>
+            <thead><tr><th scope="col">{tr.product}</th><th scope="col">{tr.line}</th></tr></thead>
+            <tbody>
+              {products.map((p) => {
+                const current = assigned[p];
+                const isNew = !current;
+                return (
+                  <tr key={p} className={isNew ? "new" : ""}>
+                    <td>
+                      <label htmlFor={`line-${p}`}>{p}</label>
+                      {isNew && <span className="badge">{tr.isNew}</span>}
+                    </td>
+                    <td>
+                      <select id={`line-${p}`} name={`line:${p}`} defaultValue={current ?? suggestLine(p) ?? ""}>
+                        <option value="">{tr.notAssigned}</option>
+                        {LINES.map((l) => <option key={l} value={l}>{tr.line} {l} – {tr.lineNames[l]}</option>)}
+                      </select>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <SubmitButton>{tr.save}</SubmitButton>
+        </form>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,126 @@
+// Swedish and English texts. A plain dictionary is enough for two languages
+// and a handful of screens; no translation library needed.
+import type { Problem } from "./planning";
+
+export type Lang = "sv" | "en";
+export const LANGS: Lang[] = ["sv", "en"];
+export const isLang = (v: unknown): v is Lang => v === "sv" || v === "en";
+
+const sv = {
+  appName: "Produktionsplan",
+  navPlan: "Plan",
+  navProducts: "Produkter & linjer",
+  navSettings: "Inställningar",
+  planFor: "Produktionsplan för",
+  week: "vecka",
+  createNow: "Skapa plan nu",
+  downloadPdf: "Ladda ner PDF",
+  noPlanYet: "Ingen plan har skapats ännu. Tryck på \u201dSkapa plan nu\u201d.",
+  lastRun: "Senast skapad",
+  manual: "manuellt",
+  scheduled: "automatiskt",
+  source: "Källa",
+  fileVersion: "filversion",
+  runFailed: "Planen kunde inte skapas",
+  line: "Linje",
+  lineNames: { 1: "Hummus", 2: "Falafel", 3: "Såser", 4: "Ompackning" } as Record<number, string>,
+  product: "Produkt",
+  cartons: "Kartonger",
+  total: "Totalt",
+  nothingOnLine: "Inget att producera",
+  problems: "Problem i filen",
+  noProblems: "Inga problem hittades i filen.",
+  productsIntro: "Välj vilken linje varje produkt tillverkas på. Nya produkter är markerade. Förslag är förvalda men sparas först när du trycker Spara.",
+  productsEmpty: "Inga produkter ännu. Skapa en plan först så läses produkterna från filen.",
+  notAssigned: "Ingen linje",
+  isNew: "Ny",
+  save: "Spara",
+  saved: "Sparat.",
+  savedAndReplanned: "Sparat och planen har skapats om.",
+  runTime: "Daglig körtid (svensk tid)",
+  autoRun: "Skapa planen automatiskt måndag\u2013torsdag",
+  autoRunHelp: "Torsdagens körning skapar planen för måndag.",
+  language: "Språk",
+  orderFile: "Orderfil",
+  orderFileHelp: "Just nu läses en lokal exempelfil. Kopplingen till OneDrive läggs till när företagets Microsoft 365-konto finns.",
+  invalidTime: "Ange tid som TT:MM, t.ex. 15:00.",
+  createdAt: "Skapad",
+  problem: (p: Problem): string => {
+    switch (p.kind) {
+      case "sheet_missing": return `Fliken \u201d${p.sheet}\u201d saknas i filen.`;
+      case "header_missing": return `Fliken \u201d${p.sheet}\u201d saknar rubrikrad med kundnamn.`;
+      case "invalid_number": return `Rad ${p.row}, ${p.product}, kolumn \u201d${p.column}\u201d: \u201d${p.value}\u201d är inte ett giltigt antal kartonger (räknas som 0).`;
+      case "produced_exceeds": return `${p.product}: producerat (${p.produced}) är mer än beställt (${p.ordered}).`;
+      case "unknown_product": return `${p.product}: ingen linje vald. Välj linje under Produkter & linjer.`;
+    }
+  },
+};
+
+type Dict = typeof sv;
+
+const en: Dict = {
+  appName: "Production plan",
+  navPlan: "Plan",
+  navProducts: "Products & lines",
+  navSettings: "Settings",
+  planFor: "Production plan for",
+  week: "week",
+  createNow: "Create plan now",
+  downloadPdf: "Download PDF",
+  noPlanYet: "No plan has been created yet. Press \u201cCreate plan now\u201d.",
+  lastRun: "Last created",
+  manual: "manually",
+  scheduled: "automatically",
+  source: "Source",
+  fileVersion: "file version",
+  runFailed: "The plan could not be created",
+  line: "Line",
+  lineNames: { 1: "Hummus", 2: "Falafel", 3: "Sauces", 4: "Repacking" },
+  product: "Product",
+  cartons: "Cartons",
+  total: "Total",
+  nothingOnLine: "Nothing to produce",
+  problems: "Problems in the file",
+  noProblems: "No problems found in the file.",
+  productsIntro: "Choose which line each product is made on. New products are highlighted. Suggestions are pre-selected but only saved when you press Save.",
+  productsEmpty: "No products yet. Create a plan first and the products are read from the file.",
+  notAssigned: "No line",
+  isNew: "New",
+  save: "Save",
+  saved: "Saved.",
+  savedAndReplanned: "Saved and the plan was recreated.",
+  runTime: "Daily run time (Swedish time)",
+  autoRun: "Create the plan automatically Monday\u2013Thursday",
+  autoRunHelp: "Thursday's run creates the plan for Monday.",
+  language: "Language",
+  orderFile: "Order file",
+  orderFileHelp: "A local sample file is read for now. The OneDrive connection is added once the company's Microsoft 365 account exists.",
+  invalidTime: "Enter the time as HH:MM, e.g. 15:00.",
+  createdAt: "Created",
+  problem: (p: Problem): string => {
+    switch (p.kind) {
+      case "sheet_missing": return `The sheet \u201c${p.sheet}\u201d is missing from the file.`;
+      case "header_missing": return `The sheet \u201c${p.sheet}\u201d has no header row with customer names.`;
+      case "invalid_number": return `Row ${p.row}, ${p.product}, column \u201c${p.column}\u201d: \u201c${p.value}\u201d is not a valid number of cartons (counted as 0).`;
+      case "produced_exceeds": return `${p.product}: produced (${p.produced}) is more than ordered (${p.ordered}).`;
+      case "unknown_product": return `${p.product}: no line chosen. Pick a line under Products & lines.`;
+    }
+  },
+};
+
+export function t(lang: Lang): Dict {
+  return lang === "en" ? en : sv;
+}
+
+const locale = (lang: Lang) => (lang === "en" ? "en-GB" : "sv-SE");
+
+/** e.g. "måndag 21 december 2026" */
+export function formatPlanDate(date: string, lang: Lang): string {
+  return new Intl.DateTimeFormat(locale(lang), { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+    .format(new Date(`${date}T00:00:00Z`));
+}
+
+/** e.g. "2026-12-20 15:00" on the factory clock */
+export function formatTimestamp(iso: string): string {
+  return new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Stockholm" }).format(new Date(iso));
+}

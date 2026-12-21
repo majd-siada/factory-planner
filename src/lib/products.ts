@@ -25,6 +25,11 @@ export interface ProductInfo {
 }
 export type Register = Record<string, ProductInfo>; // key = article number
 
+/** Own entry only: an article number like "constructor" or "toString" must not resolve to an inherited member. */
+export function own(register: Register, id: string): ProductInfo | undefined {
+  return Object.hasOwn(register, id) ? register[id] : undefined;
+}
+
 /** Values filled in from the product name when the register has nothing yet. */
 export function defaultsFromName(name: string): ProductInfo {
   const spec = specFromName(name);
@@ -85,7 +90,7 @@ const round = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Register values win; empty fields fall back to what the name suggests. */
 export function resolveInfo(register: Register, id: string, name: string): ProductInfo {
-  const saved = register[id] ?? {};
+  const saved = own(register, id) ?? {};
   const defaults = defaultsFromName(name);
   const out: ProductInfo = { ...defaults };
   for (const [k, v] of Object.entries(saved)) if (v !== undefined && v !== "") (out as Record<string, unknown>)[k] = v;

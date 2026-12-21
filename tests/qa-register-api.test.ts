@@ -111,7 +111,7 @@ describe("422 never saves and never re-plans", () => {
 });
 
 describe("plan runs created by register edits", () => {
-  it.fails("BUG#R3 (remove .fails when fixed): editing cells does not grow plan_runs without bound (each edit stores a full plan)", async () => {
+  it("BUG#R3 (fixed): editing cells does not grow plan_runs without bound (each edit stores a full plan)", async () => {
     const n0 = runs();
     for (let i = 0; i < 25; i++) await item.PATCH(req("PATCH", { field: "reserve", value: String(i) }), ctx("100103"));
     expect(runs() - n0).toBeLessThan(5);
@@ -132,7 +132,7 @@ describe("trial mode keeps the register in the browser: every register route is 
 });
 
 describe("known bugs from the review pass", () => {
-  it.fails("BUG#R4 (remove .fails when fixed): editing the register must not erase the reserve of a product that is merely not in the row set", async () => {
+  it("BUG#R4 (fixed): editing the register must not erase the reserve of a product that is merely not in the row set", async () => {
     db.saveParams("123", { reserve: 500 }); // set on the dashboard side; 123 is on neither the sheet nor the register
     const r = await item.PATCH(req("PATCH", { field: "allergen", value: "Sesam" }), ctx("100104"));
     expect(r.status).toBe(200);

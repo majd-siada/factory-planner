@@ -37,3 +37,13 @@ describe("group override (normal mode)", () => {
     await expect(setGroupOverride(3 as never, "X", NOW)).rejects.toThrow();
   });
 });
+
+describe("override date", () => {
+  it("is stored for the date runPlan computes from the clock, even right after midnight and with no earlier run", async () => {
+    const lateNight = new Date("2026-12-21T23:30:00Z"); // 00:30 on 2026-12-22 in Stockholm: plan date is 2026-12-23
+    await setGroupOverride(1, "Small", lateNight);
+    expect(db.getGroupOverrides("2026-12-23")).toEqual({ 1: "Small" });
+    expect(db.getGroupOverrides("2026-12-22")).toEqual({});
+    await setGroupOverride(1, null, lateNight);
+  });
+});

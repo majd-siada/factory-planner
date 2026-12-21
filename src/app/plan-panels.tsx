@@ -110,7 +110,7 @@ export function NeedsManualAdd({ items, labels: tr }: { items: PlanItem[]; label
       {items.length === 0 ? <p className="muted">{tr.none}</p> : (
         <table>
           <thead><tr><th scope="col">{tr.product}</th><th scope="col" className="num">{tr.cartons}</th></tr></thead>
-          <tbody>{items.map((i) => <tr key={i.id}><th scope="row">{i.product} <span className="muted small">{i.id}</span></th><td className="num plain">{i.cartons}</td></tr>)}</tbody>
+          <tbody>{items.map((i) => <tr key={i.id}><th scope="row">{i.product} <span className="muted small">{i.id}</span></th><td className="num plain">{i.quantity ?? i.cartons}</td></tr>)}</tbody>
         </table>
       )}
     </section>

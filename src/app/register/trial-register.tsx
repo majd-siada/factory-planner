@@ -52,7 +52,7 @@ export function TrialRegister({ tr }: { tr: TrialLabels }) {
     writeTrialRegister(next);
     return null;
   };
-  const persistAdd: PersistAdd = async (all) => {
+  const persistAdd: PersistAdd = async (_row, all) => {
     setRows(all);
     writeTrialRegister(all);
     return null;

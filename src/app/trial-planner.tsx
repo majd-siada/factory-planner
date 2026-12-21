@@ -73,7 +73,14 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
       if (!res.ok) {
         // 413 comes from Vercel itself (request too large), not as JSON from our code.
         const body = res.status === 413 ? { error: "too_large" } : await res.json().catch(() => ({ error: "unreadable" }));
-        setError(tr.uploadErrors[body.error] ?? tr.uploadErrors.unreadable);
+        if (res.status === 422 && Array.isArray(body.errors) && body.errors.length > 0) {
+          // The register kept in this browser has invalid cells: say which ones.
+          const list = (body.errors as { id: string; field: string; code: string }[]).slice(0, 5)
+            .map((e) => `${e.id || "–"} · ${tr.regCols[e.field] ?? e.field}: ${tr.valErrors[e.code] ?? tr.valErrors.invalid}`).join("; ");
+          setError(`${tr.regPlanErrors} ${list} (${tr.navRegister})`);
+        } else {
+          setError(tr.uploadErrors[body.error] ?? tr.uploadErrors.unreadable);
+        }
         if (format === "json") setPlan(null);
         return;
       }

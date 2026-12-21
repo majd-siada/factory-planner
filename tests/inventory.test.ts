@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   capByCapacity, deriveDefaults, demandSeries, explain, firstExcessDate, firstShortageDate, forecastDemand, netRequirement, nextCycleDate,
-  percentile, productionDate, projectEndStock, projectStartStock, resolveParams, roundToBatch, rollOnHand, stockPosition, targetInventory,
+  palletSize, percentile, productionDate, projectEndStock, projectStartStock, resolveParams, roundToBatch, rollOnHand, stockPosition, targetInventory,
   targetSeries, weekdayAverages, EMPTY_PARAMS, type Movement,
 } from "@/lib/inventory";
 import type { ProductWeek } from "@/lib/planning";
@@ -109,6 +109,15 @@ describe("percentile and weekday averages", () => {
     const weeks = [week(1000), week(10, 4), week(30, 8)];
     expect(weekdayAverages(weeks, 2)).toEqual([6, 20, 0, 0, 0, 0, 0]);
     expect(weekdayAverages([], 4)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  });
+});
+
+describe("palletSize", () => {
+  it("ignores a stray quantity", () => {
+    expect(palletSize([288, 432, 576, 720, 144, 150])).toBe(144);
+    expect(palletSize([288, 432, 576])).toBe(144);
+    expect(palletSize([7, 11, 13])).toBe(1);
+    expect(palletSize([162, 162, 324])).toBe(162);
   });
 });
 

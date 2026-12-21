@@ -3,9 +3,9 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { saveProductLines, saveSettings } from "@/lib/db";
+import { saveRegister, saveSettings } from "@/lib/db";
 import { isLang } from "@/lib/i18n";
-import { LINES, type Line } from "@/lib/planning";
+import { sanitizeRegister } from "@/lib/products";
 import { runPlan } from "@/lib/run-plan";
 import { isTrialMode } from "@/lib/mode";
 
@@ -21,16 +21,16 @@ export async function createPlanNow() {
   redirect("/");
 }
 
-export async function saveLines(formData: FormData) {
+export async function saveRegisterAction(formData: FormData) {
   blockInTrial();
-  const lines: Record<string, Line | null> = {};
-  for (const [key, value] of formData.entries()) {
-    if (!key.startsWith("line:")) continue;
-    const n = Number(value);
-    lines[key.slice(5)] = LINES.includes(n as Line) ? (n as Line) : null;
+  let input: unknown = {};
+  try {
+    input = JSON.parse(String(formData.get("register") ?? "{}"));
+  } catch {
+    redirect("/products?error=1");
   }
-  saveProductLines(lines);
-  // Re-plan so the plan on the home page uses the new lines straight away.
+  saveRegister(sanitizeRegister(input));
+  // Re-plan so the plan on the home page uses the new register straight away.
   await runPlan("manual");
   revalidatePath("/", "layout");
   redirect("/products?saved=1");
@@ -41,7 +41,12 @@ export async function saveSettingsAction(formData: FormData) {
   const runTime = String(formData.get("runTime") ?? "");
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(runTime)) redirect("/settings?error=time");
   const lookahead = Number(formData.get("lookaheadDays"));
-  saveSettings({ runTime, autoRun: formData.get("autoRun") === "on", lookaheadDays: [0, 1, 2, 3].includes(lookahead) ? lookahead : 1 });
+  saveSettings({
+    runTime,
+    autoRun: formData.get("autoRun") === "on",
+    lookaheadDays: [0, 1, 2, 3].includes(lookahead) ? lookahead : 1,
+    quantityBasis: formData.get("quantityBasis") === "orders" ? "orders" : "suggestion",
+  });
   revalidatePath("/settings");
   redirect("/settings?saved=1");
 }

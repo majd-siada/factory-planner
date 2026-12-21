@@ -1,12 +1,23 @@
-// Builds the printable plan as a PDF (A4, one page per plan; continues onto
-// more pages only if the plan is long).
+// Builds the printable daily plan ("PlayPlan") as a PDF, in the factory's own
+// layout: A4 landscape, one table for the production date, grouped by line with
+// a running order number per line, blank boxes for cleaning, start-up checks
+// and comments, a team-leader signature box and free rows for test runs.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { isoWeek } from "./dates";
 import type { PlanRun } from "./db";
-import { formatPlanDate, formatTimestamp, t, type Lang } from "./i18n";
+import { formatTimestamp, t, type Lang } from "./i18n";
+import type { PlanItem } from "./planning";
+import { formatQuantity } from "./products";
 
-const A4: [number, number] = [595.28, 841.89];
-const MARGIN = 50;
+const PAGE: [number, number] = [841.89, 595.28]; // A4 landscape
+const MARGIN = 28;
+// Column widths (sum = page width - 2 * margin), in the order of tr.ppCols.
+const WIDTHS = [44, 30, 165, 50, 48, 78, 74, 58, 62, 52, 52, 73];
+const HEAD_H = 30;
+const ROW_H = 17;
+const FREE_ROWS = 4;
+const STRIPE = rgb(0.886, 0.937, 0.855); // light green, like the factory's sheet
+const GRID = rgb(0.6, 0.6, 0.6);
 
 /** The built-in PDF fonts cover Western European letters (å, ä, ö, é...). Anything else becomes "?". */
 function safeText(font: PDFFont, text: string): string {
@@ -22,90 +33,161 @@ function safeText(font: PDFFont, text: string): string {
   return out;
 }
 
+/** Shorten to fit a width, ending with "…". */
+function fit(font: PDFFont, text: string, size: number, width: number): string {
+  let s = safeText(font, text);
+  if (font.widthOfTextAtSize(s, size) <= width) return s;
+  while (s.length > 0 && font.widthOfTextAtSize(`${s}\u2026`, size) > width) s = s.slice(0, -1);
+  return `${s}\u2026`;
+}
+
+/** Split into lines that fit a width (for the header cells). */
+function wrap(font: PDFFont, text: string, size: number, width: number): string[] {
+  const lines: string[] = [];
+  let current = "";
+  for (const word of safeText(font, text).split(" ")) {
+    const next = current ? `${current} ${word}` : word;
+    if (current && font.widthOfTextAtSize(next, size) > width) {
+      lines.push(current);
+      current = word;
+    } else current = next;
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
 export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
   const tr = t(lang);
+  const result = run.result!;
   const doc = await PDFDocument.create();
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  doc.setTitle(`${tr.planFor} ${run.planDate}`);
+  doc.setTitle(`PlayPlan ${run.planDate}`);
 
-  let page: PDFPage = doc.addPage(A4);
-  let y = A4[1] - MARGIN;
-  const width = A4[0] - 2 * MARGIN;
+  const xs = WIDTHS.reduce<number[]>((acc, w, i) => [...acc, acc[i] + w], [MARGIN]); // left edge of each column
+  const tableW = xs[xs.length - 1] - MARGIN;
+  let page!: PDFPage;
+  let y = 0;
 
-  const ensureSpace = (needed: number) => {
-    if (y - needed < MARGIN + 30) {
-      page = doc.addPage(A4);
-      y = A4[1] - MARGIN;
+  const text = (s: string, x: number, yy: number, size: number, font = regular, color = rgb(0, 0, 0)) =>
+    page.drawText(safeText(font, s), { x, y: yy, size, font, color });
+
+  const tableHeader = () => {
+    page.drawRectangle({ x: MARGIN, y: y - HEAD_H, width: tableW, height: HEAD_H, color: rgb(0, 0, 0) });
+    tr.ppCols.forEach((label, i) => {
+      const lines = wrap(bold, label, 7, WIDTHS[i] - 4).slice(0, 3);
+      const top = y - (HEAD_H - lines.length * 8.5) / 2 - 7;
+      lines.forEach((l, n) => text(l, xs[i] + 2, top - n * 8.5, 7, bold, rgb(1, 1, 1)));
+    });
+    y -= HEAD_H;
+  };
+
+  const newPage = (first: boolean) => {
+    page = doc.addPage(PAGE);
+    y = PAGE[1] - MARGIN;
+    if (first) {
+      text("PlayPlan", MARGIN, y - 20, 22, bold);
+      text(`${tr.ppDate} ${run.planDate}`, MARGIN, y - 40, 12, bold);
+      text(`${tr.week} ${isoWeek(run.planDate)} \u00b7 ${tr.ruleExplain(result.lookaheadDays ?? 1)}`, MARGIN, y - 54, 8, regular, rgb(0.35, 0.35, 0.35));
+      // Signature box, top right.
+      const w = 210;
+      page.drawRectangle({ x: PAGE[0] - MARGIN - w, y: y - 46, width: w, height: 46, borderColor: rgb(0, 0, 0), borderWidth: 0.8 });
+      text(tr.ppSignature, PAGE[0] - MARGIN - w + 6, y - 12, 8, bold);
+      y -= 66;
+    } else {
+      text(`PlayPlan \u00b7 ${run.planDate}`, MARGIN, y - 12, 10, bold);
+      y -= 20;
     }
-  };
-  const text = (s: string, x: number, size: number, font = regular, color = rgb(0, 0, 0)) =>
-    page.drawText(safeText(font, s), { x, y, size, font, color });
-  const textRight = (s: string, right: number, size: number, font = regular) => {
-    const safe = safeText(font, s);
-    page.drawText(safe, { x: right - font.widthOfTextAtSize(safe, size), y, size, font });
+    tableHeader();
   };
 
-  // Title
-  const date = formatPlanDate(run.planDate, lang);
-  text(`${tr.planFor} ${date}`, MARGIN, 18, bold);
-  y -= 22;
-  const result = run.result!;
-  text(`${tr.week} ${isoWeek(run.planDate)} \u00b7 ${tr.ruleExplain(result.lookaheadDays ?? 1)}`, MARGIN, 10, regular, rgb(0.35, 0.35, 0.35));
-  y -= 30;
+  const ensureRow = () => {
+    if (y - ROW_H < MARGIN + 20) newPage(false);
+  };
 
-  // Right edges of the number columns.
-  const right = MARGIN + width - 8;
-  const COL = { suggested: right, ahead: right - 70, orders: right - 140, stock: right - 200 };
-  const fit = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}\u2026` : s);
+  let stripe = false;
+  const row = (cells: string[], opts: { bold?: boolean; box?: boolean } = {}) => {
+    ensureRow();
+    if (stripe) page.drawRectangle({ x: MARGIN, y: y - ROW_H, width: tableW, height: ROW_H, color: STRIPE });
+    stripe = !stripe;
+    cells.forEach((c, i) => {
+      if (!c) return;
+      const font = opts.bold && i === 5 ? bold : regular;
+      text(fit(font, c, 8, WIDTHS[i] - 5), xs[i] + 3, y - ROW_H + 5.5, 8, font);
+    });
+    if (opts.box) {
+      // Tick box for the start-up / changeover checks.
+      const cx = xs[10] + WIDTHS[10] / 2 - 4.5;
+      page.drawRectangle({ x: cx, y: y - ROW_H + 4, width: 9, height: 9, borderColor: rgb(0, 0, 0), borderWidth: 0.7 });
+    }
+    // Grid: bottom line and column separators.
+    page.drawLine({ start: { x: MARGIN, y: y - ROW_H }, end: { x: MARGIN + tableW, y: y - ROW_H }, thickness: 0.4, color: GRID });
+    for (const x of xs) page.drawLine({ start: { x, y }, end: { x, y: y - ROW_H }, thickness: 0.4, color: GRID });
+    y -= ROW_H;
+  };
+
+  newPage(true);
+
+  // One row per product to make, grouped by line; order number restarts on each line.
+  let any = false;
   for (const { line, items } of result.lines) {
-    ensureSpace(60);
-    page.drawRectangle({ x: MARGIN, y: y - 6, width, height: 22, color: rgb(0.92, 0.92, 0.92) });
-    text(`${tr.line} ${line} \u2013 ${tr.lineNames[line]}`, MARGIN + 8, 13, bold);
-    textRight(tr.colStock, COL.stock, 9, bold);
-    textRight(tr.colOrders, COL.orders, 9, bold);
-    textRight(tr.colAhead, COL.ahead, 9, bold);
-    textRight(tr.colSuggested, COL.suggested, 9, bold);
-    y -= 26;
-    if (items.length === 0) {
-      text(tr.nothingOnLine, MARGIN + 8, 11, regular, rgb(0.45, 0.45, 0.45));
-      y -= 18;
-    }
-    for (const item of items) {
-      ensureSpace(18);
-      text(fit(item.product, 44), MARGIN + 8, 10.5);
-      textRight(String(item.stock), COL.stock, 10.5);
-      textRight(String(item.orders), COL.orders, 10.5);
-      textRight(String(item.ordersAhead), COL.ahead, 10.5);
-      textRight(String(item.cartons), COL.suggested, 12, bold);
-      y -= 6;
-      page.drawLine({ start: { x: MARGIN, y }, end: { x: MARGIN + width, y }, thickness: 0.5, color: rgb(0.8, 0.8, 0.8) });
-      y -= 14;
-    }
-    y -= 12;
+    const toMake = items.filter((i: PlanItem) => (i.quantity ?? i.cartons) > 0);
+    toMake.forEach((i, n) => {
+      any = true;
+      const info = i.info ?? {};
+      row([
+        i.id,
+        String(n + 1),
+        i.product,
+        tr.ppLineNames[line],
+        info.spec ?? "",
+        formatQuantity(i.quantity ?? i.cartons, info),
+        info.allergen ?? "",
+        info.brand ?? "",
+        info.marking ?? "",
+        "",
+        "",
+        "",
+      ], { bold: true, box: true });
+    });
   }
+  if (!any) row(["", "", tr.nothingOnLine, "", "", "", "", "", "", "", "", ""]);
 
-  ensureSpace(20);
-  text(tr.total, MARGIN + 8, 12, bold);
-  textRight(String(result.totalCartons), MARGIN + width - 8, 12, bold);
-  y -= 30;
+  // Free rows for test runs and anything added by hand.
+  ensureRow();
+  y -= 8;
+  ensureRow();
+  text(tr.ppFreeRows, MARGIN, y - 10, 8, bold);
+  y -= 14;
+  stripe = false;
+  for (let n = 0; n < FREE_ROWS; n++) row(Array(12).fill(""), { box: true });
+
+  y -= 14;
+  text(`${tr.total}: ${result.totalCartons} dfp`, MARGIN, y - 4, 9, bold);
+  y -= 20;
 
   if (result.problems.length > 0) {
-    ensureSpace(40);
-    text(tr.problems, MARGIN, 12, bold, rgb(0.6, 0.1, 0.1));
-    y -= 18;
+    if (y < MARGIN + 60) newPage(false);
+    text(tr.problems, MARGIN, y, 9, bold, rgb(0.6, 0.1, 0.1));
+    y -= 13;
     for (const p of result.problems) {
-      ensureSpace(16);
-      text(`\u2022 ${tr.problem(p)}`.slice(0, 120), MARGIN + 4, 9.5);
-      y -= 14;
+      if (y < MARGIN + 20) {
+        page = doc.addPage(PAGE);
+        y = PAGE[1] - MARGIN - 12;
+      }
+      text(fit(regular, `\u2022 ${tr.problem(p)}`, 8, tableW), MARGIN + 4, y, 8);
+      y -= 11;
     }
   }
 
-  // Footer on every page: when the plan was made and from which file version.
+  // Footer on every page: when the plan was made, from which file, page number.
   const footer = `${tr.createdAt} ${formatTimestamp(run.createdAt)} \u00b7 ${tr.source}: ${run.sourceLabel ?? "-"} (${tr.fileVersion} ${run.sourceVersion ? formatTimestamp(run.sourceVersion) : "-"})`;
-  for (const p of doc.getPages()) {
-    p.drawText(safeText(regular, footer), { x: MARGIN, y: MARGIN - 20, size: 8, font: regular, color: rgb(0.4, 0.4, 0.4) });
-  }
+  const pages = doc.getPages();
+  pages.forEach((p, n) => {
+    p.drawText(fit(regular, footer, 7, tableW - 80), { x: MARGIN, y: MARGIN - 14, size: 7, font: regular, color: rgb(0.4, 0.4, 0.4) });
+    const num = tr.ppPage(n + 1, pages.length);
+    p.drawText(num, { x: PAGE[0] - MARGIN - regular.widthOfTextAtSize(num, 7), y: MARGIN - 14, size: 7, font: regular, color: rgb(0.4, 0.4, 0.4) });
+  });
 
   return doc.save();
 }

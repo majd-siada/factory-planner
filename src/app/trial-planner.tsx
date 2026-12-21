@@ -1,10 +1,15 @@
 "use client";
 // Trial home page: upload the order Excel, see the plan, download the PDF.
 // The file goes to /api/trial/plan and nothing is stored on the server.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Lang, TrialLabels } from "@/lib/i18n";
-import type { Line, PlanItem } from "@/lib/planning";
+import type { Line, PlanItem, ProductRef } from "@/lib/planning";
+import { sanitizeRegister, type Register } from "@/lib/products";
 import { PlanView } from "./plan-view";
+import { RegisterTable } from "./register-editor";
+
+// The trial saves nothing on the server, so the product register lives in this browser.
+const STORAGE_KEY = "planner.register.v1";
 
 interface PlanResponse {
   title: string;
@@ -13,6 +18,7 @@ interface PlanResponse {
   totalCartons: number;
   problems: string[];
   ruleText: string;
+  products: ProductRef[];
 }
 
 export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
@@ -20,11 +26,45 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [register, setRegister] = useState<Register>({});
+  const [registerError, setRegisterError] = useState(false);
+
+  // Read the saved register after the first render (localStorage only exists in the browser).
+  useEffect(() => {
+    try {
+      setRegister(sanitizeRegister(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}")));
+    } catch {
+      /* nothing saved yet, or unreadable: start empty */
+    }
+  }, []);
+
+  function updateRegister(next: Register) {
+    setRegister(next);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  }
+
+  function exportRegister() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(register, null, 2)], { type: "application/json" }));
+    Object.assign(document.createElement("a"), { href: url, download: "produktregister.json" }).click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function importRegister(file: File | undefined) {
+    if (!file) return;
+    try {
+      const next = sanitizeRegister(JSON.parse(await file.text()));
+      setRegisterError(false);
+      updateRegister({ ...register, ...next });
+    } catch {
+      setRegisterError(true);
+    }
+  }
 
   async function send(format: "json" | "pdf") {
     const data = new FormData(formRef.current!);
     data.set("lang", lang);
     data.set("format", format);
+    data.set("register", JSON.stringify(register));
     setBusy(true);
     setError(null);
     try {
@@ -85,6 +125,12 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
             {tr.lookaheadOptions.map((label, n) => <option key={n} value={n}>{label}</option>)}
           </select>
         </label>
+        <label>
+          {tr.quantityBasis}
+          <select name="basis" defaultValue="suggestion">
+            {Object.entries(tr.basisOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
         <button type="submit" disabled={busy} aria-busy={busy}>{busy ? tr.working : tr.createPlan}</button>
         {plan && (
           <button type="button" className="button secondary" disabled={busy} onClick={() => void send("pdf")}>
@@ -101,6 +147,22 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
           <h2 className="plan-title">{plan.title} · {tr.week} {plan.week}</h2>
           <PlanView lines={plan.lines} totalCartons={plan.totalCartons} problems={plan.problems} ruleText={plan.ruleText} labels={tr} />
         </section>
+      )}
+
+      {plan && plan.products.length > 0 && (
+        <details className="card">
+          <summary><h2 className="inline">{tr.registerTitle}</h2></summary>
+          <p className="muted small">{tr.registerLocalNote}</p>
+          <div className="actions register-actions">
+            <button type="button" className="button secondary" onClick={exportRegister}>{tr.exportRegister}</button>
+            <label className="button secondary">
+              {tr.importRegister}
+              <input type="file" accept=".json,application/json" className="visually-hidden" onChange={(e) => void importRegister(e.target.files?.[0])} />
+            </label>
+          </div>
+          {registerError && <p className="alert error" role="alert">{tr.importFailed}</p>}
+          <RegisterTable products={plan.products} value={register} onChange={updateRegister} tr={tr} guessLabels />
+        </details>
       )}
     </>
   );

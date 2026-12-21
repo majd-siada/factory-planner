@@ -38,6 +38,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </select>
         </label>
         <p className="muted">{tr.ruleExplain(s.lookaheadDays)}</p>
+        <label>
+          {tr.quantityBasis}
+          <select name="quantityBasis" defaultValue={s.quantityBasis}>
+            {Object.entries(tr.basisOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
         <SubmitButton>{tr.save}</SubmitButton>
       </form>
       <section className="card">

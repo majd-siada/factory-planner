@@ -23,7 +23,7 @@ describe("sample order file (real layout, made-up data)", () => {
   it("plans every day of the week without problems when all lines are known", async () => {
     const { sheets } = await source.read();
     for (const date of ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"]) {
-      const plan = planForDate(sheets, date, (p) => suggestLine(p.name), 1);
+      const plan = planForDate(sheets, date, (p) => ({ line: suggestLine(p.name) }), 1);
       expect(plan.problems, date).toEqual([]);
       for (const l of plan.lines) for (const i of l.items) {
         // the rule never leaves expected demand uncovered

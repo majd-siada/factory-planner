@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isDue, type SchedulerState } from "@/lib/scheduler";
 
-const settings = { runTime: "15:00", autoRun: true, lookaheadDays: 1 };
+const settings = { runTime: "15:00", autoRun: true, lookaheadDays: 1, quantityBasis: "suggestion" as const };
 const fresh: SchedulerState = { doneDate: null, attemptsDate: null, attempts: 0, lastAttemptAt: 0 };
 // Winter: Stockholm = UTC+1. 2026-12-21 is a Monday.
 const at = (iso: string) => new Date(iso);

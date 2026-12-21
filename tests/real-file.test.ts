@@ -22,7 +22,7 @@ describe.skipIf(!file)("real order file", () => {
       const monday = new Date(jan4.getTime() + ((week - 1) * 7 - ((jan4.getUTCDay() + 6) % 7)) * 86400000);
       for (let d = 0; d < 5; d++) {
         const date = new Date(monday.getTime() + d * 86400000).toISOString().slice(0, 10);
-        const plan = planForDate(sheets, date, (p) => suggestLine(p.name), 1);
+        const plan = planForDate(sheets, date, (p) => ({ line: suggestLine(p.name) }), 1);
         expect(plan.problems.filter((p) => p.kind === "sheet_missing" || p.kind === "day_missing"), date).toEqual([]);
         plan.problems.filter((p) => p.kind === "unknown_product").forEach((p) => unknown.add((p as { product: string }).product));
         suggested += plan.totalCartons;

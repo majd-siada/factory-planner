@@ -28,7 +28,8 @@ Environment variables (all optional):
 
 Trial mode needs no database and no scheduler: testers upload the order Excel, pick the day,
 see the plan and download the PDF. Lines are guessed from product names
-(hummus → 1, falafel → 2, sås/sauce → 3, ompack/repack → 4).
+(hummus → 1, falafel → 2, sås/sauce → 3, ompack/repack → 4) unless set in the product register.
+The trial keeps the product register in the browser (localStorage), with JSON export/import.
 
 1. vercel.com → sign up with GitHub → **Add New → Project** → import `factory-planner`.
 2. Before **Deploy**, open **Environment Variables** and add `SITE_PASSWORD` = a password of your choice.
@@ -53,7 +54,11 @@ Columns move from week to week, so everything is found by header text.
 3. **Suggested production** = orders that day + orders for the next N days (setting, default 1) − expected stock, never below 0.
 4. The planner's own `Plan` number for that day is shown next to the suggestion.
 5. Each product goes on its line by article number (set once under *Products & lines*; guessed from the name in the trial).
-6. Problems are listed: missing week sheet / column, invalid numbers, product with no line.
+6. The PDF is the factory's **PlayPlan**: A4 landscape, grouped by line with an order number per line,
+   spec / quantity / allergen / brand / marking from the product register, blank cleaning, check and comment
+   cells, a team-leader signature box and free rows for test runs. Quantity = the suggestion (default) or
+   only that day's orders (setting). Products counted in kg (falafel) show "kg (dfp)".
+7. Problems are listed: missing week sheet / column, invalid numbers, product with no line.
 
 Check against a real file (kept out of git): `REAL_ORDERS_FILE=/path/file.xlsx npx vitest run tests/real-file.test.ts`.
 
@@ -64,8 +69,9 @@ Check against a real file (kept out of git): `REAL_ORDERS_FILE=/path/file.xlsx n
 - `src/lib/order-source.ts` – where the workbook comes from (local file now, OneDrive/Graph later)
 - `src/lib/run-plan.ts` – one plan run (used by button and schedule)
 - `src/lib/scheduler.ts` + `instrumentation.ts` – daily automatic run with 3 retries
-- `src/lib/db.ts` – SQLite: settings, product→line, plan runs
-- `src/lib/pdf.ts` – PDF plan
+- `src/lib/products.ts` – product register (line, spec, allergen, brand, marking, unit), defaults from the name
+- `src/lib/db.ts` – SQLite: settings, product register, plan runs
+- `src/lib/pdf.ts` – PlayPlan PDF
 - `src/lib/i18n.ts` – Swedish / English texts
 - `src/app/` – pages: Plan, Products & lines, Settings
 

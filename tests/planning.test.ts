@@ -162,27 +162,34 @@ describe("planForDate", () => {
   const lines: Record<string, 1 | 2 | 3 | 4> = { "194101": 1, "194091": 1 };
 
   it("picks the week sheet by date and groups suggestions by line", () => {
-    const plan = planForDate(sheets, "2026-12-22", (p) => lines[p.id], 0); // Tuesday
+    const plan = planForDate(sheets, "2026-12-22", (p) => ({ line: lines[p.id], brand: "Sevan" }), 0); // Tuesday
     expect(plan.lines[0].items).toEqual([
-      { id: "194101", product: "Hummus Original 275gx6", cartons: 0, stock: 2887, orders: 576, ordersAhead: 0, plannerPlan: 432 },
-      { id: "194091", product: "Hummus Rödbeta 150gx6", cartons: 184, stock: -58, orders: 126, ordersAhead: 0, plannerPlan: 0 },
+      { id: "194101", product: "Hummus Original 275gx6", cartons: 0, stock: 2887, orders: 576, ordersAhead: 0, plannerPlan: 432, quantity: 0, info: { line: 1, brand: "Sevan" } },
+      { id: "194091", product: "Hummus Rödbeta 150gx6", cartons: 184, stock: -58, orders: 126, ordersAhead: 0, plannerPlan: 0, quantity: 184, info: { line: 1, brand: "Sevan" } },
     ]);
     expect(plan.totalCartons).toBe(184);
     expect(plan.lookaheadDays).toBe(0);
+    expect(plan.quantityBasis).toBe("suggestion");
+  });
+
+  it("can put the day's orders on the PlayPlan instead of the suggestion", () => {
+    const plan = planForDate(sheets, "2026-12-22", (p) => ({ line: lines[p.id] }), 0, "orders");
+    expect(plan.lines[0].items.map((i) => [i.id, i.quantity])).toEqual([["194101", 576], ["194091", 126]]);
+    expect(plan.totalCartons).toBe(702);
   });
 
   it("leaves out products with nothing to do and flags products without a line", () => {
-    const plan = planForDate(sheets, "2026-12-21", () => undefined, 1);
+    const plan = planForDate(sheets, "2026-12-21", () => ({}), 1);
     expect(plan.problems.filter((p) => p.kind === "unknown_product")).toHaveLength(2); // hummus x2; falafel has no orders
   });
 
   it("reports a missing week sheet", () => {
-    expect(planForDate(sheets, "2027-01-04", () => 1, 1).problems).toEqual([{ kind: "sheet_missing", sheet: "701" }]);
-    expect(planForDate([{ name: "2652", rows: week }], "2026-12-22", () => 1, 1).problems.map((p) => p.kind)).not.toContain("sheet_missing"); // 2-digit year also works
+    expect(planForDate(sheets, "2027-01-04", () => ({ line: 1 }), 1).problems).toEqual([{ kind: "sheet_missing", sheet: "701" }]);
+    expect(planForDate([{ name: "2652", rows: week }], "2026-12-22", () => ({ line: 1 }), 1).problems.map((p) => p.kind)).not.toContain("sheet_missing"); // 2-digit year also works
   });
 
   it("reports a weekday column the sheet does not have", () => {
-    const plan = planForDate(sheets, "2026-12-24", () => 1, 1); // Thursday: no "Plan TOR" in this sheet
+    const plan = planForDate(sheets, "2026-12-24", () => ({ line: 1 }), 1); // Thursday: no "Plan TOR" in this sheet
     expect(plan.problems).toContainEqual({ kind: "day_missing", sheet: "652", day: 4 });
   });
 });

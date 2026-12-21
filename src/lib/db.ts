@@ -2,7 +2,8 @@
 // a few users; can move to PostgreSQL later if the app becomes multi-factory.
 import Database from "better-sqlite3";
 import path from "node:path";
-import { DEFAULT_LOOKAHEAD_DAYS, type Line, type PlanResult } from "./planning";
+import { DEFAULT_LOOKAHEAD_DAYS, type PlanResult, type QuantityBasis } from "./planning";
+import { sanitizeRegister, type Register } from "./products";
 
 const globalForDb = globalThis as unknown as { plannerDb?: Database.Database };
 
@@ -11,7 +12,7 @@ function open(): Database.Database {
   db.pragma("journal_mode = WAL");
   db.exec(`
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS product_lines (product TEXT PRIMARY KEY /* article number */, line INTEGER NOT NULL CHECK (line BETWEEN 1 AND 4));
+    CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY /* article number */, info TEXT NOT NULL /* JSON ProductInfo */);
     CREATE TABLE IF NOT EXISTS plan_runs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       created_at TEXT NOT NULL,
@@ -24,6 +25,12 @@ function open(): Database.Database {
       result_json TEXT
     );
   `);
+  // One-time move from the old table that held only the line per product.
+  const old = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='product_lines'").get();
+  if (old) {
+    db.exec(`INSERT OR IGNORE INTO products (id, info) SELECT product, json_object('line', line) FROM product_lines WHERE line IS NOT NULL;
+             DROP TABLE product_lines;`);
+  }
   return db;
 }
 
@@ -37,8 +44,9 @@ export interface Settings {
   runTime: string; // "HH:MM", factory time
   autoRun: boolean;
   lookaheadDays: number; // also cover orders this many days ahead (0-3)
+  quantityBasis: QuantityBasis;
 }
-const DEFAULTS: Settings = { runTime: "15:00", autoRun: true, lookaheadDays: DEFAULT_LOOKAHEAD_DAYS };
+const DEFAULTS: Settings = { runTime: "15:00", autoRun: true, lookaheadDays: DEFAULT_LOOKAHEAD_DAYS, quantityBasis: "suggestion" };
 
 export function getSettings(): Settings {
   const rows = db().prepare("SELECT key, value FROM settings").all() as { key: string; value: string }[];
@@ -47,6 +55,7 @@ export function getSettings(): Settings {
     runTime: map.runTime ?? DEFAULTS.runTime,
     autoRun: map.autoRun === undefined ? DEFAULTS.autoRun : map.autoRun === "1",
     lookaheadDays: map.lookaheadDays === undefined ? DEFAULTS.lookaheadDays : Number(map.lookaheadDays),
+    quantityBasis: map.quantityBasis === "orders" ? "orders" : DEFAULTS.quantityBasis,
   };
 }
 
@@ -56,23 +65,23 @@ export function saveSettings(s: Settings): void {
     put.run("runTime", s.runTime);
     put.run("autoRun", s.autoRun ? "1" : "0");
     put.run("lookaheadDays", String(s.lookaheadDays));
+    put.run("quantityBasis", s.quantityBasis);
   })();
 }
 
-// ---- product -> line ----
-export function getProductLines(): Record<string, Line> {
-  const rows = db().prepare("SELECT product, line FROM product_lines").all() as { product: string; line: Line }[];
-  return Object.fromEntries(rows.map((r) => [r.product, r.line]));
+// ---- product register (keyed by article number) ----
+export function getRegister(): Register {
+  const rows = db().prepare("SELECT id, info FROM products").all() as { id: string; info: string }[];
+  return sanitizeRegister(Object.fromEntries(rows.map((r) => [r.id, JSON.parse(r.info)])));
 }
 
-export function saveProductLines(lines: Record<string, Line | null>): void {
-  const put = db().prepare("INSERT INTO product_lines (product, line) VALUES (?, ?) ON CONFLICT(product) DO UPDATE SET line = excluded.line");
-  const del = db().prepare("DELETE FROM product_lines WHERE product = ?");
+/** Replaces the whole register. */
+export function saveRegister(register: Register): void {
+  const clean = sanitizeRegister(register);
+  const put = db().prepare("INSERT INTO products (id, info) VALUES (?, ?)");
   db().transaction(() => {
-    for (const [product, line] of Object.entries(lines)) {
-      if (line) put.run(product, line);
-      else del.run(product);
-    }
+    db().prepare("DELETE FROM products").run();
+    for (const [id, info] of Object.entries(clean)) put.run(id, JSON.stringify(info));
   })();
 }
 

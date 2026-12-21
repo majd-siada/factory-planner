@@ -12,6 +12,7 @@
 // Column positions change from week to week, so everything is found by header text.
 
 import { isoWeek, isoWeekYear, weekdayOf } from "./dates";
+import type { ProductInfo } from "./products";
 
 export type Cell = string | number | boolean | Date | null | undefined;
 
@@ -51,13 +52,19 @@ export interface PlanItem {
   orders: number; // orders that day
   ordersAhead: number; // orders in the look-ahead days
   plannerPlan: number; // what the planner already wrote for that day
+  quantity: number; // what goes on the PlayPlan: `cartons`, or `orders` if quantityBasis is "orders"
+  info: ProductInfo; // spec, allergen, brand ... from the product register
 }
+
+/** What the PlayPlan quantity is based on. */
+export type QuantityBasis = "suggestion" | "orders";
 
 export interface PlanResult {
   lines: { line: Line; items: PlanItem[] }[];
   totalCartons: number;
   products: ProductRef[]; // every product on the sheet, in file order
   lookaheadDays: number;
+  quantityBasis?: QuantityBasis; // missing in plans made before this setting existed = "suggestion"
   problems: Problem[];
 }
 
@@ -168,7 +175,7 @@ const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
  * Earlier days use the planner's "Plan" numbers as production, because the
  * file has no separate "produced" column.
  */
-export function suggest(p: ProductWeek, weekday: number, lookaheadDays: number): Omit<PlanItem, "id" | "product"> {
+export function suggest(p: ProductWeek, weekday: number, lookaheadDays: number): Omit<PlanItem, "id" | "product" | "quantity" | "info"> {
   const pos = position(weekday);
   let stock = p.startStock;
   for (const d of WEEK_ORDER.slice(0, pos)) stock += (p.days[d]?.plan ?? 0) - (p.days[d]?.orders ?? 0);
@@ -179,17 +186,18 @@ export function suggest(p: ProductWeek, weekday: number, lookaheadDays: number):
 }
 
 /** Full rule: pick the week's sheet, read it, suggest production for `planDate`, group by line.
- *  `lineFor` says which line a product is made on (saved settings, or a guess from the name in the trial). */
+ *  `infoFor` gives the product's register entry (its line, allergen ...). */
 export function planForDate(
   sheets: { name: string; rows: Cell[][] }[],
   planDate: string,
-  lineFor: (p: ProductRef) => Line | undefined,
+  infoFor: (p: ProductRef) => ProductInfo,
   lookaheadDays: number,
+  quantityBasis: QuantityBasis = "suggestion",
 ): PlanResult {
   const names = weekSheetNames(planDate);
   const sheet = sheets.find((s) => names.includes(s.name.trim()));
   const sheetName = names[0];
-  const empty = { lines: LINES.map((line) => ({ line, items: [] })), totalCartons: 0, products: [], lookaheadDays };
+  const empty = { lines: LINES.map((line) => ({ line, items: [] })), totalCartons: 0, products: [], lookaheadDays, quantityBasis };
   if (!sheet) return { ...empty, problems: [{ kind: "sheet_missing", sheet: sheetName }] };
 
   const parsed = parseWeekSheet(sheet.name, sheet.rows);
@@ -203,20 +211,22 @@ export function planForDate(
   const lines = LINES.map((line) => ({ line, items: [] as PlanItem[] }));
   for (const p of parsed.products) {
     const s = suggest(p, weekday, lookaheadDays);
-    if (s.cartons === 0 && s.plannerPlan === 0) continue;
-    const line = lineFor(p);
-    if (!line) {
+    if (s.cartons === 0 && s.plannerPlan === 0 && s.orders === 0) continue;
+    const info = infoFor(p);
+    if (!info.line) {
       problems.push({ kind: "unknown_product", product: `${p.name} (${p.id})` });
       continue;
     }
-    lines[line - 1].items.push({ id: p.id, product: p.name, ...s });
+    const quantity = quantityBasis === "orders" ? s.orders : s.cartons;
+    lines[info.line - 1].items.push({ id: p.id, product: p.name, ...s, quantity, info });
   }
 
   return {
     lines,
-    totalCartons: lines.reduce((sum, l) => sum + l.items.reduce((t, i) => t + i.cartons, 0), 0),
+    totalCartons: lines.reduce((sum, l) => sum + l.items.reduce((t, i) => t + i.quantity, 0), 0),
     products: parsed.products.map(({ id, name }) => ({ id, name })),
     lookaheadDays,
+    quantityBasis,
     problems,
   };
 }
@@ -230,7 +240,7 @@ export function suggestLine(product: string): Line | undefined {
   const p = product.toLowerCase();
   if (/(ompack|repack)/.test(p)) return 4;
   if (/(falafel|burgare|borgare|smet|ärtröra fryst)/.test(p)) return 2;
-  if (/(sås|sauce|dressing|vinaigrette|vitlök pressad)/.test(p)) return 3;
+  if (/(sås|sauce|dressing|vinaigrette|vitlök pressad|toum)/.test(p)) return 3;
   if (/(hummus|hum |röra|gucamole|guacamole|tapenade)/.test(p)) return 1;
   return undefined;
 }

@@ -41,6 +41,18 @@ describe("planFromUpload (trial)", () => {
     expect((await planFromUpload(xlsx(), null, null, SUNDAY, "nonsense")).planDate).toBe("2026-12-21");
   });
 
+  it("uses the register sent from the browser, and the orders basis when chosen", async () => {
+    const first = (await planFromUpload(xlsx(), null, null, SUNDAY)).result!.lines.flatMap((l) => l.items)[0];
+    const register = JSON.stringify({ [first.id]: { line: 4, allergen: "Sesam", brand: "Test" }, "bad id!": { line: 1 } });
+    const run = await planFromUpload(xlsx(), null, null, SUNDAY, null, register, "orders");
+    const item = run.result!.lines[3].items.find((i) => i.id === first.id)!;
+    expect(item.info).toMatchObject({ line: 4, allergen: "Sesam", brand: "Test" });
+    expect(item.quantity).toBe(item.orders);
+    expect(run.result!.quantityBasis).toBe("orders");
+    // Broken JSON is ignored, not an error.
+    expect((await planFromUpload(xlsx(), null, null, SUNDAY, null, "{oops", null)).result!.problems).toEqual([]);
+  });
+
   it("plans Saturday and Sunday too", async () => {
     const sunday = await planFromUpload(xlsx(), "0", null, SUNDAY);
     expect(sunday.planDate).toBe("2026-12-27");

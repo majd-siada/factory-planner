@@ -2,7 +2,8 @@
 import { factoryNow, nextDateOnWeekday, nextWorkingDay } from "./dates";
 import type { PlanRun } from "./db";
 import { parseWorkbook } from "./order-source";
-import { DEFAULT_LOOKAHEAD_DAYS, planForDate, suggestLine } from "./planning";
+import { DEFAULT_LOOKAHEAD_DAYS, planForDate } from "./planning";
+import { resolveInfo, sanitizeRegister } from "./products";
 
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // Vercel allows 4.5 MB per request
 
@@ -14,6 +15,8 @@ export async function planFromUpload(
   lookaheadParam: string | null = null,
   now = new Date(),
   dateParam: string | null = null,
+  registerJson: string | null = null,
+  basisParam: string | null = null,
 ): Promise<PlanRun> {
   if (!file || file.size === 0) throw new UploadError("no_file");
   if (file.size > MAX_UPLOAD_BYTES) throw new UploadError("too_large");
@@ -36,8 +39,16 @@ export async function planFromUpload(
   }
 
   const lookahead = lookaheadParam && /^[0-3]$/.test(lookaheadParam) ? Number(lookaheadParam) : DEFAULT_LOOKAHEAD_DAYS;
-  // The trial keeps no saved settings, so the line comes from the product name.
-  const result = planForDate(sheets, planDate, (p) => suggestLine(p.name), lookahead);
+  // The trial keeps the product register in the browser and sends it along.
+  // Empty fields (including the line) fall back to what the product name suggests.
+  let register = {};
+  try {
+    register = sanitizeRegister(registerJson ? JSON.parse(registerJson) : {});
+  } catch {
+    register = {};
+  }
+  const basis = basisParam === "orders" ? "orders" : "suggestion";
+  const result = planForDate(sheets, planDate, (p) => resolveInfo(register, p.id, p.name), lookahead, basis);
 
   return {
     id: 0,

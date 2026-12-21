@@ -1,6 +1,7 @@
 // The plan tables. Plain component, used by the normal home page (server) and
 // by the trial upload page (browser).
 import type { Line, PlanItem } from "@/lib/planning";
+import { formatQuantity } from "@/lib/products";
 
 export interface PlanViewLabels {
   line: string;
@@ -12,6 +13,7 @@ export interface PlanViewLabels {
   colAhead: string;
   colSuggested: string;
   colPlanner: string;
+  colQuantity: string;
   nothingOnLine: string;
   problems: string;
   total: string;
@@ -49,6 +51,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                     <th scope="col" className="num">{tr.colAhead}</th>
                     <th scope="col" className="num">{tr.colSuggested}</th>
                     <th scope="col" className="num">{tr.colPlanner}</th>
+                    <th scope="col" className="num">{tr.colQuantity}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -58,8 +61,10 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                       <td className={`num plain${i.stock < 0 ? " negative" : ""}`}>{i.stock}</td>
                       <td className="num plain">{i.orders}</td>
                       <td className="num plain">{i.ordersAhead}</td>
-                      <td className="num">{i.cartons}</td>
+                      <td className="num plain">{i.cartons}</td>
                       <td className="num plain muted">{i.plannerPlan || "–"}</td>
+                      {/* Plans saved before the register existed have no quantity/info. */}
+                      <td className="num">{formatQuantity(i.quantity ?? i.cartons, i.info ?? {})}</td>
                     </tr>
                   ))}
                 </tbody>

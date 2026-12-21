@@ -83,3 +83,13 @@ h1 .badge { vertical-align: middle; }
 td.num.plain { font-weight: 400; font-size: 0.95rem; }
 td.negative { color: var(--err-line); font-weight: 700; }
 .lines.wide { grid-template-columns: 1fr; }
+.table-scroll { overflow-x: auto; }
+table.register th[scope="row"] { font-weight: 400; color: var(--ink); font-size: 0.95rem; }
+table.register td { padding: 4px; }
+table.register input { font: inherit; font-size: 0.9rem; padding: 5px 6px; border: 1px solid #b9bec5; border-radius: 6px; }
+table.register select { font-size: 0.9rem; }
+details > summary { cursor: pointer; }
+h2.inline { display: inline; }
+.register-actions { margin: 10px 0 14px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+label.button:focus-within { outline: 3px solid #7fb8a4; outline-offset: 2px; }

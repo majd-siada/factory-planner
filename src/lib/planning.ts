@@ -211,13 +211,14 @@ export function planForDate(
   const lines = LINES.map((line) => ({ line, items: [] as PlanItem[] }));
   for (const p of parsed.products) {
     const s = suggest(p, weekday, lookaheadDays);
-    if (s.cartons === 0 && s.plannerPlan === 0 && s.orders === 0) continue;
+    // Only products to produce go on the plan (like the factory's PlayPlan).
+    const quantity = quantityBasis === "orders" ? s.orders : s.cartons;
+    if (quantity === 0) continue;
     const info = infoFor(p);
     if (!info.line) {
       problems.push({ kind: "unknown_product", product: `${p.name} (${p.id})` });
       continue;
     }
-    const quantity = quantityBasis === "orders" ? s.orders : s.cartons;
     lines[info.line - 1].items.push({ id: p.id, product: p.name, ...s, quantity, info });
   }
 

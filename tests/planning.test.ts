@@ -161,10 +161,9 @@ describe("planForDate", () => {
   const sheets = [{ name: "652", rows: week }];
   const lines: Record<string, 1 | 2 | 3 | 4> = { "194101": 1, "194091": 1 };
 
-  it("picks the week sheet by date and groups suggestions by line", () => {
+  it("picks the week sheet by date, groups by line, and leaves out products with nothing to produce", () => {
     const plan = planForDate(sheets, "2026-12-22", (p) => ({ line: lines[p.id], brand: "Sevan" }), 0); // Tuesday
     expect(plan.lines[0].items).toEqual([
-      { id: "194101", product: "Hummus Original 275gx6", cartons: 0, stock: 2887, orders: 576, ordersAhead: 0, plannerPlan: 432, quantity: 0, info: { line: 1, brand: "Sevan" } },
       { id: "194091", product: "Hummus Rödbeta 150gx6", cartons: 184, stock: -58, orders: 126, ordersAhead: 0, plannerPlan: 0, quantity: 184, info: { line: 1, brand: "Sevan" } },
     ]);
     expect(plan.totalCartons).toBe(184);
@@ -180,7 +179,8 @@ describe("planForDate", () => {
 
   it("leaves out products with nothing to do and flags products without a line", () => {
     const plan = planForDate(sheets, "2026-12-21", () => ({}), 1);
-    expect(plan.problems.filter((p) => p.kind === "unknown_product")).toHaveLength(2); // hummus x2; falafel has no orders
+    // Only products to produce need a line: one hummus; the other is covered by stock, falafel has no orders.
+    expect(plan.problems.filter((p) => p.kind === "unknown_product")).toHaveLength(1);
   });
 
   it("reports a missing week sheet", () => {

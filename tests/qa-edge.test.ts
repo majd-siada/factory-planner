@@ -51,7 +51,7 @@ describe("parser: Saturday/Sunday and trailing columns", () => {
     const r = parseWeekSheet("652", weekSheet("652", prod, { trailing: ["Utpris", "kg/krt", "Total kg"] }).rows);
     expect(r.products[0].days[0]?.orders).toBe(7); // not 7 + 99*n
   });
-  it.fails("BUG#1 (remove .fails when fixed): keeps a customer called Prisma (a real Nordic retailer) on Saturday", () => {
+  it("keeps a customer called Prisma (a real Nordic retailer) on Saturday", () => {
     const sheet = weekSheet("652", [{ ...prod[0] }], { satCustomers: ["ICA", "Prisma", "Coop"] });
     // put 10 cartons in each of the three Saturday customer columns
     const hdr = sheet.rows[0];
@@ -101,7 +101,7 @@ describe("pure rules: edges", () => {
     expect(forecastDemand(s, 4)).toMatchObject({ total: 30, confirmed: 20, estimated: 10 });
     expect(forecastDemand(s, 0).total).toBe(0);
   });
-  it.fails("BUG#2 (remove .fails when fixed): derived batch size survives one odd historical quantity (pallet pattern 144 + one stray 150)", () => {
+  it("derived batch size survives one odd historical quantity (pallet pattern 144 + one stray 150)", () => {
     const w = (plans: number[]) => ({ id: "1", name: "x", startStock: 0, startStockCounted: true, days: Object.fromEntries(plans.map((p, i) => [(i + 1) % 7, { plan: p, orders: 0 }])) });
     const d = deriveDefaults([w([288, 432, 576, 720, 144]), w([150, 144, 288])], 2);
     expect(d.batchSize).toBe(144); // gcd(144.., 150) = 6 would make rounding meaningless
@@ -199,11 +199,16 @@ describe("service validation", () => {
     expect(updateParams({ productId: "1", coverageDays: 0 }).status).toBe(400);
     expect(updateParams({ productId: "1", safety: null }).status).toBe(200); // null = back to assumed default
   });
-  it.fails("BUG#3 (remove .fails when fixed): min level above max level is rejected", () => {
+  it("min level above max level is rejected", () => {
     expect(updateParams({ productId: "1", minLevel: 500, maxLevel: 100 }).status).toBe(400);
   });
-  it.fails("BUG#4? (remove .fails when fixed): fractional batch size / coverage days are rejected", () => {
+  it("fractional batch size / coverage days are rejected", () => {
     expect(updateParams({ productId: "1", batchSize: 0.5 }).status).toBe(400);
     expect(updateParams({ productId: "1", coverageDays: 2.5 }).status).toBe(400);
+  });
+  it("min above the SAVED max is rejected too (partial update)", () => {
+    expect(updateParams({ productId: "7", maxLevel: 100 }).status).toBe(200);
+    expect(updateParams({ productId: "7", minLevel: 500 }).status).toBe(400);
+    expect(updateParams({ productId: "7", minLevel: 50 }).status).toBe(200);
   });
 });

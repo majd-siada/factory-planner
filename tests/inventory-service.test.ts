@@ -173,3 +173,19 @@ describe("PUT /api/product-params: unknown product", () => {
     expect(await svc.updateParams({ productId: "999999", safety: 1 })).toEqual({ status: 404, body: { error: "unknown_product" } });
   });
 });
+
+describe("production completion supersedes manual production", () => {
+  it("replaces a manual production entry for the same day and refuses a later one (no double count)", async () => {
+    const day = "2026-12-21";
+    await svc.createMovement({ productId: "100104", date: day, kind: "production", quantity: 50 });
+    await svc.createMovement({ productId: "100104", date: day, kind: "production", quantity: 20 });
+    const done = await svc.completeProduction("100104", { date: day, quantity: 60 });
+    expect(done.status).toBe(200);
+    const rows = db.listMovements({ productId: "100104", from: day, to: day }).filter((m) => m.kind === "production");
+    expect(rows.map((m) => [m.quantity, m.source])).toEqual([[60, "production_complete"]]);
+    expect(await svc.createMovement({ productId: "100104", date: day, kind: "production", quantity: 5 })).toEqual({ status: 409, body: { error: "production_already_completed" } });
+    // other kinds and other days are unaffected
+    expect((await svc.createMovement({ productId: "100104", date: day, kind: "adjustment", quantity: -1 })).status).toBe(201);
+    expect((await svc.createMovement({ productId: "100104", date: "2026-12-22", kind: "production", quantity: 5 })).status).toBe(201);
+  });
+});

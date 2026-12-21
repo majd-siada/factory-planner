@@ -342,3 +342,15 @@ describe("stock carries through several weeks without a count", () => {
     expect(carriedStart(w(55, true, 0), [w(0, false, 20)])).toBe(55);
   });
 });
+
+describe("columns dropped after a stop-word header", () => {
+  it("reports customer-looking headers after 'Order' instead of silently dropping them", () => {
+    const header = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan Lör", "ICA", "Order", "Coop Syd", "Utpris"];
+    const { problems } = parseWeekSheet("652", [header, [1, "A", 0, 0, 0, 3, 3, 4, 99]]);
+    expect(problems).toEqual([{ kind: "columns_dropped", sheet: "652", after: "Order", columns: ["Coop Syd"] }]);
+  });
+  it("says nothing when only price/kg columns follow", () => {
+    const header = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan Lör", "ICA", "Order", "Utpris", "Kg/kartong"];
+    expect(parseWeekSheet("652", [header, [1, "A", 0, 0, 0, 3, 3, 99, 1]]).problems).toEqual([]);
+  });
+});

@@ -1,7 +1,7 @@
 // Server side of the inventory API: reads the workbook and the database, validates requests.
 // The routes in src/app/api only call these functions and turn the result into a Response.
 import { addDays, factoryNow } from "./dates";
-import { getAllParams, getParams, getRegister, getSettings, insertMovement, latestPlanRun, listMovements, replaceProductionCompletion, saveParams } from "./db";
+import { hasProductionCompletion, getAllParams, getParams, getRegister, getSettings, insertMovement, latestPlanRun, listMovements, replaceProductionCompletion, saveParams } from "./db";
 import type { Cell } from "./planning";
 import { MOVEMENT_KINDS, PARAM_KEYS, type ExplainLang, type MovementKind, type ParamKey, type ProductParams } from "./inventory";
 import { computeInventory, type InventoryResult } from "./inventory-model";
@@ -139,6 +139,7 @@ export async function createMovement(body: unknown): Promise<ApiResult> {
   if (b.note !== undefined && b.note !== null && typeof b.note !== "string") return bad("invalid_note");
   const note = typeof b.note === "string" ? b.note.trim().slice(0, 500) || null : null;
   if (!(await productExists(b.productId))) return bad("unknown_product", 404);
+  if (b.kind === "production" && hasProductionCompletion(b.productId, b.date)) return bad("production_already_completed", 409);
   return { status: 201, body: insertMovement({ productId: b.productId, date: b.date, kind: b.kind as MovementKind, quantity: b.quantity, note }) };
 }
 

@@ -27,7 +27,9 @@ export type Problem =
   | { kind: "header_missing"; sheet: string; column: string }
   | { kind: "day_missing"; sheet: string; day: number }
   | { kind: "invalid_number"; row: number; product: string; column: string; value: string }
-  | { kind: "unknown_product"; product: string };
+  | { kind: "unknown_product"; product: string }
+  /** Headers after a stop-word header (e.g. "Order", "Pris") that look like customers but were not read. */
+  | { kind: "columns_dropped"; sheet: string; after: string; columns: string[] };
 
 export interface ProductRef {
   id: string; // Artikelnr
@@ -153,7 +155,11 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: P
           continue;
         }
         gap = 0;
-        if (NON_CUSTOMER_HEADER.test(h2) || planHeaderDay(h2) !== null) break;
+        if (NON_CUSTOMER_HEADER.test(h2) || planHeaderDay(h2) !== null) {
+          const dropped = header.slice(i + 1).map(norm).filter((x) => x !== "" && !NON_CUSTOMER_HEADER.test(x) && planHeaderDay(x) === null);
+          if (dropped.length > 0) problems.push({ kind: "columns_dropped", sheet: sheetName, after: h2, columns: dropped.slice(0, 8) });
+          break;
+        }
         customerCols.push(i);
       }
     }

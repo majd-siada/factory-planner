@@ -4,7 +4,7 @@ import { addDays, factoryNow, nextWorkingDay } from "./dates";
 import { getRegister, getSettings, insertPlanRun, listMovements, type PlanRun } from "./db";
 import { resolveInfo } from "./products";
 import { getOrderSource } from "./order-source";
-import { planForDate } from "./planning";
+import { planWithRegister } from "./plan-extras";
 
 export async function runPlan(trigger: PlanRun["trigger"], now: Date = new Date()): Promise<PlanRun["status"]> {
   const planDate = nextWorkingDay(factoryNow(now).date);
@@ -20,7 +20,7 @@ export async function runPlan(trigger: PlanRun["trigger"], now: Date = new Date(
     for (const m of listMovements({ from: addDays(planDate, -7), to: planDate })) {
       if (m.kind === "production") made.set(`${m.productId}|${m.date}`, (made.get(`${m.productId}|${m.date}`) ?? 0) + m.quantity);
     }
-    const result = planForDate(workbook.sheets, planDate, infoFor, settings.lookaheadDays, settings.quantityBasis, (id, date) => made.get(`${id}|${date}`));
+    const result = planWithRegister(workbook.sheets, planDate, infoFor, settings.lookaheadDays, settings.quantityBasis, register, {}, (id, date) => made.get(`${id}|${date}`));
     insertPlanRun({ ...base, status: "ok", error: null, sourceLabel: workbook.label, sourceVersion: workbook.version, result });
     console.info(`[plan] ${trigger} run for ${planDate}: ${result.totalCartons} cartons, ${result.problems.length} problem(s)`);
     return "ok";

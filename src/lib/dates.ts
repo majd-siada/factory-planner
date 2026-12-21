@@ -76,3 +76,12 @@ export function nextDateOnWeekday(today: string, weekday: number): string {
   while (weekdayOf(d) !== weekday) d = addDays(d, 1);
   return d;
 }
+
+/**
+ * Day picker: the date to suggest when the planner picks a weekday (0 = Sunday ... 6 = Saturday):
+ * the first such day after today (Stockholm). `today` is a YYYY-MM-DD string; the browser can import this
+ * for the live date, e.g. suggestDate(factoryNow().date, 2).
+ */
+export function suggestDate(today: string, weekday: number): string {
+  return nextDateOnWeekday(today, weekday);
+}

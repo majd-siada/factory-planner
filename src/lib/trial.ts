@@ -2,7 +2,10 @@
 import { factoryNow, nextDateOnWeekday, nextWorkingDay } from "./dates";
 import type { PlanRun } from "./db";
 import { parseWorkbook } from "./order-source";
-import { DEFAULT_LOOKAHEAD_DAYS, planForDate } from "./planning";
+import { DEFAULT_LOOKAHEAD_DAYS } from "./planning";
+import { planWithRegister } from "./plan-extras";
+import type { GroupOverrides, RegisterError } from "./register-types";
+import { validateRegisterMap } from "./register-validation";
 import { resolveInfo, sanitizeRegister } from "./products";
 
 import { MAX_UPLOAD_BYTES } from "./limits";
@@ -10,6 +13,13 @@ import { MAX_UPLOAD_BYTES } from "./limits";
 export { MAX_UPLOAD_BYTES };
 
 export class UploadError extends Error {}
+
+/** The register sent with a plan request has invalid cells: answer 422 with the errors and plan nothing. */
+export class RegisterInvalidError extends Error {
+  constructor(public errors: RegisterError[]) {
+    super("register_invalid");
+  }
+}
 
 export async function planFromUpload(
   file: File | null,
@@ -19,6 +29,7 @@ export async function planFromUpload(
   dateParam: string | null = null,
   registerJson: string | null = null,
   basisParam: string | null = null,
+  groupOverrides: GroupOverrides = {},
 ): Promise<PlanRun> {
   if (!file || file.size === 0) throw new UploadError("no_file");
   if (file.size > MAX_UPLOAD_BYTES) throw new UploadError("too_large");
@@ -43,14 +54,17 @@ export async function planFromUpload(
   const lookahead = lookaheadParam && /^[0-3]$/.test(lookaheadParam) ? Number(lookaheadParam) : DEFAULT_LOOKAHEAD_DAYS;
   // The trial keeps the product register in the browser and sends it along.
   // Empty fields (including the line) fall back to what the product name suggests.
-  let register = {};
+  let registerInput: unknown = {};
   try {
-    register = sanitizeRegister(registerJson ? JSON.parse(registerJson) : {});
+    registerInput = registerJson ? JSON.parse(registerJson) : {};
   } catch {
-    register = {};
+    registerInput = {};
   }
+  const registerErrors = validateRegisterMap(registerInput); // the server re-validates what the browser sends
+  if (registerErrors.length > 0) throw new RegisterInvalidError(registerErrors);
+  const register = sanitizeRegister(registerInput);
   const basis = basisParam === "orders" ? "orders" : "suggestion";
-  const result = planForDate(sheets, planDate, (p) => resolveInfo(register, p.id, p.name), lookahead, basis);
+  const result = planWithRegister(sheets, planDate, (p) => resolveInfo(register, p.id, p.name), lookahead, basis, register, groupOverrides);
 
   return {
     id: 0,

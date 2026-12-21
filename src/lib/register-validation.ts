@@ -116,3 +116,30 @@ export function validateRows(input: unknown): { rows: RegisterRow[]; errors: Reg
   }
   return { rows: errors.length ? [] : rows, errors };
 }
+
+/**
+ * Validate a register map as the trial's browser sends it ({ [articleNo]: { line, group, ... } }):
+ * only the cells that are present are checked (a legacy register has no names), and nothing is required.
+ */
+export function validateRegisterMap(input: unknown): RegisterError[] {
+  if (input === undefined || input === null) return [];
+  if (typeof input !== "object" || Array.isArray(input)) return [{ id: "", field: "id", code: "invalid" }];
+  const errors: RegisterError[] = [];
+  const entries = Object.entries(input as Record<string, unknown>);
+  if (entries.length > MAX_REGISTER_ROWS) return [{ id: "", field: "id", code: "invalid" }];
+  for (const [id, raw] of entries) {
+    const idCell = validateCell("id", id);
+    if (!idCell.ok) errors.push({ id, field: "id", code: idCell.code });
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      errors.push({ id, field: "id", code: "invalid" });
+      continue;
+    }
+    const r = raw as Record<string, unknown>;
+    for (const field of REGISTER_FIELDS) {
+      if (field === "id" || empty(r[field])) continue;
+      const cell = validateCell(field, r[field]);
+      if (!cell.ok) errors.push({ id, field, code: cell.code });
+    }
+  }
+  return errors;
+}

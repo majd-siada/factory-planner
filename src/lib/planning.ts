@@ -53,6 +53,7 @@ export interface PlanItem {
   ordersAhead: number; // orders in the look-ahead days
   plannerPlan: number; // what the planner already wrote for that day
   quantity: number; // what goes on the PlayPlan: `cartons`, or `orders` if quantityBasis is "orders"
+  explanation?: string; // plain-language reason for the suggestion, filled in by the engine (Back end)
   info: ProductInfo; // spec, allergen, brand ... from the product register
 }
 

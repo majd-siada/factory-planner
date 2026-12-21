@@ -114,3 +114,21 @@ label.button:focus-within { outline: 3px solid var(--petrol-light); outline-offs
 .lines .card h2 { border-left: 6px solid var(--sevan-green); padding-left: 10px; }
 .total strong { color: var(--petrol); font-size: 1.3rem; }
 tbody tr:hover td, tbody tr:hover th { background: var(--aqua-soft); }
+
+/* Dashboard */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 0 0 20px; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.stat dt { color: var(--muted); font-size: 0.85rem; }
+.stat dd { margin: 4px 0 0; font-size: 1.6rem; font-weight: 700; color: var(--petrol); }
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.badge.assumed { display: inline-block; font-size: 0.72rem; font-weight: 700; background: var(--warn-bg); color: #7a4a00; border: 1px solid var(--warn-line); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.why-panel summary, .chart summary { cursor: pointer; color: var(--petrol-dark); font-weight: 600; }
+.why-panel summary:focus-visible, .chart summary:focus-visible { outline: 2px solid var(--petrol); outline-offset: 2px; }
+.why-panel p { margin: 6px 0 0; }
+.table-scroll { overflow-x: auto; }
+.chart { margin: 0; }
+.legend { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0; margin: 8px 0; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; }
+td.why { max-width: 360px; color: var(--muted); }
+@media (max-width: 640px) { main { padding: 20px 16px 48px; } .navbar nav { padding: 0 16px; gap: 16px; flex-wrap: wrap; } }

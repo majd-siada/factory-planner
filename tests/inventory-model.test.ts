@@ -93,3 +93,35 @@ describe("computeInventory", () => {
     expect(low.explanation).toContain("capped by capacity to 100");
   });
 });
+
+describe("QA review fixes", () => {
+  const base = { date: "2026-12-21", movements: [] as Movement[], params: {}, defaultCoverageDays: 2, horizonDays: 14 };
+  const A2 = { id: 1, name: "Hummus A", inv: 10, orders: [50, 50, 50, 0] };
+
+  it("a far-off receipt does not hide a near-term shortage; it is added on its own date", () => {
+    const far: Movement[] = [{ productId: "1", date: "2027-01-05", kind: "receipt", quantity: 1000 }];
+    const i = computeInventory({ ...base, movements: far, sheets: [sheet("652", [A2])] }).items[0];
+    expect(i).toMatchObject({ incoming: 0, position: 10, shortageDate: "2026-12-21", status: "shortage" });
+  });
+  it("a receipt inside the coverage window counts in the position and in the projection on its date", () => {
+    const near: Movement[] = [{ productId: "1", date: "2026-12-22", kind: "receipt", quantity: 200 }];
+    const i = computeInventory({ ...base, movements: near, sheets: [sheet("652", [A2])] }).items[0];
+    expect(i).toMatchObject({ incoming: 200, position: 210 });
+    expect(i.series.stock.slice(0, 3)).toEqual([-40, 110, 60]); // 10-50, +200-50, -50
+  });
+  it("the planner's Plan counts as made when nothing was recorded, so dashboard and plan view agree", () => {
+    const s = sheet("652", [{ id: 1, name: "Hummus A", inv: 0, plan: [500, 500, 0, 0], orders: [10, 10, 10, 10] }]);
+    expect(computeInventory({ ...base, date: "2026-12-23", sheets: [s] }).items[0].onHand).toBe(1000 - 20);
+  });
+  it("a set minimum level lifts the target", () => {
+    const params = { "1": { safety: null, minLevel: 400, maxLevel: null, batchSize: null, leadTimeDays: null, capacity: null, coverageDays: null, reserve: null } };
+    expect(computeInventory({ ...base, params, sheets: [sheet("652", [{ ...A2, inv: 100 }])] }).items[0]).toMatchObject({ target: 400, netRequirement: 300 });
+  });
+  it("batches never show a fraction when capacity cuts below one batch", () => {
+    const params = { "1": { safety: 0, minLevel: null, maxLevel: null, batchSize: 144, leadTimeDays: null, capacity: 60, coverageDays: 2, reserve: null } };
+    const i = computeInventory({ ...base, params, sheets: [sheet("652", [{ ...A2, inv: 0 }])] }).items[0];
+    expect(i.recommended).toBe(60);
+    expect(i.batches).toBe(0);
+    expect(i.explanation).not.toContain("x 144");
+  });
+});

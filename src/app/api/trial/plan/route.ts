@@ -3,6 +3,7 @@ import { isoWeek } from "@/lib/dates";
 import { formatPlanDate, isLang, t } from "@/lib/i18n";
 import { isTrialMode } from "@/lib/mode";
 import { planPdf } from "@/lib/pdf";
+import { explainSuggestion } from "@/lib/planning";
 import { planFromUpload, UploadError } from "@/lib/trial";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
   return Response.json({
     title: `${tr.planFor} ${formatPlanDate(run.planDate, lang)}`,
     week: isoWeek(run.planDate),
-    lines: result.lines,
+    lines: result.lines.map((l) => ({ ...l, items: l.items.map((i) => ({ ...i, explanation: explainSuggestion(i, result.lookaheadDays, lang) })) })),
     totalCartons: result.totalCartons,
     problems: result.problems.map((p) => tr.problem(p)),
     ruleText: tr.ruleExplain(result.lookaheadDays),

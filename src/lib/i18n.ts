@@ -133,6 +133,7 @@ const sv = {
       case "day_missing": return `Fliken \u201d${p.sheet}\u201d har ingen kolumn \u201dPlan ${SV_DAYS[p.day]}\u201d.`;
       case "invalid_number": return `Rad ${p.row}, ${p.product}, kolumn \u201d${p.column}\u201d: \u201d${p.value}\u201d är inte ett giltigt antal kartonger (räknas som 0).`;
       case "unknown_product": return `${p.product}: ingen linje vald. Välj linje under Produkter & linjer.`;
+      case "columns_dropped": return `Blad ${p.sheet}: kolumnerna ${p.columns.map((c) => `\u201d${c}\u201d`).join(", ")} efter \u201d${p.after}\u201d lästes inte som kunder. Kontrollera orderfilen.`;
     }
   },
 };
@@ -264,6 +265,7 @@ const en: Dict = {
       case "day_missing": return `The sheet \u201c${p.sheet}\u201d has no \u201cPlan ${SV_DAYS[p.day]}\u201d column.`;
       case "invalid_number": return `Row ${p.row}, ${p.product}, column \u201c${p.column}\u201d: \u201c${p.value}\u201d is not a valid number of cartons (counted as 0).`;
       case "unknown_product": return `${p.product}: no line chosen. Pick a line under Products & lines.`;
+      case "columns_dropped": return `Sheet ${p.sheet}: the columns ${p.columns.map((c) => `\u201c${c}\u201d`).join(", ")} after \u201c${p.after}\u201d were not read as customers. Check the order file.`;
     }
   },
 };

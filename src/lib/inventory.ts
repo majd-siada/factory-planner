@@ -30,6 +30,7 @@ export interface Movement {
  * workbook's `baseline` on the same date), then rolls each earlier day forward:
  *   + production + receipts + adjustments - shipments
  * For a day without any recorded `shipment`, that day's confirmed orders (`dailyOrders`) count as shipped.
+ * For a day without recorded `production`, the planner's Plan (`plannedProduction`) counts as made.
  * Without any count the stock is 0.
  */
 export function rollOnHand(input: {
@@ -37,6 +38,8 @@ export function rollOnHand(input: {
   baseline?: { date: string; quantity: number };
   movements: Movement[];
   dailyOrders: (date: string) => number;
+  /** The planner's Plan for a day, used when no production was recorded for it (the same rule as the plan view). */
+  plannedProduction?: (date: string) => number;
 }): number {
   const { asOf, movements } = input;
   let count: { date: string; quantity: number } | undefined = input.baseline && input.baseline.date <= asOf ? input.baseline : undefined;
@@ -45,17 +48,21 @@ export function rollOnHand(input: {
   }
   if (!count) return 0;
   let stock = count.quantity;
+  const byDate = new Map<string, Movement[]>();
+  for (const m of movements) if (m.date >= count.date && m.date < asOf) (byDate.get(m.date) ?? byDate.set(m.date, []).get(m.date)!).push(m);
   for (let d = count.date; d < asOf; d = addDays(d, 1)) {
     let shipped = 0;
     let hasShipment = false;
-    for (const m of movements) {
-      if (m.date !== d) continue;
+    let hasProduction = false;
+    for (const m of byDate.get(d) ?? []) {
+      if (m.kind === "production") hasProduction = true;
       if (m.kind === "production" || m.kind === "receipt" || m.kind === "adjustment") stock += m.quantity;
       else if (m.kind === "shipment") {
         shipped += m.quantity;
         hasShipment = true;
       }
     }
+    if (!hasProduction && input.plannedProduction) stock += input.plannedProduction(d);
     stock -= hasShipment ? shipped : input.dailyOrders(d);
   }
   return stock;
@@ -227,6 +234,21 @@ export function resolveParams(saved: ProductParams, defaults: ProductParams): Re
 
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
+/** The pallet size: the largest g >= 2 (a pairwise gcd) of which at least 80% of the quantities are multiples,
+ *  so one stray quantity does not spoil it. 1 if there is none. */
+export function palletSize(quantities: number[]): number {
+  const unique = [...new Set(quantities)];
+  const candidates = new Set<number>();
+  for (let i = 0; i < unique.length; i++) for (let j = i + 1; j < unique.length; j++) candidates.add(gcd(unique[i], unique[j]));
+  for (const q of unique) candidates.add(q);
+  const need = Math.ceil(quantities.length * 0.8);
+  let best = 1;
+  for (const g of candidates) {
+    if (g > best && quantities.filter((q) => q % g === 0).length >= need) best = g;
+  }
+  return best;
+}
+
 /** p-th percentile (0-1) with linear interpolation. Empty -> null. */
 export function percentile(values: number[], p: number): number | null {
   if (values.length === 0) return null;
@@ -275,7 +297,7 @@ function historyDays(weeks: ProductWeek[]): { end: number; plan: number; orders:
 export function deriveDefaults(history: ProductWeek[], coverageDays: number): ProductParams {
   const days = historyDays(history);
   const made = days.map((d) => d.plan).filter((q) => q > 0 && Number.isInteger(q));
-  const batch = made.length >= 3 ? made.reduce(gcd) : 1;
+  const batch = made.length >= 3 ? palletSize(made) : 1;
 
   const ratios: number[] = [];
   for (let i = 0; i + 1 < days.length; i++) if (days[i].plan > 0 && days[i + 1].orders > 0) ratios.push(days[i].end / days[i + 1].orders);
@@ -327,7 +349,7 @@ export function explain(p: ExplainParts, lang: ExplainLang = "en"): string {
     (p.forecastEstimated > 0 ? (sv ? ` (${fmt(p.forecastConfirmed)} bekräftade, ${fmt(p.forecastEstimated)} uppskattade från historik)` : ` (${fmt(p.forecastConfirmed)} confirmed, ${fmt(p.forecastEstimated)} estimated from history)`) : "");
   const head = `${stock}; ${demand}; ${sv ? "säkerhetslager" : "safety"} ${fmt(p.safety)}; ${sv ? "mål" : "target"} ${fmt(p.target)}`;
   if (p.net === 0) return sv ? `${head}. Lagret täcker målet: inget att producera.` : `${head}. Stock covers the target: nothing to produce.`;
-  const batches = p.batchSize > 1 ? ` (${p.recommended / p.batchSize} x ${p.batchSize})` : "";
+  const batches = p.batchSize > 1 && p.recommended % p.batchSize === 0 ? ` (${p.recommended / p.batchSize} x ${p.batchSize})` : "";
   const round =
     p.recommended === p.net
       ? `${sv ? "behov" : "required"} ${fmt(p.net)}${batches}`

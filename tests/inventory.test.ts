@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   capByCapacity, deriveDefaults, demandSeries, explain, firstExcessDate, firstShortageDate, forecastDemand, netRequirement, nextCycleDate,
-  percentile, productionDate, projectEndStock, projectStartStock, resolveParams, roundToBatch, rollOnHand, stockPosition, targetInventory,
+  palletSize, percentile, productionDate, projectEndStock, projectStartStock, resolveParams, roundToBatch, rollOnHand, stockPosition, targetInventory,
   targetSeries, weekdayAverages, EMPTY_PARAMS, type Movement,
 } from "@/lib/inventory";
 import type { ProductWeek } from "@/lib/planning";
@@ -29,6 +29,11 @@ describe("rollOnHand", () => {
   it("recorded shipments replace the orders for that day; adjustments and receipts add", () => {
     const movements = [mv("2026-12-21", "shipment", 10), mv("2026-12-22", "receipt", 5), mv("2026-12-22", "adjustment", -2)];
     expect(rollOnHand({ asOf: "2026-12-23", baseline: { date: "2026-12-21", quantity: 100 }, movements, dailyOrders: orders })).toBe(100 - 10 + 5 - 2 - 40);
+  });
+  it("stays fast with a very old count (it walks day by day)", () => {
+    const t = Date.now();
+    rollOnHand({ asOf: "2026-12-21", movements: [{ productId: "1", date: "1990-01-01", kind: "count", quantity: 5 }, mv("2026-12-20", "production", 1)], dailyOrders: () => 0 });
+    expect(Date.now() - t).toBeLessThan(500);
   });
   it("ignores movements on or after the as-of date and is 0 without any count", () => {
     expect(rollOnHand({ asOf: "2026-12-21", baseline: { date: "2026-12-21", quantity: 100 }, movements: [mv("2026-12-21", "production", 50)], dailyOrders: orders })).toBe(100);
@@ -109,6 +114,15 @@ describe("percentile and weekday averages", () => {
     const weeks = [week(1000), week(10, 4), week(30, 8)];
     expect(weekdayAverages(weeks, 2)).toEqual([6, 20, 0, 0, 0, 0, 0]);
     expect(weekdayAverages([], 4)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  });
+});
+
+describe("palletSize", () => {
+  it("ignores a stray quantity", () => {
+    expect(palletSize([288, 432, 576, 720, 144, 150])).toBe(144);
+    expect(palletSize([288, 432, 576])).toBe(144);
+    expect(palletSize([7, 11, 13])).toBe(1);
+    expect(palletSize([162, 162, 324])).toBe(162);
   });
 });
 

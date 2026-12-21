@@ -50,6 +50,25 @@ describe("POST /api/movements", () => {
   });
 });
 
+describe("request hardening", () => {
+  it("accepts only a sane movement date window", async () => {
+    expect(svc.isMovementDate("2026-12-21", "2026-12-21")).toBe(true);
+    expect(svc.isMovementDate("0001-01-01", "2026-12-21")).toBe(false);
+    expect(svc.isMovementDate("9999-12-31", "2026-12-21")).toBe(false);
+    expect(svc.isMovementDate("2020-01-01", "2026-12-21")).toBe(false); // more than ~3 years back
+    expect(await svc.createMovement({ productId: "100101", date: "0001-01-01", kind: "count", quantity: 1 })).toEqual({ status: 400, body: { error: "invalid_date" } });
+    expect((await svc.completeProduction("100101", { date: "9999-12-31", quantity: 1 })).body).toEqual({ error: "invalid_date" });
+  });
+  it("requires a JSON content type on writes", () => {
+    const req = (type?: string) => new Request("http://x/api/movements", { method: "POST", headers: type ? { "content-type": type } : {}, body: "{}" });
+    expect(svc.isJsonRequest(req("application/json"))).toBe(true);
+    expect(svc.isJsonRequest(req("application/json; charset=utf-8"))).toBe(true);
+    expect(svc.isJsonRequest(req("text/plain"))).toBe(false); // what a cross-site form can send
+    expect(svc.isJsonRequest(req("application/x-www-form-urlencoded"))).toBe(false);
+    expect(svc.isJsonRequest(new Request("http://x", { method: "POST" }))).toBe(false);
+  });
+});
+
 describe("POST /api/production/{id}/complete", () => {
   it("records the actual quantity and replaces an earlier completion for the same day", async () => {
     await svc.completeProduction("100102", { date: "2026-12-22", quantity: 288 });
@@ -80,24 +99,24 @@ describe("POST /api/production/{id}/complete", () => {
 });
 
 describe("PUT /api/product-params", () => {
-  it("saves values, keeps unmentioned ones and clears with null", () => {
-    expect(svc.updateParams({ productId: "100101", safety: 90, batchSize: 144 }).body).toMatchObject({ params: { safety: 90, batchSize: 144, leadTimeDays: null } });
-    expect(svc.updateParams({ productId: "100101", leadTimeDays: 1 }).body).toMatchObject({ params: { safety: 90, batchSize: 144, leadTimeDays: 1 } });
-    expect(svc.updateParams({ productId: "100101", safety: null }).body).toMatchObject({ params: { safety: null, batchSize: 144 } });
+  it("saves values, keeps unmentioned ones and clears with null", async () => {
+    expect((await svc.updateParams({ productId: "100101", safety: 90, batchSize: 144 })).body).toMatchObject({ params: { safety: 90, batchSize: 144, leadTimeDays: null } });
+    expect((await svc.updateParams({ productId: "100101", leadTimeDays: 1 })).body).toMatchObject({ params: { safety: 90, batchSize: 144, leadTimeDays: 1 } });
+    expect((await svc.updateParams({ productId: "100101", safety: null })).body).toMatchObject({ params: { safety: null, batchSize: 144 } });
   });
-  it("rejects min above max and fractional whole-number fields", () => {
-    expect(svc.updateParams({ productId: "2", minLevel: 500, maxLevel: 100 }).body).toEqual({ error: "min_exceeds_max" });
-    svc.updateParams({ productId: "2", maxLevel: 100 });
-    expect(svc.updateParams({ productId: "2", minLevel: 500 }).body).toEqual({ error: "min_exceeds_max" }); // checked against the saved max
-    expect(svc.updateParams({ productId: "2", batchSize: 0.5 }).body).toEqual({ error: "invalid_batchSize" });
-    expect(svc.updateParams({ productId: "2", batchSize: 0 }).body).toEqual({ error: "invalid_batchSize" });
-    expect(svc.updateParams({ productId: "2", coverageDays: 2.5 }).body).toEqual({ error: "invalid_coverageDays" });
-    expect(svc.updateParams({ productId: "2", leadTimeDays: 1.5 }).body).toEqual({ error: "invalid_leadTimeDays" });
+  it("rejects min above max and fractional whole-number fields", async () => {
+    expect((await svc.updateParams({ productId: "100104", minLevel: 500, maxLevel: 100 })).body).toEqual({ error: "min_exceeds_max" });
+    await svc.updateParams({ productId: "100104", maxLevel: 100 });
+    expect((await svc.updateParams({ productId: "100104", minLevel: 500 })).body).toEqual({ error: "min_exceeds_max" }); // checked against the saved max
+    expect((await svc.updateParams({ productId: "100104", batchSize: 0.5 })).body).toEqual({ error: "invalid_batchSize" });
+    expect((await svc.updateParams({ productId: "100104", batchSize: 0 })).body).toEqual({ error: "invalid_batchSize" });
+    expect((await svc.updateParams({ productId: "100104", coverageDays: 2.5 })).body).toEqual({ error: "invalid_coverageDays" });
+    expect((await svc.updateParams({ productId: "100104", leadTimeDays: 1.5 })).body).toEqual({ error: "invalid_leadTimeDays" });
   });
-  it("rejects bad numbers", () => {
-    expect(svc.updateParams({ productId: "1", safety: -1 }).body).toEqual({ error: "invalid_safety" });
-    expect(svc.updateParams({ productId: "1", coverageDays: 0 }).body).toEqual({ error: "invalid_coverageDays" });
-    expect(svc.updateParams({ productId: "1", batchSize: "x" }).body).toEqual({ error: "invalid_batchSize" });
+  it("rejects bad numbers", async () => {
+    expect((await svc.updateParams({ productId: "100102", safety: -1 })).body).toEqual({ error: "invalid_safety" });
+    expect((await svc.updateParams({ productId: "100102", coverageDays: 0 })).body).toEqual({ error: "invalid_coverageDays" });
+    expect((await svc.updateParams({ productId: "100102", batchSize: "x" })).body).toEqual({ error: "invalid_batchSize" });
   });
 });
 
@@ -146,5 +165,27 @@ describe("GET /api/inventory and /api/projection (sample workbook)", () => {
     expect((await svc.projectionResponse("2026-12-22", "0")).body).toEqual({ error: "invalid_days" });
     expect((await svc.projectionResponse("2026-12-22", "61")).body).toEqual({ error: "invalid_days" });
     expect((await svc.projectionResponse("x", null)).body).toEqual({ error: "invalid_date" });
+  });
+});
+
+describe("PUT /api/product-params: unknown product", () => {
+  it("returns 404 for an article number that is not in the workbook", async () => {
+    expect(await svc.updateParams({ productId: "999999", safety: 1 })).toEqual({ status: 404, body: { error: "unknown_product" } });
+  });
+});
+
+describe("production completion supersedes manual production", () => {
+  it("replaces a manual production entry for the same day and refuses a later one (no double count)", async () => {
+    const day = "2026-12-21";
+    await svc.createMovement({ productId: "100104", date: day, kind: "production", quantity: 50 });
+    await svc.createMovement({ productId: "100104", date: day, kind: "production", quantity: 20 });
+    const done = await svc.completeProduction("100104", { date: day, quantity: 60 });
+    expect(done.status).toBe(200);
+    const rows = db.listMovements({ productId: "100104", from: day, to: day }).filter((m) => m.kind === "production");
+    expect(rows.map((m) => [m.quantity, m.source])).toEqual([[60, "production_complete"]]);
+    expect(await svc.createMovement({ productId: "100104", date: day, kind: "production", quantity: 5 })).toEqual({ status: 409, body: { error: "production_already_completed" } });
+    // other kinds and other days are unaffected
+    expect((await svc.createMovement({ productId: "100104", date: day, kind: "adjustment", quantity: -1 })).status).toBe(201);
+    expect((await svc.createMovement({ productId: "100104", date: "2026-12-22", kind: "production", quantity: 5 })).status).toBe(201);
   });
 });

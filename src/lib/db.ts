@@ -161,6 +161,11 @@ const toMovement = (r: Record<string, unknown>): StoredMovement => ({
   createdAt: r.created_at as string,
 });
 
+/** True if "production completed" was recorded for this product and day (manual production entries are then refused). */
+export function hasProductionCompletion(productId: string, date: string): boolean {
+  return !!db().prepare("SELECT 1 FROM inventory_movements WHERE product_id = ? AND date = ? AND kind = 'production' AND source = 'production_complete' LIMIT 1").get(productId, date);
+}
+
 export function insertMovement(m: Movement & { note?: string | null; source?: StoredMovement["source"] }, now: Date = new Date()): StoredMovement {
   const info = db()
     .prepare("INSERT INTO inventory_movements (product_id, date, kind, quantity, note, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -181,7 +186,8 @@ export function listMovements(filter: { productId?: string; from?: string; to?: 
 /** "Production completed": the actual quantity for a product and day. Posting again replaces the earlier completion. */
 export function replaceProductionCompletion(productId: string, date: string, quantity: number, now: Date = new Date()): StoredMovement {
   return db().transaction(() => {
-    db().prepare("DELETE FROM inventory_movements WHERE product_id = ? AND date = ? AND kind = 'production' AND source = 'production_complete'").run(productId, date);
+    // A completion is the actual quantity for the day: it replaces an earlier completion and any manual production entry.
+    db().prepare("DELETE FROM inventory_movements WHERE product_id = ? AND date = ? AND kind = 'production'").run(productId, date);
     return insertMovement({ productId, date, kind: "production", quantity, source: "production_complete" }, now);
   })();
 }

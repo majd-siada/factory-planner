@@ -54,3 +54,10 @@ Per product `p`, per date `d`, the engine will compute and explain:
 9. **Every recommendation carries a plain-language explanation** with the numbers behind it, for example: "stock 120 + 0 incoming; orders next 2 days 480; safety 90; required 450 -> rounded to 576 (4 pallets)".
 10. Lead time, safety stock, min/max, batch size, capacity and coverage days live in a settings table. A product with no value uses the data-derived default and is flagged **"assumed, confirm"** on screen.
 
+
+
+## Implementation notes (back end)
+- **Production completed supersedes manual production:** "Production completed" (`POST /api/production/{articleNo}/complete`) is the actual quantity for a product and day. It replaces an earlier completion and any manual `production` movement for that day; a manual `production` movement posted afterwards is refused with 409 `production_already_completed`. No double counting.
+- **Plan vs recorded production:** for past days, recorded production is used; if nothing is recorded the planner's Plan counts as made (the workbook's own Saldo rule). The plan view and the inventory view use the same rule.
+- **Receipts:** only receipts inside the coverage window count in the stock position; every receipt is added to the projection on its own date.
+- **Dropped columns:** headers after a stop-word header (Order, Pris, Utpris, Kg ...) in the last day block that look like customers are reported as a `columns_dropped` problem (sheet, the stop header, up to 8 names) instead of being ignored silently.

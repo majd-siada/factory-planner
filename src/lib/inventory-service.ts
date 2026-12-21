@@ -1,7 +1,7 @@
 // Server side of the inventory API: reads the workbook and the database, validates requests.
 // The routes in src/app/api only call these functions and turn the result into a Response.
 import { addDays, factoryNow } from "./dates";
-import { getAllParams, getParams, getRegister, getSettings, insertMovement, latestPlanRun, listMovements, replaceProductionCompletion, saveParams } from "./db";
+import { hasProductionCompletion, getAllParams, getParams, getRegister, getSettings, insertMovement, latestPlanRun, listMovements, replaceProductionCompletion, saveParams } from "./db";
 import type { Cell } from "./planning";
 import { MOVEMENT_KINDS, PARAM_KEYS, type ExplainLang, type MovementKind, type ParamKey, type ProductParams } from "./inventory";
 import { computeInventory, type InventoryResult } from "./inventory-model";
@@ -21,6 +21,18 @@ export function isDate(v: unknown): v is string {
   if (typeof v !== "string" || !DATE.test(v)) return false;
   const d = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+/** Movements are only accepted for a sane window around today (about 3 years back, 1 year ahead): an absurd date such as
+ *  0001-01-01 would make every later stock calculation walk millions of days. */
+export function isMovementDate(date: string, now: string = factoryNow().date): boolean {
+  return date >= addDays(now, -1100) && date <= addDays(now, 400);
+}
+
+/** Only JSON bodies are accepted. A cross-site HTML form cannot send application/json without a CORS preflight,
+ *  so this keeps another website from posting to these routes with the browser's cached login. */
+export function isJsonRequest(request: Request): boolean {
+  return (request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json");
 }
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -118,7 +130,7 @@ async function productExists(id: string): Promise<boolean> {
 export async function createMovement(body: unknown): Promise<ApiResult> {
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   if (typeof b.productId !== "string" || !PRODUCT_ID.test(b.productId)) return bad("invalid_product");
-  if (!isDate(b.date)) return bad("invalid_date");
+  if (!isDate(b.date) || !isMovementDate(b.date)) return bad("invalid_date");
   if (!MOVEMENT_KINDS.includes(b.kind as MovementKind)) return bad("invalid_kind");
   if (!isNum(b.quantity)) return bad("invalid_quantity");
   // Everything but an adjustment is a non-negative amount; a count is the absolute stock.
@@ -127,6 +139,7 @@ export async function createMovement(body: unknown): Promise<ApiResult> {
   if (b.note !== undefined && b.note !== null && typeof b.note !== "string") return bad("invalid_note");
   const note = typeof b.note === "string" ? b.note.trim().slice(0, 500) || null : null;
   if (!(await productExists(b.productId))) return bad("unknown_product", 404);
+  if (b.kind === "production" && hasProductionCompletion(b.productId, b.date)) return bad("production_already_completed", 409);
   return { status: 201, body: insertMovement({ productId: b.productId, date: b.date, kind: b.kind as MovementKind, quantity: b.quantity, note }) };
 }
 
@@ -134,7 +147,7 @@ export async function createMovement(body: unknown): Promise<ApiResult> {
 export async function completeProduction(productId: string, body: unknown): Promise<ApiResult> {
   if (!PRODUCT_ID.test(productId)) return bad("invalid_product");
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
-  if (b.date !== undefined && !isDate(b.date)) return bad("invalid_date");
+  if (b.date !== undefined && (!isDate(b.date) || !isMovementDate(b.date))) return bad("invalid_date");
   if (b.quantity !== undefined && (!isNum(b.quantity) || b.quantity < 0 || b.quantity > 10_000_000)) return bad("invalid_quantity");
   if (!(await productExists(productId))) return bad("unknown_product", 404);
   const date = (b.date as string | undefined) ?? today();
@@ -150,7 +163,7 @@ export async function completeProduction(productId: string, body: unknown): Prom
 
 // ---------- product parameters ----------
 
-export function updateParams(body: unknown): ApiResult {
+export async function updateParams(body: unknown): Promise<ApiResult> {
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   if (typeof b.productId !== "string" || !PRODUCT_ID.test(b.productId)) return bad("invalid_product");
   const changes: Partial<ProductParams> = {};
@@ -163,6 +176,7 @@ export function updateParams(body: unknown): ApiResult {
     if (v !== null && key === "batchSize" && v < 1) return bad("invalid_batchSize");
     changes[key] = v;
   }
+  if (!(await productExists(b.productId))) return bad("unknown_product", 404);
   const merged = { ...getParams(b.productId), ...changes };
   if (merged.minLevel !== null && merged.maxLevel !== null && merged.minLevel > merged.maxLevel) return bad("min_exceeds_max");
   return { status: 200, body: { productId: b.productId, params: saveParams(b.productId, changes) } };

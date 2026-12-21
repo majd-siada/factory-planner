@@ -15,7 +15,7 @@ const NUMERIC: RegisterField[] = ["cartonCount", "reserve", "kgPerCarton"];
 
 export type Persist = (id: string, field: RegisterField, value: unknown) => Promise<RegisterError[] | null>;
 
-export type PersistAdd = (rows: RegisterRow[]) => Promise<RegisterError[] | null>;
+export type PersistAdd = (row: RegisterRow, all: RegisterRow[]) => Promise<RegisterError[] | null>;
 
 export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initialRows: RegisterRow[]; tr: TrialLabels; persist: Persist; persistAdd?: PersistAdd }) {
   const [rows, setRows] = useState<RegisterRow[]>(initialRows);
@@ -34,12 +34,12 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
     if (rows.some((r) => r.id === i.value)) { setAddError(message("invalid")); return; }
     const next = [...rows, { id: String(i.value), name: String(n.value) } as RegisterRow];
     setStatus("saving");
-    const errs = await persistAdd!(next).catch(() => [{ id: String(i.value), field: "id", code: "invalid" } as RegisterError]);
+    const errs = await persistAdd!({ id: String(i.value), name: String(n.value) } as RegisterRow, next).catch(() => [{ id: String(i.value), field: "id", code: "invalid" } as RegisterError]);
     if (errs && errs.length > 0) { setAddError(message(errs[0].code)); setStatus("failed"); return; }
     setRows(next); setNewName(""); setNewId(""); setAddError(null); setStatus("saved");
   }
 
-  const message = (code: string) => tr.valErrors[code] ?? tr.valErrors.invalid;
+  const message = (code: string, field?: string) => (field === "kgPerCarton" && code === "negative" ? tr.valErrors.range : tr.valErrors[code] ?? tr.valErrors.invalid);
   const groupNames = useMemo(() => [...new Set(rows.map((r) => r.group).filter((g): g is string => !!g))], [rows]);
 
   const columns: GridColumn[] = COLUMN_ORDER.map((f) => ({
@@ -65,7 +65,7 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
       const v = validateCell(field, value);
       setErrors((e) => {
         const next = { ...e };
-        if (v.ok) delete next[`${id}:${field}`]; else next[`${id}:${field}`] = message(v.code);
+        if (v.ok) delete next[`${id}:${field}`]; else next[`${id}:${field}`] = message(v.code, field);
         return next;
       });
     }
@@ -85,7 +85,7 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
     setStatus("saving");
     const errs = await persist(id, field, value).catch(() => [{ id, field, code: "invalid" } as RegisterError]);
     if (errs && errs.length > 0) {
-      setErrors((e) => ({ ...e, ...Object.fromEntries(errs.map((x) => [`${x.id}:${x.field}`, message(x.code)])) }));
+      setErrors((e) => ({ ...e, ...Object.fromEntries(errs.map((x) => [`${x.id}:${x.field}`, message(x.code, x.field)])) }));
       setStatus("failed");
       return;
     }

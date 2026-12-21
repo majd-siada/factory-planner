@@ -15,11 +15,12 @@ export function ServerRegister({ rows, tr }: { rows: RegisterRow[]; tr: TrialLab
     const body = (await res.json().catch(() => null)) as { errors?: RegisterError[] } | null;
     return body?.errors?.length ? body.errors : [{ id, field, code: "invalid" }];
   };
-  const persistAdd: PersistAdd = async (all) => {
-    const res = await fetch("/api/register", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rows: all }) });
+  // Adding sends only the new row (POST), so cells changed elsewhere are never overwritten.
+  const persistAdd: PersistAdd = async (row) => {
+    const res = await fetch("/api/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id, name: row.name }) });
     if (res.ok) return null;
-    const body = (await res.json().catch(() => null)) as { errors?: RegisterError[] } | null;
-    return body?.errors?.length ? body.errors : [{ id: "", field: "id", code: "invalid" }];
+    const body = (await res.json().catch(() => null)) as { errors?: RegisterError[]; error?: string } | null;
+    return body?.errors?.length ? body.errors : [{ id: row.id, field: "id", code: "invalid" }];
   };
   return <RegisterEditor initialRows={rows} tr={tr} persist={persist} persistAdd={persistAdd} />;
 }

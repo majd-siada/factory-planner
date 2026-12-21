@@ -5,3 +5,6 @@ next-env.d.ts
 data/*.db
 data/*.db-*
 .env*
+
+# git worktrees
+.worktrees/

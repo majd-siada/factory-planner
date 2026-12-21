@@ -10,6 +10,7 @@ import path from "node:path";
 // Service tests use a throwaway database, never data/planner.db.
 const tmp = mkdtempSync(path.join(tmpdir(), "qa-edge-"));
 process.env.DB_FILE = path.join(tmp, "qa.db");
+process.env.ORDERS_FILE = path.join(process.cwd(), "data", "sample-orders.xlsx"); // article numbers must exist in the workbook
 const { createMovement, updateParams, isDate } = await import("@/lib/inventory-service");
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
@@ -181,17 +182,17 @@ describe("engine: week boundary, weekend, delays", () => {
 });
 
 describe("service validation", () => {
-  const ok = { productId: "1", date: "2026-12-21", kind: "production", quantity: 5 };
-  it("accepts a valid movement", () => expect(createMovement(ok).status).toBe(201));
-  it("rejects bad input", () => {
+  const ok = { productId: "100101", date: "2026-12-21", kind: "production", quantity: 5 };
+  it("accepts a valid movement", async () => expect((await createMovement(ok)).status).toBe(201));
+  it("rejects bad input", async () => {
     for (const bad of [
       { ...ok, quantity: -1 }, { ...ok, quantity: NaN }, { ...ok, quantity: "5" }, { ...ok, kind: "gift" }, { ...ok, date: "2026-02-30" },
       { ...ok, date: "21/12/2026" }, { ...ok, productId: "" }, { ...ok, productId: "a b" }, { ...ok, quantity: 1e12 }, null, [], "x",
-    ]) expect(createMovement(bad).status, JSON.stringify(bad)).toBe(400);
+    ]) expect((await createMovement(bad)).status, JSON.stringify(bad)).toBe(400);
   });
-  it("allows a negative adjustment, not a negative count", () => {
-    expect(createMovement({ ...ok, kind: "adjustment", quantity: -3 }).status).toBe(201);
-    expect(createMovement({ ...ok, kind: "count", quantity: -3 }).status).toBe(400);
+  it("allows a negative adjustment, not a negative count", async () => {
+    expect((await createMovement({ ...ok, kind: "adjustment", quantity: -3 })).status).toBe(201);
+    expect((await createMovement({ ...ok, kind: "count", quantity: -3 })).status).toBe(400);
   });
   it("isDate", () => { expect(isDate("2026-12-31")).toBe(true); expect(isDate("2026-13-01")).toBe(false); expect(isDate("2025-02-29")).toBe(false); });
   it("param validation: negative and zero coverage rejected", () => {

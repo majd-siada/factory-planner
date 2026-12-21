@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { NextRequest } from "next/server";
 import { nextDateOnWeekday } from "@/lib/dates";
-import { planFromUpload, UploadError } from "@/lib/trial";
+import { planFromUpload, RegisterInvalidError, UploadError } from "@/lib/trial";
 import { proxy } from "@/proxy";
 
 const sample = readFileSync(path.join(import.meta.dirname, "..", "data", "sample-orders.xlsx"));
@@ -43,7 +43,7 @@ describe("planFromUpload (trial)", () => {
 
   it("uses the register sent from the browser, and the orders basis when chosen", async () => {
     const first = (await planFromUpload(xlsx(), null, null, SUNDAY)).result!.lines.flatMap((l) => l.items)[0];
-    const register = JSON.stringify({ [first.id]: { line: 4, allergen: "Sesam", brand: "Test" }, "bad id!": { line: 1 } });
+    const register = JSON.stringify({ [first.id]: { line: 4, allergen: "Sesam", brand: "Test" } });
     const run = await planFromUpload(xlsx(), null, null, SUNDAY, null, register, "orders");
     const item = run.result!.lines[3].items.find((i) => i.id === first.id)!;
     expect(item.info).toMatchObject({ line: 4, allergen: "Sesam", brand: "Test" });
@@ -84,5 +84,48 @@ describe("site password (proxy)", () => {
     expect(res.headers.get("WWW-Authenticate")).toContain("Basic");
     expect(proxy(req(basic("wrong"))).status).toBe(401);
     expect(proxy(req(basic("hummus"))).status).toBe(200);
+  });
+});
+
+describe("planFromUpload: register, groups and day facts", () => {
+  it("adds date, weekday, sheet, register check and production groups", async () => {
+    const run = await planFromUpload(xlsx(), "4", null, SUNDAY);
+    const r = run.result!;
+    expect(r.date).toBe("2026-12-24");
+    expect(r.weekday).toBe(4);
+    expect(r.sheet).toEqual({ name: "652", found: true });
+    expect(r.registerCheck!.unknown.length).toBeGreaterThan(0); // empty register: every product is unknown
+    expect(r.registerCheck!.unknown[0].registerRowLink).toMatch(/^\/register#row-\d+$/);
+    expect(r.groups!.map((g) => g.line)).toEqual([1, 2]);
+    // hummus defaults: <=200 g Small, >=275 g Medium/Large -> one of them is chosen on line 1
+    expect(["Small", "Medium/Large"]).toContain(r.groups![0].chosen);
+  });
+
+  it("applies a group override from the planner", async () => {
+    const auto = (await planFromUpload(xlsx(), "4", null, SUNDAY)).result!;
+    const other = auto.groups![0].chosen === "Small" ? "Medium/Large" : "Small";
+    const run = await planFromUpload(xlsx(), "4", null, SUNDAY, null, null, null, { 1: other });
+    expect(run.result!.groups![0]).toMatchObject({ chosen: other, overridden: true });
+    const manual = [...auto.needsManualAdd!, ...auto.lines.flatMap((l) => l.items)].filter((i) => i.info.line === 1 && i.info.group === other && !i.info.flexible);
+    expect(run.result!.lines[0].items.filter((i) => i.info.group === other).map((i) => i.id).sort()).toEqual(manual.map((i) => i.id).sort());
+  });
+
+  it("reports a missing sheet with found:false", async () => {
+    const run = await planFromUpload(xlsx(), null, null, SUNDAY, "2027-03-02");
+    expect(run.result!.sheet?.found).toBe(false);
+    expect(run.result!.date).toBe("2027-03-02");
+  });
+
+  it("re-validates the register the browser sends: invalid cells give RegisterInvalidError, nothing is planned", async () => {
+    const register = JSON.stringify({ "100101": { line: 1, reserve: -3 }, "abc": { line: 1 }, "100102": { group: "S".repeat(80) } });
+    const err = await planFromUpload(xlsx(), null, null, SUNDAY, null, register).catch((e) => e);
+    expect(err).toBeInstanceOf(RegisterInvalidError);
+    expect(err.errors).toHaveLength(3);
+    expect(err.errors).toEqual(expect.arrayContaining([
+      { id: "100101", field: "reserve", code: "negative" }, { id: "abc", field: "id", code: "id_not_digits" }, { id: "100102", field: "group", code: "invalid" },
+    ]));
+    // a legacy register (no names, only line etc.) still works
+    const ok = await planFromUpload(xlsx(), null, null, SUNDAY, null, JSON.stringify({ "100101": { line: 1, allergen: "Sesam" } }));
+    expect(ok.result!.registerCheck!.unknown.map((u) => u.id)).not.toContain("100101");
   });
 });

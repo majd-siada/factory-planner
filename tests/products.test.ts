@@ -89,11 +89,11 @@ describe("assumed hummus group defaults", () => {
 });
 
 describe("sanitizeRegister keeps the new register cells and drops bad ones", () => {
-  it("keeps name, cartonCount, group, flexible, reserve; drops invalid cells and a __proto__ key", () => {
+  it("keeps name, cartonCount, group, flexible, reserve; drops invalid number cells and a __proto__ key", () => {
     const out = sanitizeRegister(JSON.parse('{"1":{"name":"Hummus","cartonCount":144,"group":"Small","flexible":true,"reserve":5,"line":1},"2":{"name":"Bad 1","cartonCount":-1,"reserve":"x"},"__proto__":{"line":1}}'));
     expect(out["1"]).toEqual({ name: "Hummus", cartonCount: 144, group: "Small", flexible: true, reserve: 5, line: 1 });
-    expect(out["2"]).toBeUndefined();
-    expect(Object.keys(out)).toEqual(["1"]);
+    expect(out["2"]).toEqual({ name: "Bad 1" }); // names are not digit-checked here (that rule is for hand-typed edits)
+    expect(Object.keys(out)).toEqual(["1", "2"]);
     expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
   });
 });

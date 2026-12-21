@@ -10,7 +10,8 @@ export const UNITS: Unit[] = ["dfp", "kg"];
 export const MARKINGS = ["Konventionell", "EKO"];
 
 export interface ProductInfo {
-  name?: string; // register name (text, no digits)
+  name?: string; // register name (text, no digits when typed by hand)
+  sheetName?: string; // display-only: the sheet's product name when the seeded name still has digits
   cartonCount?: number;
   group?: string; // production group on lines 1 and 2, e.g. "Small", "Medium/Large"
   flexible?: boolean; // always on the plan, never decides a day's group (e.g. 10 kg hummus)
@@ -114,7 +115,8 @@ export function sanitizeRegister(input: unknown): Register {
       return c.ok ? c.value : undefined;
     };
     const info: ProductInfo = {
-      name: cell("name") as string | undefined,
+      name: text(r.name, 120), // not validated here: the no-digits rule applies to hand-typed edits only
+      sheetName: text(r.sheetName, 120),
       cartonCount: cell("cartonCount") as number | undefined,
       group: cell("group") as string | undefined,
       flexible: cell("flexible") as boolean | undefined,

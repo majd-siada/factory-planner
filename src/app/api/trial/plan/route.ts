@@ -58,6 +58,7 @@ export async function POST(request: Request) {
     problems: result.problems.map((p) => tr.problem(p)),
     ruleText: tr.ruleExplain(result.lookaheadDays),
     products: result.products,
+    repack: result.lines.find((l) => l.line === 4)?.items ?? [], // line 4 as its own section (also still in `lines`)
     date: result.date,
     weekday: result.weekday,
     sheet: result.sheet,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, factoryNow, isoWeek, isoWeekYear, nextWorkingDay } from "@/lib/dates";
-import { explainSuggestion, parseCartons, parseWeekSheet, planForDate, planHeaderDay, startStockOf, suggest, suggestLine, weekEndStock, weekSheetNames, type Cell, type ProductWeek } from "@/lib/planning";
+import { carriedStart, explainSuggestion, parseCartons, parseWeekSheet, planForDate, planHeaderDay, startStockOf, suggest, suggestLine, weekEndStock, weekSheetNames, type Cell, type ProductWeek } from "@/lib/planning";
 
 describe("nextWorkingDay", () => {
   it("is always tomorrow with the default 7-day week", () => {
@@ -310,5 +310,47 @@ describe("explainSuggestion", () => {
     expect(explainSuggestion(s, 1)).toBe("Expected stock -58; orders today 126 + next 1 day 20; need 146 - -58 = 184.");
     expect(explainSuggestion(s, 2, "sv")).toBe("Förväntat lager -58; order idag 126 + kommande 2 dagar 20; behov 146 - -58 = 184.");
     expect(explainSuggestion(s, 0, "sv")).toBe("Förväntat lager -58; order idag 126; behov 146 - -58 = 184.");
+  });
+});
+
+describe("customers whose names merely start like a stop word", () => {
+  it("keeps Viktor Deli, Saldo-like and Invest names as customers", () => {
+    const header = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan Sön", "ICA", "Viktor Deli", "Coop", "Invest AB", "Vikt"];
+    const { products } = parseWeekSheet("652", [header, [1, "A", 0, 0, 0, 1, 2, 4, 8, 1.6]]);
+    expect(products[0].days[0]).toEqual({ plan: 0, orders: 15 });
+  });
+});
+
+describe("stock carries through several weeks without a count", () => {
+  const sheet = (name: string, inv: Cell, mon: Cell, plan: Cell = 0): { name: string; rows: Cell[][] } => ({
+    name,
+    rows: [["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1", "Ordersum.", "Plan Sön", "K2"], [1, "A", inv, 0, plan, mon, 0, 0, 0]],
+  });
+  it("walks back to the last count (week 50 counted 100, weeks 51 and 52 blank)", () => {
+    // 650: 100 - 10 = 90 ; 651: -20 + 0 = 70 ; so week 52 starts at 70
+    const sheets = [sheet("650", 100, 10), sheet("651", null, 20), sheet("652", null, 0)];
+    const plan = planForDate(sheets, "2026-12-22", () => ({ line: 1 }), 0, "orders");
+    expect(plan.lines[0].items).toEqual([]); // nothing to make: orders 0
+    const p2 = planForDate([...sheets.slice(0, 2), sheet("652", null, 0)], "2026-12-27", () => ({ line: 1 }), 0, "suggestion");
+    expect(p2.problems).toEqual([]);
+  });
+  it("carriedStart", () => {
+    const w = (start: number, counted: boolean, orders: number): ProductWeek => ({ id: "1", name: "A", startStock: start, startStockCounted: counted, days: { 1: { plan: 0, orders } } });
+    expect(carriedStart(w(0, false, 0), [w(0, false, 20), w(100, true, 10)])).toBe(70);
+    expect(carriedStart(w(0, false, 0), [w(0, false, 20)])).toBe(-20); // no earlier count: from 0
+    expect(carriedStart(w(0, false, 0), [])).toBe(0);
+    expect(carriedStart(w(55, true, 0), [w(0, false, 20)])).toBe(55);
+  });
+});
+
+describe("columns dropped after a stop-word header", () => {
+  it("reports customer-looking headers after 'Order' instead of silently dropping them", () => {
+    const header = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan Lör", "ICA", "Order", "Coop Syd", "Utpris"];
+    const { problems } = parseWeekSheet("652", [header, [1, "A", 0, 0, 0, 3, 3, 4, 99]]);
+    expect(problems).toEqual([{ kind: "columns_dropped", sheet: "652", after: "Order", columns: ["Coop Syd"] }]);
+  });
+  it("says nothing when only price/kg columns follow", () => {
+    const header = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan Lör", "ICA", "Order", "Utpris", "Kg/kartong"];
+    expect(parseWeekSheet("652", [header, [1, "A", 0, 0, 0, 3, 3, 99, 1]]).problems).toEqual([]);
   });
 });

@@ -30,6 +30,11 @@ describe("rollOnHand", () => {
     const movements = [mv("2026-12-21", "shipment", 10), mv("2026-12-22", "receipt", 5), mv("2026-12-22", "adjustment", -2)];
     expect(rollOnHand({ asOf: "2026-12-23", baseline: { date: "2026-12-21", quantity: 100 }, movements, dailyOrders: orders })).toBe(100 - 10 + 5 - 2 - 40);
   });
+  it("stays fast with a very old count (it walks day by day)", () => {
+    const t = Date.now();
+    rollOnHand({ asOf: "2026-12-21", movements: [{ productId: "1", date: "1990-01-01", kind: "count", quantity: 5 }, mv("2026-12-20", "production", 1)], dailyOrders: () => 0 });
+    expect(Date.now() - t).toBeLessThan(500);
+  });
   it("ignores movements on or after the as-of date and is 0 without any count", () => {
     expect(rollOnHand({ asOf: "2026-12-21", baseline: { date: "2026-12-21", quantity: 100 }, movements: [mv("2026-12-21", "production", 50)], dailyOrders: orders })).toBe(100);
     expect(rollOnHand({ asOf: "2026-12-21", movements: [], dailyOrders: orders })).toBe(0);

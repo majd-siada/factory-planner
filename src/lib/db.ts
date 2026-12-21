@@ -40,7 +40,7 @@ function open(): Database.Database {
     CREATE TABLE IF NOT EXISTS product_params (
       product_id TEXT PRIMARY KEY,
       safety REAL, min_level REAL, max_level REAL, batch_size REAL,
-      lead_time_days REAL, capacity REAL, coverage_days REAL
+      lead_time_days REAL, capacity REAL, coverage_days REAL, reserve REAL
     );
   `);
   // One-time move from the old table that held only the line per product.
@@ -189,7 +189,7 @@ export function replaceProductionCompletion(productId: string, date: string, qua
 // ---- product parameters ----
 const PARAM_COLUMNS: Record<ParamKey, string> = {
   safety: "safety", minLevel: "min_level", maxLevel: "max_level", batchSize: "batch_size",
-  leadTimeDays: "lead_time_days", capacity: "capacity", coverageDays: "coverage_days",
+  leadTimeDays: "lead_time_days", capacity: "capacity", coverageDays: "coverage_days", reserve: "reserve",
 };
 
 export function getAllParams(): Record<string, ProductParams> {
@@ -210,10 +210,10 @@ export function saveParams(productId: string, changes: Partial<ProductParams>): 
   const next = { ...getParams(productId), ...changes };
   db()
     .prepare(
-      `INSERT INTO product_params (product_id, safety, min_level, max_level, batch_size, lead_time_days, capacity, coverage_days)
-       VALUES (@id, @safety, @minLevel, @maxLevel, @batchSize, @leadTimeDays, @capacity, @coverageDays)
+      `INSERT INTO product_params (product_id, safety, min_level, max_level, batch_size, lead_time_days, capacity, coverage_days, reserve)
+       VALUES (@id, @safety, @minLevel, @maxLevel, @batchSize, @leadTimeDays, @capacity, @coverageDays, @reserve)
        ON CONFLICT(product_id) DO UPDATE SET safety = @safety, min_level = @minLevel, max_level = @maxLevel, batch_size = @batchSize,
-         lead_time_days = @leadTimeDays, capacity = @capacity, coverage_days = @coverageDays`,
+         lead_time_days = @leadTimeDays, capacity = @capacity, coverage_days = @coverageDays, reserve = @reserve`,
     )
     .run({ id: productId, ...next });
   return next;

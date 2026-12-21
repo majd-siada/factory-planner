@@ -94,11 +94,15 @@ describe("GET /api/inventory and /api/projection (sample workbook)", () => {
     expect(body.items.length).toBeGreaterThan(5);
     const hummus = body.items.find((i) => i.id === "100101")!;
     expect(Object.keys(hummus).sort()).toEqual(
-      ["batches", "excessDate", "explanation", "explanationParts", "forecast", "id", "incoming", "line", "name", "netRequirement", "nextCycleDate", "onHand", "params", "position", "productionDate", "recommended", "reserved", "shortageDate", "status", "target"].sort(),
+      ["available", "batches", "excessDate", "inProgress", "plannedProduction", "explanation", "explanationParts", "forecast", "id", "incoming", "line", "name", "netRequirement", "nextCycleDate", "onHand", "params", "position", "productionDate", "recommended", "reserved", "shortageDate", "status", "target"].sort(),
     );
     expect(hummus.params).toMatchObject({ safety: { assumed: true } }); // the saved safety was cleared above: back to the derived default
     expect(hummus.params).toMatchObject({ batchSize: { value: 144, assumed: false }, leadTimeDays: { value: 1, assumed: false } });
     expect(hummus).not.toHaveProperty("series");
+    expect(hummus.params).toHaveProperty("reserve");
+    const totals = body as unknown as { totals: Record<string, number> };
+    expect(Object.keys(totals.totals).sort()).toEqual(["available", "forecast", "inProgress", "incoming", "onHand", "plannedProduction", "recommended", "reserve", "reserved", "safety"]);
+    expect(totals.totals.onHand).toBeCloseTo(body.items.reduce((s, i) => s + (i.onHand as number), 0));
     // the count of 500 on 2026-12-21 plus nothing else: on hand on the 22nd = 500 - 12 (adjustment) - Monday's orders
     expect(typeof hummus.onHand).toBe("number");
     expect(typeof hummus.explanation).toBe("string");
@@ -110,6 +114,13 @@ describe("GET /api/inventory and /api/projection (sample workbook)", () => {
     expect(none.status).toBe(200);
     expect((none.body as { items: unknown[]; problems: string[] }).items).toEqual([]);
     expect((none.body as { problems: string[] }).problems[0]).toContain("No week sheet");
+  });
+
+  it("localises the explanation with ?lang=", async () => {
+    const sv = (await svc.inventoryResponse("2026-12-22", "sv")).body as { items: { explanation: string }[] };
+    expect(sv.items[0].explanation).toMatch(/^Lager /);
+    expect(((await svc.inventoryResponse("2026-12-22", "en")).body as { items: { explanation: string }[] }).items[0].explanation).toMatch(/^Stock /);
+    expect((await svc.inventoryResponse("2026-12-22", "de")).body).toEqual({ error: "invalid_lang" });
   });
 
   it("projects day by day", async () => {

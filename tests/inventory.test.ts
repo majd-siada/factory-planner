@@ -135,7 +135,7 @@ describe("deriveDefaults", () => {
   });
 
   it("falls back to no batching and no safety stock with too little history", () => {
-    expect(deriveDefaults([], 2)).toEqual({ safety: 0, minLevel: 0, maxLevel: null, batchSize: 1, leadTimeDays: 0, capacity: null, coverageDays: 2 });
+    expect(deriveDefaults([], 2)).toEqual({ safety: 0, minLevel: 0, maxLevel: null, batchSize: 1, leadTimeDays: 0, capacity: null, coverageDays: 2, reserve: 0 });
     expect(deriveDefaults([mk([288, 0, 0, 0, 0], [10, 10, 10, 10, 10])], 2).batchSize).toBe(1);
   });
 
@@ -153,6 +153,10 @@ describe("explain", () => {
   const base = { position: 120, onHand: 120, reserved: 0, incoming: 0, coverageDays: 2, forecast: 480, forecastConfirmed: 480, forecastEstimated: 0, safety: 90, target: 570, net: 450, recommended: 576, batchSize: 144, capped: false };
   it("states the numbers behind a recommendation", () => {
     expect(explain(base)).toBe("Stock 120; orders next 2 days 480; safety 90; target 570; required 450 -> rounded to 576 (4 x 144).");
+  });
+  it("speaks Swedish too", () => {
+    expect(explain(base, "sv")).toBe("Lager 120; order kommande 2 dagar 480; säkerhetslager 90; mål 570; behov 450 -> avrundat till 576 (4 x 144).");
+    expect(explain({ ...base, net: 0, recommended: 0 }, "sv")).toContain("inget att producera");
   });
   it("says why nothing is needed", () => {
     expect(explain({ ...base, position: 900, onHand: 900, net: 0, recommended: 0 })).toBe("Stock 900; orders next 2 days 480; safety 90; target 570. Stock covers the target: nothing to produce.");

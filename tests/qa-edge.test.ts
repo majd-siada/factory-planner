@@ -147,7 +147,7 @@ describe("engine: week boundary, weekend, delays", () => {
     const moves: Movement[] = [{ productId: "1", date: "2026-12-21", kind: "production", quantity: 40 }];
     const actual = computeInventory({ ...base, date: "2026-12-22", sheets, movements: moves });
     expect(actual.items[0].onHand).toBe(40 - 10);
-    expect(planned.items[0].onHand).toBe(0 - 10 + 0); // no movement recorded: on-hand has no production
+    expect(planned.items[0].onHand).toBe(100 - 10); // nothing recorded: the planner's Plan counts as made (same rule as the plan view)
   });
   it("demand change: a larger order next day raises the recommendation by the same amount", () => {
     const small = computeInventory({ ...base, date: "2026-12-21", sheets: [mk("652", [10, 10, 0, 0, 0, 0, 0], 0)] }).items[0];
@@ -195,21 +195,21 @@ describe("service validation", () => {
     expect((await createMovement({ ...ok, kind: "count", quantity: -3 })).status).toBe(400);
   });
   it("isDate", () => { expect(isDate("2026-12-31")).toBe(true); expect(isDate("2026-13-01")).toBe(false); expect(isDate("2025-02-29")).toBe(false); });
-  it("param validation: negative and zero coverage rejected", () => {
-    expect(updateParams({ productId: "1", safety: -1 }).status).toBe(400);
-    expect(updateParams({ productId: "1", coverageDays: 0 }).status).toBe(400);
-    expect(updateParams({ productId: "1", safety: null }).status).toBe(200); // null = back to assumed default
+  it("param validation: negative and zero coverage rejected", async () => {
+    expect((await updateParams({ productId: "100102", safety: -1 })).status).toBe(400);
+    expect((await updateParams({ productId: "100102", coverageDays: 0 })).status).toBe(400);
+    expect((await updateParams({ productId: "100102", safety: null })).status).toBe(200); // null = back to assumed default
   });
-  it("min level above max level is rejected", () => {
-    expect(updateParams({ productId: "1", minLevel: 500, maxLevel: 100 }).status).toBe(400);
+  it("min level above max level is rejected", async () => {
+    expect((await updateParams({ productId: "100102", minLevel: 500, maxLevel: 100 })).status).toBe(400);
   });
-  it("fractional batch size / coverage days are rejected", () => {
-    expect(updateParams({ productId: "1", batchSize: 0.5 }).status).toBe(400);
-    expect(updateParams({ productId: "1", coverageDays: 2.5 }).status).toBe(400);
+  it("fractional batch size / coverage days are rejected", async () => {
+    expect((await updateParams({ productId: "100102", batchSize: 0.5 })).status).toBe(400);
+    expect((await updateParams({ productId: "100102", coverageDays: 2.5 })).status).toBe(400);
   });
-  it("min above the SAVED max is rejected too (partial update)", () => {
-    expect(updateParams({ productId: "7", maxLevel: 100 }).status).toBe(200);
-    expect(updateParams({ productId: "7", minLevel: 500 }).status).toBe(400);
-    expect(updateParams({ productId: "7", minLevel: 50 }).status).toBe(200);
+  it("min above the SAVED max is rejected too (partial update)", async () => {
+    expect((await updateParams({ productId: "100103", maxLevel: 100 })).status).toBe(200);
+    expect((await updateParams({ productId: "100103", minLevel: 500 })).status).toBe(400);
+    expect((await updateParams({ productId: "100103", minLevel: 50 })).status).toBe(200);
   });
 });

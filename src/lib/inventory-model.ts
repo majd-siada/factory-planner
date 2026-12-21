@@ -72,6 +72,13 @@ export interface InventoryInput {
   averageWeeks?: number;
 }
 
+const parsedSheets = new WeakMap<Cell[][], ReturnType<typeof parseWeekSheet>>();
+function parseCached(name: string, rows: Cell[][]) {
+  let r = parsedSheets.get(rows);
+  if (!r) parsedSheets.set(rows, (r = parseWeekSheet(name, rows)));
+  return r;
+}
+
 const mondayOf = (date: string) => addDays(date, -((weekdayOf(date) + 6) % 7));
 
 export function computeInventory(input: InventoryInput): InventoryResult {
@@ -93,7 +100,7 @@ export function computeInventory(input: InventoryInput): InventoryResult {
   for (const offset of offsets) {
     const sheet = findWeekSheet(input.sheets, weekMonday(offset));
     if (!sheet) continue;
-    const parsed = parseWeekSheet(sheet.name, sheet.rows);
+    const parsed = parseCached(sheet.name, sheet.rows);
     if (offset === 0) problems.push(...parsed.problems.map((p) => `${sheet.name}: ${p.kind}`));
     weeks.set(offset, new Map(parsed.products.map((p) => [p.id, p])));
   }
@@ -156,9 +163,7 @@ export function computeInventory(input: InventoryInput): InventoryResult {
     };
 
     const nowWeek = resolved.get(0)!;
-    const onHand = rollOnHand({ asOf: date, baseline: { date: monday, quantity: nowWeek.startStock }, movements: moves, dailyOrders: (d) => ordersOn(d) ?? 0 });
-    const incoming = moves.filter((m) => m.kind === "receipt" && m.date >= date).reduce((s, m) => s + m.quantity, 0);
-    const pos = stockPosition(onHand, 0, incoming);
+    const onHand = rollOnHand({ asOf: date, baseline: { date: monday, quantity: nowWeek.startStock }, movements: moves, dailyOrders: (d) => ordersOn(d) ?? 0, plannedProduction: planOn });
 
     const past = offsets.filter((o) => o < 0 && resolved.has(o)).map((o) => resolved.get(o)!);
     const saved = input.params[id] ?? EMPTY_PARAMS;
@@ -168,18 +173,24 @@ export function computeInventory(input: InventoryInput): InventoryResult {
     const batchSize = params.batchSize.value ?? 1;
     const capacity = params.capacity.value;
 
+    // Receipts count in the position only inside the coverage window; every receipt is also added to the projection on its own date.
+    const receipts = dates.map((d) => moves.filter((m) => m.kind === "receipt" && m.date === d).reduce((sum, m) => sum + m.quantity, 0));
+    const incoming = receipts.slice(0, Math.ceil(coverage)).reduce((sum, n) => sum + n, 0);
+    const pos = stockPosition(onHand, 0, incoming);
+
     const average = weekdayAverages(past, averageWeeks);
     const series = demandSeries(date, horizonDays + Math.ceil(coverage), (d) => (filled.has(d) ? (ordersOn(d) ?? 0) : undefined), average);
     const forecast = forecastDemand(series, coverage);
-    const target = targetInventory(forecast.total, safety);
+    const target = Math.max(targetInventory(forecast.total, safety), params.minLevel.value ?? 0); // a set minimum level lifts the target
     const net = netRequirement(target, pos.position);
     const rounded = roundToBatch(net, batchSize);
     const recommended = capByCapacity(rounded, capacity, batchSize);
 
     const demand = series.map((d) => d.orders);
     const horizonDemand = demand.slice(0, horizonDays);
-    const stock = projectEndStock(pos.position, horizonDemand);
-    const withPlan = projectEndStock(pos.position, horizonDemand, dates.map(planOn));
+    const base = onHand - pos.reserved;
+    const stock = projectEndStock(base, horizonDemand, receipts);
+    const withPlan = projectEndStock(base, horizonDemand, dates.map((d, i) => planOn(d) + receipts[i]));
     const targets = targetSeries(demand, coverage, safety).slice(0, horizonDays);
 
     const shortageDate = firstShortageDate(dates, stock);
@@ -201,7 +212,7 @@ export function computeInventory(input: InventoryInput): InventoryResult {
       target,
       netRequirement: net,
       recommended,
-      batches: batchSize > 1 ? recommended / batchSize : recommended > 0 ? 1 : 0,
+      batches: batchSize > 1 ? Math.floor(recommended / batchSize) : recommended > 0 ? 1 : 0,
       status,
       shortageDate,
       productionDate: prodDate,

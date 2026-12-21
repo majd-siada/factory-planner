@@ -162,7 +162,7 @@ export async function completeProduction(productId: string, body: unknown): Prom
 
 // ---------- product parameters ----------
 
-export function updateParams(body: unknown): ApiResult {
+export async function updateParams(body: unknown): Promise<ApiResult> {
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   if (typeof b.productId !== "string" || !PRODUCT_ID.test(b.productId)) return bad("invalid_product");
   const changes: Partial<ProductParams> = {};
@@ -175,6 +175,7 @@ export function updateParams(body: unknown): ApiResult {
     if (v !== null && key === "batchSize" && v < 1) return bad("invalid_batchSize");
     changes[key] = v;
   }
+  if (!(await productExists(b.productId))) return bad("unknown_product", 404);
   const merged = { ...getParams(b.productId), ...changes };
   if (merged.minLevel !== null && merged.maxLevel !== null && merged.minLevel > merged.maxLevel) return bad("min_exceeds_max");
   return { status: 200, body: { productId: b.productId, params: saveParams(b.productId, changes) } };

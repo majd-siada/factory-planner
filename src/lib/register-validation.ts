@@ -37,7 +37,6 @@ export function validateCell(field: RegisterField, raw: unknown): CellResult {
       if (empty(raw)) return fail("required");
       if (typeof raw !== "string" && typeof raw !== "number") return fail("invalid");
       const s = String(raw).trim();
-      if (/\d/.test(s)) return fail("name_digits");
       return s.length > 120 ? fail("invalid") : ok(s);
     }
     case "id": {
@@ -85,8 +84,6 @@ export function validateCell(field: RegisterField, raw: unknown): CellResult {
       return optionalText(raw, 30);
     case "marking":
       return optionalText(raw, 30);
-    case "sheetName":
-      return optionalText(raw, 120); // display-only
     case "allergen":
     case "group":
     case "brand":
@@ -99,7 +96,7 @@ const same = (raw: unknown, stored: unknown): boolean => (empty(raw) && empty(st
 /**
  * Validate a whole register (PUT /api/register). Returns cleaned rows (when there are no errors) or every error, with the row id.
  * With `existing` (the rows as stored/seeded now), a cell that is unchanged is NOT validated and keeps its stored value:
- * seeded rows (a sheet name with digits, a legacy value) never make the whole register fail. A row that is not in
+ * a legacy stored value never makes the whole register fail. A row that is not in
  * `existing` is new: all its cells are validated.
  */
 export function validateRows(input: unknown, existing: RegisterRow[] = []): { rows: RegisterRow[]; errors: RegisterError[] } {
@@ -125,8 +122,6 @@ export function validateRows(input: unknown, existing: RegisterRow[] = []): { ro
       if (!cell.ok) errors.push({ id: label, field, code: cell.code });
       else if (cell.value !== undefined) row[field] = cell.value;
     }
-    const sheetName = r.sheetName ?? old?.sheetName; // display-only, never validated
-    if (typeof sheetName === "string" && sheetName.trim() !== "") row.sheetName = sheetName.trim().slice(0, 120);
     if (idCell.ok) {
       if (seen.has(label)) errors.push({ id: label, field: "id", code: "invalid" });
       seen.add(label);
@@ -138,7 +133,7 @@ export function validateRows(input: unknown, existing: RegisterRow[] = []): { ro
 
 /**
  * Validate a register map as the trial's browser sends it ({ [articleNo]: { line, group, ... } }):
- * only the cells that are present are checked (names are never checked here), and nothing is required.
+ * only the cells that are present are checked, and nothing is required.
  */
 export function validateRegisterMap(input: unknown): RegisterError[] {
   if (input === undefined || input === null) return [];
@@ -155,7 +150,7 @@ export function validateRegisterMap(input: unknown): RegisterError[] {
     }
     const r = raw as Record<string, unknown>;
     for (const field of REGISTER_FIELDS) {
-      if (field === "id" || field === "name" || empty(r[field])) continue; // the plan does not use names: sheet and seeded names are never validated
+      if (field === "id" || empty(r[field])) continue;
       const cell = validateCell(field, r[field]);
       if (!cell.ok) errors.push({ id, field, code: cell.code });
     }

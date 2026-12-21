@@ -33,7 +33,7 @@ const currentRows = loadRegisterRows;
 export function registerResponse(): RegisterResponse {
   const rows = currentRows();
   const register: Register = Object.fromEntries(rows.map((r) => [r.id, r as ProductInfo]));
-  return { rows, groups: groupNamesByLine(register) };
+  return { rows, groups: groupNamesByLine(register, rows.map((r) => r.id)) };
 }
 
 /** Full replace. Nothing is saved unless every row is valid. */

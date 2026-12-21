@@ -119,15 +119,31 @@ export interface PlanRun {
   result: PlanResult | null;
 }
 
+/** A manual run within this many ms of the previous manual run for the same plan date replaces it (a burst of register edits stores one plan). */
+const COALESCE_MS = 60_000;
+
 export function insertPlanRun(run: Omit<PlanRun, "id">): number {
+  if (run.trigger === "manual") {
+    const last = db().prepare("SELECT id, created_at, plan_date, trigger FROM plan_runs ORDER BY id DESC LIMIT 1").get() as { id: number; created_at: string; plan_date: string; trigger: string } | undefined;
+    if (last && last.trigger === "manual" && last.plan_date === run.planDate && Date.parse(run.createdAt) - Date.parse(last.created_at) < COALESCE_MS && Date.parse(run.createdAt) >= Date.parse(last.created_at)) {
+      db()
+        .prepare("UPDATE plan_runs SET created_at = ?, status = ?, error = ?, source_label = ?, source_version = ?, result_json = ? WHERE id = ?")
+        .run(run.createdAt, run.status, run.error, run.sourceLabel, run.sourceVersion, run.result ? JSON.stringify(run.result) : null, last.id);
+      return last.id;
+    }
+  }
   const info = db()
     .prepare(
       `INSERT INTO plan_runs (created_at, plan_date, trigger, status, error, source_label, source_version, result_json)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(run.createdAt, run.planDate, run.trigger, run.status, run.error, run.sourceLabel, run.sourceVersion, run.result ? JSON.stringify(run.result) : null);
+  // keep the table small: only the latest runs are ever read
+  db().prepare("DELETE FROM plan_runs WHERE id <= ?").run(Number(info.lastInsertRowid) - MAX_PLAN_RUNS);
   return Number(info.lastInsertRowid);
 }
+
+const MAX_PLAN_RUNS = 300;
 
 export function latestPlanRun(): PlanRun | null {
   const r = db().prepare("SELECT * FROM plan_runs ORDER BY id DESC LIMIT 1").get() as Record<string, unknown> | undefined;

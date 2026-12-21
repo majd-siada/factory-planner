@@ -1,5 +1,5 @@
 import { isTrialMode } from "@/lib/mode";
-import { isJsonRequest } from "@/lib/inventory-service";
+import { isJsonRequest, readJsonBody } from "@/lib/inventory-service";
 import { registerDelete, registerPatch } from "@/lib/register-service";
 import { runPlan } from "@/lib/run-plan";
 
@@ -10,9 +10,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (isTrialMode()) return new Response("Not found", { status: 404 });
   if (!isJsonRequest(request)) return Response.json({ error: "json_required" }, { status: 415 });
   const { id } = await params;
-  const body = await request.json().catch(() => null);
+  const parsed = await readJsonBody(request);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
   const r = registerPatch(id, body);
-  if (r.status === 200) await runPlan("manual");
+  if (r.changed) await runPlan("manual");
   return Response.json(r.body, { status: r.status });
 }
 
@@ -21,6 +23,6 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   if (isTrialMode()) return new Response("Not found", { status: 404 });
   const { id } = await params;
   const r = registerDelete(id);
-  if (r.status === 200) await runPlan("manual");
+  if (r.changed) await runPlan("manual");
   return Response.json(r.body, { status: r.status });
 }

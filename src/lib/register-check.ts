@@ -2,13 +2,14 @@
 // it never blocks the plan. Pure.
 import { suggestLine, type ProductRef } from "./planning";
 import type { Register } from "./products";
+import { own } from "./products";
 import { GROUP_LINES, REQUIRED_FIELDS, registerRowLink, type RegisterCheck } from "./register-types";
 
 export function compareRegister(products: ProductRef[], register: Register): RegisterCheck {
   const unknown: RegisterCheck["unknown"] = [];
   const incomplete: RegisterCheck["incomplete"] = [];
   for (const p of products) {
-    const info = register[p.id];
+    const info = own(register, p.id);
     if (!info) {
       unknown.push({ id: p.id, name: p.name, registerRowLink: registerRowLink(p.id) });
       continue;

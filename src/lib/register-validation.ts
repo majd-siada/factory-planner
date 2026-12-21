@@ -63,7 +63,8 @@ export function validateCell(field: RegisterField, raw: unknown): CellResult {
       if (empty(raw)) return ok(undefined);
       const n = toNumber(raw);
       if (n === null) return fail("not_number");
-      return n > 0 && n <= 1000 ? ok(n) : fail("negative");
+      if (n <= 0) return fail("negative");
+      return n <= 1000 ? ok(n) : fail("invalid");
     }
     case "line": {
       if (empty(raw)) return ok(undefined);
@@ -142,15 +143,15 @@ export function validateRegisterMap(input: unknown): RegisterError[] {
   const entries = Object.entries(input as Record<string, unknown>);
   if (entries.length > MAX_REGISTER_ROWS) return [{ id: "", field: "id", code: "invalid" }];
   for (const [id, raw] of entries) {
-    const idCell = validateCell("id", id);
-    if (!idCell.ok) errors.push({ id, field: "id", code: idCell.code });
+    // Article numbers come from the order sheet, which may have letters: only a safe key is required here.
+    if (!/^[\w.-]{1,30}$/.test(id) || id === "__proto__") errors.push({ id, field: "id", code: "invalid" });
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       errors.push({ id, field: "id", code: "invalid" });
       continue;
     }
     const r = raw as Record<string, unknown>;
     for (const field of REGISTER_FIELDS) {
-      if (field === "id" || empty(r[field])) continue;
+      if (field === "id" || field === "name" || empty(r[field])) continue; // names are free text and unused by the plan
       const cell = validateCell(field, r[field]);
       if (!cell.ok) errors.push({ id, field, code: cell.code });
     }

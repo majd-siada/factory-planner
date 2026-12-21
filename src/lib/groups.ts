@@ -2,6 +2,7 @@
 // run one group per day: the group with the largest summed net requirement. Lines 3 and 4 have no groups.
 import type { PlanItem } from "./planning";
 import type { Register } from "./products";
+import { own } from "./products";
 import type { GroupCandidate, GroupList, GroupOverrides, GroupsResult, LineGroupChoice } from "./register-types";
 import { GROUP_LINES } from "./register-types";
 
@@ -32,7 +33,7 @@ export function groupNamesByLine(register: Register, rowOrder: string[] = []): G
  * `rowOrder` = article numbers in row order (the sheet's order): "first named" for ties follows it.
  */
 export function chooseGroups(items: PlanItem[], register: Register, overrides: GroupOverrides = {}, rowOrder: string[] = []): GroupsResult {
-  const info = (i: PlanItem) => ({ ...i.info, ...(register[i.id] ?? {}) });
+  const info = (i: PlanItem) => ({ ...i.info, ...(own(register, i.id) ?? {}) });
   const names = groupNamesByLine(register, rowOrder);
   const known = (line: 1 | 2): string[] => {
     const fromRegister = names.find((n) => n.line === line)?.names ?? [];

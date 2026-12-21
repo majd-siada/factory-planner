@@ -165,7 +165,7 @@ describe("planForDate", () => {
   it("picks the week sheet by date, groups by line, and leaves out products with nothing to produce", () => {
     const plan = planForDate(sheets, "2026-12-22", (p) => ({ line: lines[p.id], brand: "Sevan" }), 0); // Tuesday
     expect(plan.lines[0].items).toEqual([
-      { id: "194091", product: "Hummus Rödbeta 150gx6", cartons: 184, stock: -58, orders: 126, ordersAhead: 0, plannerPlan: 0, quantity: 184, info: { line: 1, brand: "Sevan" } },
+      { id: "194091", product: "Hummus Rödbeta 150gx6", cartons: 184, stock: -58, orders: 126, ordersAhead: 0, plannerPlan: 0, quantity: 184, info: { line: 1, brand: "Sevan" }, explanation: "Expected stock -58; orders today 126; need 126 - -58 = 184." },
     ]);
     expect(plan.totalCartons).toBe(184);
     expect(plan.lookaheadDays).toBe(0);

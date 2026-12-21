@@ -2,7 +2,7 @@
 // The routes in src/app/api only call these functions and turn the result into a Response.
 import { addDays, factoryNow } from "./dates";
 import { getAllParams, getParams, getRegister, getSettings, insertMovement, latestPlanRun, listMovements, replaceProductionCompletion, saveParams } from "./db";
-import { MOVEMENT_KINDS, PARAM_KEYS, type MovementKind, type ParamKey, type ProductParams } from "./inventory";
+import { MOVEMENT_KINDS, PARAM_KEYS, type ExplainLang, type MovementKind, type ParamKey, type ProductParams } from "./inventory";
 import { computeInventory, type InventoryResult } from "./inventory-model";
 import { getOrderSource } from "./order-source";
 
@@ -34,7 +34,7 @@ async function readSheets() {
   return workbook.sheets;
 }
 
-export async function loadInventory(date: string, horizonDays: number): Promise<InventoryResult> {
+export async function loadInventory(date: string, horizonDays: number, lang: ExplainLang = "en"): Promise<InventoryResult> {
   const register = getRegister();
   const settings = getSettings();
   return computeInventory({
@@ -44,18 +44,20 @@ export async function loadInventory(date: string, horizonDays: number): Promise<
     params: getAllParams(),
     defaultCoverageDays: settings.lookaheadDays + 1,
     horizonDays,
+    lang,
     lineFor: (id) => register[id]?.line ?? null,
   });
 }
 
 const today = () => factoryNow().date;
 
-export async function inventoryResponse(dateParam: string | null): Promise<ApiResult> {
+export async function inventoryResponse(dateParam: string | null, langParam: string | null = null): Promise<ApiResult> {
   const date = dateParam ?? today();
   if (!isDate(date)) return bad("invalid_date");
-  const result = await loadInventory(date, 14);
+  if (langParam !== null && langParam !== "sv" && langParam !== "en") return bad("invalid_lang");
+  const result = await loadInventory(date, 14, langParam ?? "en");
   const items = result.items.map(({ series: _series, ...item }) => item);
-  return { status: 200, body: { date, items, problems: result.problems } };
+  return { status: 200, body: { date, items, totals: result.totals, problems: result.problems } };
 }
 
 export async function projectionResponse(dateParam: string | null, daysParam: string | null): Promise<ApiResult> {

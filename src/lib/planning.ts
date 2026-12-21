@@ -56,6 +56,7 @@ export interface PlanItem {
   plannerPlan: number; // what the planner already wrote for that day
   quantity: number; // what goes on the PlayPlan: `cartons`, or `orders` if quantityBasis is "orders"
   info: ProductInfo; // spec, allergen, brand ... from the product register
+  explanation?: string; // plain-language reason with the numbers (English)
 }
 
 /** What the PlayPlan quantity is based on. */
@@ -230,6 +231,12 @@ export function suggest(p: ProductWeek, weekday: number, lookaheadDays: number, 
   return { cartons, stock, orders, ordersAhead, plannerPlan: p.days[weekday]?.plan ?? 0 };
 }
 
+/** One line with the numbers behind a suggestion. */
+export function explainSuggestion(s: { cartons: number; stock: number; orders: number; ordersAhead: number }, lookaheadDays: number): string {
+  const ahead = lookaheadDays > 0 ? ` + next ${lookaheadDays} day${lookaheadDays === 1 ? "" : "s"} ${s.ordersAhead}` : "";
+  return `Expected stock ${s.stock}; orders today ${s.orders}${ahead}; need ${s.orders + s.ordersAhead} - ${s.stock} = ${s.cartons}.`;
+}
+
 /** Full rule: pick the week's sheet, read it, suggest production for `planDate`, group by line.
  *  `infoFor` gives the product's register entry (its line, allergen ...).
  *  The next week's sheet is read for the look-ahead and the previous week's for the stock carried
@@ -283,7 +290,7 @@ export function planForDate(
       problems.push({ kind: "unknown_product", product: `${p.name} (${p.id})` });
       continue;
     }
-    lines[info.line - 1].items.push({ id: p.id, product: p.name, ...s, quantity, info });
+    lines[info.line - 1].items.push({ id: p.id, product: p.name, ...s, quantity, info, explanation: explainSuggestion(s, lookaheadDays) });
   }
 
   return {

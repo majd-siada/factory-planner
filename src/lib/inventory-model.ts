@@ -5,7 +5,7 @@ import { addDays, weekdayOf } from "./dates";
 import {
   capByCapacity, demandSeries, deriveDefaults, explain, firstExcessDate, firstShortageDate, forecastDemand, netRequirement, nextCycleDate,
   productionDate, projectEndStock, resolveParams, roundToBatch, rollOnHand, stockPosition, targetInventory, targetSeries, weekdayAverages,
-  EMPTY_PARAMS, type DemandDay, type Movement, type ProductParams, type ResolvedParams,
+  EMPTY_PARAMS, type DemandDay, type ExplainLang, type Movement, type ProductParams, type ResolvedParams,
 } from "./inventory";
 import { findWeekSheet, parseWeekSheet, startStockOf, type Cell, type ProductWeek } from "./planning";
 
@@ -17,8 +17,14 @@ export interface InventoryItem {
   line: number | null;
   onHand: number;
   reserved: number;
+  /** onHand - reserved */
+  available: number;
   incoming: number;
   position: number;
+  /** Cartons started but not completed. No data source yet: always 0. */
+  inProgress: number;
+  /** The planner's Plan cells summed over the horizon. */
+  plannedProduction: number;
   forecast: { total: number; confirmed: number; estimated: number; days: DemandDay[] };
   params: ResolvedParams;
   target: number;
@@ -36,10 +42,16 @@ export interface InventoryItem {
   series: { stock: number[]; withPlan: number[]; target: number[] };
 }
 
+export interface InventoryTotals {
+  onHand: number; reserved: number; available: number; incoming: number; safety: number; reserve: number;
+  forecast: number; plannedProduction: number; inProgress: number; recommended: number;
+}
+
 export interface InventoryResult {
   date: string;
   dates: string[];
   items: InventoryItem[];
+  totals: InventoryTotals;
   problems: string[];
 }
 
@@ -54,6 +66,7 @@ export interface InventoryInput {
   horizonDays: number;
   lineFor?: (id: string, name: string) => number | null;
   /** Past weeks used for data-derived defaults. */
+  lang?: ExplainLang;
   historyWeeks?: number;
   /** Past weeks averaged to estimate days that are not filled in yet. */
   averageWeeks?: number;
@@ -86,7 +99,7 @@ export function computeInventory(input: InventoryInput): InventoryResult {
   }
   const current = weeks.get(0);
   if (!current) {
-    return { date, dates, items: [], problems: [`No week sheet for ${date} (expected ${weekMonday(0)} week)`] };
+    return { date, dates, items: [], totals: totalsOf([]), problems: [`No week sheet for ${date} (expected ${weekMonday(0)} week)`] };
   }
 
   // A day counts as "filled in" when any product has orders on it; otherwise the history average is used.
@@ -180,6 +193,9 @@ export function computeInventory(input: InventoryInput): InventoryResult {
       name: now.name,
       line: input.lineFor?.(id, now.name) ?? null,
       ...pos,
+      available: onHand - pos.reserved,
+      inProgress: 0,
+      plannedProduction: dates.reduce((sum, d) => sum + planOn(d), 0),
       forecast,
       params,
       target,
@@ -195,10 +211,19 @@ export function computeInventory(input: InventoryInput): InventoryResult {
         position: pos.position, onHand, reserved: 0, incoming, coverageDays: coverage, forecast: forecast.total,
         forecastConfirmed: forecast.confirmed, forecastEstimated: forecast.estimated, safety, target, net, recommended, batchSize,
         capped: recommended < rounded,
-      }),
+      }, input.lang ?? "en"),
       explanationParts: { position: pos.position, forecast: forecast.total, safety, target, net, recommended, batchSize },
       series: { stock, withPlan, target: targets },
     });
   }
-  return { date, dates, items, problems };
+  return { date, dates, items, totals: totalsOf(items), problems };
+}
+
+export function totalsOf(items: InventoryItem[]): InventoryTotals {
+  const sum = (f: (i: InventoryItem) => number) => items.reduce((s, i) => s + f(i), 0);
+  return {
+    onHand: sum((i) => i.onHand), reserved: sum((i) => i.reserved), available: sum((i) => i.available), incoming: sum((i) => i.incoming),
+    safety: sum((i) => i.params.safety.value ?? 0), reserve: sum((i) => i.params.reserve.value ?? 0), forecast: sum((i) => i.forecast.total),
+    plannedProduction: sum((i) => i.plannedProduction), inProgress: sum((i) => i.inProgress), recommended: sum((i) => i.recommended),
+  };
 }

@@ -12,6 +12,6 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   if (isTrialMode()) return new Response("Not found", { status: 404 });
   const body = await request.json().catch(() => null);
-  const r = createMovement(body);
+  const r = await createMovement(body);
   return Response.json(r.body, { status: r.status });
 }

@@ -232,10 +232,13 @@ export function suggest(p: ProductWeek, weekday: number, lookaheadDays: number, 
   return { cartons, stock, orders, ordersAhead, plannerPlan: p.days[weekday]?.plan ?? 0 };
 }
 
-/** One line with the numbers behind a suggestion. */
-export function explainSuggestion(s: { cartons: number; stock: number; orders: number; ordersAhead: number }, lookaheadDays: number): string {
-  const ahead = lookaheadDays > 0 ? ` + next ${lookaheadDays} day${lookaheadDays === 1 ? "" : "s"} ${s.ordersAhead}` : "";
-  return `Expected stock ${s.stock}; orders today ${s.orders}${ahead}; need ${s.orders + s.ordersAhead} - ${s.stock} = ${s.cartons}.`;
+/** One line with the numbers behind a suggestion, in the UI language. The plan stores English; the UI calls this with its own language. */
+export function explainSuggestion(s: { cartons: number; stock: number; orders: number; ordersAhead: number }, lookaheadDays: number, lang: "en" | "sv" = "en"): string {
+  const sv = lang === "sv";
+  const ahead = lookaheadDays > 0 ? (sv ? ` + kommande ${lookaheadDays} ${lookaheadDays === 1 ? "dag" : "dagar"} ${s.ordersAhead}` : ` + next ${lookaheadDays} day${lookaheadDays === 1 ? "" : "s"} ${s.ordersAhead}`) : "";
+  return sv
+    ? `Förväntat lager ${s.stock}; order idag ${s.orders}${ahead}; behov ${s.orders + s.ordersAhead} - ${s.stock} = ${s.cartons}.`
+    : `Expected stock ${s.stock}; orders today ${s.orders}${ahead}; need ${s.orders + s.ordersAhead} - ${s.stock} = ${s.cartons}.`;
 }
 
 /** Full rule: pick the week's sheet, read it, suggest production for `planDate`, group by line.

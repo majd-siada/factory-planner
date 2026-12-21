@@ -8,6 +8,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (isTrialMode()) return new Response("Not found", { status: 404 });
   const { id } = await params;
   const body = await request.json().catch(() => ({}));
-  const r = completeProduction(id, body);
+  const r = await completeProduction(id, body);
   return Response.json(r.body, { status: r.status });
 }

@@ -2,6 +2,7 @@
 // The routes in src/app/api only call these functions and turn the result into a Response.
 import { addDays, factoryNow } from "./dates";
 import { getAllParams, getParams, getRegister, getSettings, insertMovement, latestPlanRun, listMovements, replaceProductionCompletion, saveParams } from "./db";
+import type { Cell } from "./planning";
 import { MOVEMENT_KINDS, PARAM_KEYS, type ExplainLang, type MovementKind, type ParamKey, type ProductParams } from "./inventory";
 import { computeInventory, type InventoryResult } from "./inventory-model";
 import { getOrderSource } from "./order-source";
@@ -92,7 +93,29 @@ export function movementsResponse(url: URL): ApiResult {
   return { status: 200, body: { movements: listMovements({ productId, from, to }) } };
 }
 
-export function createMovement(body: unknown): ApiResult {
+/** Article numbers on any sheet of the workbook (the "Artikelnr" column), cached with the sheets. */
+let idCache: { sheets: unknown; ids: Set<string> } | undefined;
+export function articleNumbers(sheets: { rows: Cell[][] }[]): Set<string> {
+  if (idCache?.sheets === sheets) return idCache.ids;
+  const ids = new Set<string>();
+  for (const { rows } of sheets) {
+    const h = rows.findIndex((r) => r.some((c) => String(c ?? "").trim().toLowerCase() === "artikelnr"));
+    if (h === -1) continue;
+    const col = rows[h].findIndex((c) => String(c ?? "").trim().toLowerCase() === "artikelnr");
+    for (const r of rows.slice(h + 1)) {
+      const id = String(r[col] ?? "").trim();
+      if (id) ids.add(id);
+    }
+  }
+  idCache = { sheets, ids };
+  return ids;
+}
+
+async function productExists(id: string): Promise<boolean> {
+  return articleNumbers(await readSheets()).has(id);
+}
+
+export async function createMovement(body: unknown): Promise<ApiResult> {
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   if (typeof b.productId !== "string" || !PRODUCT_ID.test(b.productId)) return bad("invalid_product");
   if (!isDate(b.date)) return bad("invalid_date");
@@ -103,15 +126,17 @@ export function createMovement(body: unknown): ApiResult {
   if (Math.abs(b.quantity) > 10_000_000) return bad("invalid_quantity");
   if (b.note !== undefined && b.note !== null && typeof b.note !== "string") return bad("invalid_note");
   const note = typeof b.note === "string" ? b.note.trim().slice(0, 500) || null : null;
+  if (!(await productExists(b.productId))) return bad("unknown_product", 404);
   return { status: 201, body: insertMovement({ productId: b.productId, date: b.date, kind: b.kind as MovementKind, quantity: b.quantity, note }) };
 }
 
 /** POST /api/production/{productId}/complete: the product was really made; quantity defaults to the latest plan's. */
-export function completeProduction(productId: string, body: unknown): ApiResult {
+export async function completeProduction(productId: string, body: unknown): Promise<ApiResult> {
   if (!PRODUCT_ID.test(productId)) return bad("invalid_product");
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   if (b.date !== undefined && !isDate(b.date)) return bad("invalid_date");
   if (b.quantity !== undefined && (!isNum(b.quantity) || b.quantity < 0 || b.quantity > 10_000_000)) return bad("invalid_quantity");
+  if (!(await productExists(productId))) return bad("unknown_product", 404);
   const date = (b.date as string | undefined) ?? today();
   let quantity = b.quantity as number | undefined;
   if (quantity === undefined) {

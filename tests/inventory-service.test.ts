@@ -19,8 +19,8 @@ beforeAll(async () => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("POST /api/movements", () => {
-  it("stores a movement and lists it back", () => {
-    const r = svc.createMovement({ productId: "100101", date: "2026-12-21", kind: "count", quantity: 500, note: " recount " });
+  it("stores a movement and lists it back", async () => {
+    const r = await svc.createMovement({ productId: "100101", date: "2026-12-21", kind: "count", quantity: 500, note: " recount " });
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ productId: "100101", date: "2026-12-21", kind: "count", quantity: 500, note: "recount", source: "manual" });
     const list = svc.movementsResponse(new URL("http://x/api/movements?productId=100101&from=2026-12-01&to=2026-12-31"));
@@ -36,40 +36,46 @@ describe("POST /api/movements", () => {
     [{ productId: "1", date: "2026-12-21", kind: "production", quantity: -5 }, "invalid_quantity"],
     [{ productId: "1", date: "2026-12-21", kind: "count", quantity: NaN }, "invalid_quantity"],
     [null, "invalid_product"],
-  ])("rejects %j", (body, error) => {
-    expect(svc.createMovement(body)).toEqual({ status: 400, body: { error } });
+  ])("rejects %j", async (body, error) => {
+    expect(await svc.createMovement(body)).toEqual({ status: 400, body: { error } });
   });
 
-  it("allows a negative adjustment", () => {
-    expect(svc.createMovement({ productId: "100101", date: "2026-12-21", kind: "adjustment", quantity: -12 }).status).toBe(201);
+  it("allows a negative adjustment", async () => {
+    expect((await svc.createMovement({ productId: "100101", date: "2026-12-21", kind: "adjustment", quantity: -12 })).status).toBe(201);
+  });
+
+  it("rejects a product that is not in the workbook", async () => {
+    expect(await svc.createMovement({ productId: "999999", date: "2026-12-21", kind: "count", quantity: 1 })).toEqual({ status: 404, body: { error: "unknown_product" } });
+    expect(db.listMovements({ productId: "999999" })).toEqual([]);
   });
 });
 
 describe("POST /api/production/{id}/complete", () => {
-  it("records the actual quantity and replaces an earlier completion for the same day", () => {
-    svc.completeProduction("100102", { date: "2026-12-22", quantity: 288 });
-    const second = svc.completeProduction("100102", { date: "2026-12-22", quantity: 144 });
+  it("records the actual quantity and replaces an earlier completion for the same day", async () => {
+    await svc.completeProduction("100102", { date: "2026-12-22", quantity: 288 });
+    const second = await svc.completeProduction("100102", { date: "2026-12-22", quantity: 144 });
     expect(second.status).toBe(200);
     const rows = db.listMovements({ productId: "100102", from: "2026-12-22", to: "2026-12-22" });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ kind: "production", quantity: 144, source: "production_complete" });
   });
 
-  it("takes the quantity from the latest plan when none is given, 404 when there is none", () => {
-    expect(svc.completeProduction("100103", { date: "2026-12-23" })).toEqual({ status: 404, body: { error: "no_quantity" } });
+  it("takes the quantity from the latest plan when none is given, 404 when there is none", async () => {
+    expect(await svc.completeProduction("100103", { date: "2026-12-23" })).toEqual({ status: 404, body: { error: "no_quantity" } });
     db.insertPlanRun({
       createdAt: "2026-12-22T14:00:00Z", planDate: "2026-12-23", trigger: "manual", status: "ok", error: null, sourceLabel: null, sourceVersion: null,
       result: { lines: [{ line: 1, items: [{ id: "100103", product: "X", cartons: 80, stock: 0, orders: 80, ordersAhead: 0, plannerPlan: 0, quantity: 80, info: { line: 1 } }] }], totalCartons: 80, products: [], lookaheadDays: 1, problems: [] },
     } as never);
-    const r = svc.completeProduction("100103", { date: "2026-12-23" });
+    const r = await svc.completeProduction("100103", { date: "2026-12-23" });
     expect(r.status).toBe(200);
     expect((r.body as { movement: { quantity: number } }).movement.quantity).toBe(80);
   });
 
-  it("validates input", () => {
-    expect(svc.completeProduction("bad id!", {}).status).toBe(400);
-    expect(svc.completeProduction("1", { quantity: -1 }).body).toEqual({ error: "invalid_quantity" });
-    expect(svc.completeProduction("1", { date: "nope", quantity: 1 }).body).toEqual({ error: "invalid_date" });
+  it("validates input", async () => {
+    expect((await svc.completeProduction("bad id!", {})).status).toBe(400);
+    expect((await svc.completeProduction("1", { quantity: -1 })).body).toEqual({ error: "invalid_quantity" });
+    expect((await svc.completeProduction("1", { date: "nope", quantity: 1 })).body).toEqual({ error: "invalid_date" });
+    expect(await svc.completeProduction("999999", { quantity: 1 })).toEqual({ status: 404, body: { error: "unknown_product" } });
   });
 });
 

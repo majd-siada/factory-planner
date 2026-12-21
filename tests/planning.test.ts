@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, factoryNow, isoWeek, isoWeekYear, nextWorkingDay } from "@/lib/dates";
-import { parseCartons, parseWeekSheet, planForDate, planHeaderDay, startStockOf, suggest, suggestLine, weekEndStock, weekSheetNames, type Cell, type ProductWeek } from "@/lib/planning";
+import { explainSuggestion, parseCartons, parseWeekSheet, planForDate, planHeaderDay, startStockOf, suggest, suggestLine, weekEndStock, weekSheetNames, type Cell, type ProductWeek } from "@/lib/planning";
 
 describe("nextWorkingDay", () => {
   it("is always tomorrow with the default 7-day week", () => {
@@ -301,5 +301,14 @@ describe("last block: customers whose names start like a stop word", () => {
     const header = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan Lör", "ICA", "Prisma", "Coop", "Totalt Mat", "Pris", "Utpris", "Kg/kartong"];
     const { products } = parseWeekSheet("652", [header, [1, "A", 0, 0, 0, 10, 10, 10, 5, 99, 98, 1.6]]);
     expect(products[0].days[6]).toEqual({ plan: 0, orders: 35 });
+  });
+});
+
+describe("explainSuggestion", () => {
+  const s = { cartons: 184, stock: -58, orders: 126, ordersAhead: 20 };
+  it("speaks the UI language", () => {
+    expect(explainSuggestion(s, 1)).toBe("Expected stock -58; orders today 126 + next 1 day 20; need 146 - -58 = 184.");
+    expect(explainSuggestion(s, 2, "sv")).toBe("Förväntat lager -58; order idag 126 + kommande 2 dagar 20; behov 146 - -58 = 184.");
+    expect(explainSuggestion(s, 0, "sv")).toBe("Förväntat lager -58; order idag 126; behov 146 - -58 = 184.");
   });
 });

@@ -227,3 +227,22 @@ export function saveParams(productId: string, changes: Partial<ProductParams>): 
     .run({ id: productId, ...next });
   return next;
 }
+
+// ---- production group override (the planner's manual pick for line 1 / 2) ----
+// Stored per plan date ("YYYY-MM-DD|Group"), so a pick made for one day never leaks into the next day's plan.
+export function getGroupOverrides(planDate: string): { 1?: string; 2?: string } {
+  const out: { 1?: string; 2?: string } = {};
+  for (const line of [1, 2] as const) {
+    const row = db().prepare("SELECT value FROM settings WHERE key = ?").get(`groupOverride${line}`) as { value: string } | undefined;
+    const [date, ...group] = (row?.value ?? "").split("|");
+    if (date === planDate && group.join("|") !== "") out[line] = group.join("|");
+  }
+  return out;
+}
+
+/** group = null (or empty) goes back to automatic. */
+export function saveGroupOverride(line: 1 | 2, planDate: string, group: string | null): void {
+  const key = `groupOverride${line}`;
+  if (!group || group.trim() === "") db().prepare("DELETE FROM settings WHERE key = ?").run(key);
+  else db().prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, `${planDate}|${group.trim().slice(0, 60)}`);
+}

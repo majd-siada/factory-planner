@@ -1,4 +1,4 @@
-import { createPlanNow } from "./actions";
+import { createPlanNow, overrideGroupAction } from "./actions";
 import { isoWeek } from "@/lib/dates";
 import { latestPlanRun } from "@/lib/db";
 import { formatPlanDate, formatTimestamp, t } from "@/lib/i18n";
@@ -53,7 +53,7 @@ export default async function HomePage() {
       )}
 
       {run?.result?.registerCheck && <RegisterCheckPanel check={run.result.registerCheck} labels={trialLabels(lang)} />}
-      {run?.result?.groups && run.result.groups.length > 0 && <GroupPanel groups={run.result.groups} labels={trialLabels(lang)} />}
+      {run?.result?.groups && run.result.groups.length > 0 && <GroupPanel groups={run.result.groups} labels={trialLabels(lang)} action={overrideGroupAction} />}
       {run?.result && (
         <PlanView
           lines={run.result.lines}

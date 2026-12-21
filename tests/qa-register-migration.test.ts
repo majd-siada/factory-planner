@@ -34,7 +34,7 @@ describe("migration keeps old data", () => {
     expect(db.getRegister()["100101"]).toMatchObject({ line: 1, allergen: "Sesam", brand: "Sevan", spec: "275gx6", marking: "EKO", unit: "dfp", kgPerCarton: 1.65 });
   });
 
-  it.fails("BUG#R2 (remove .fails when fixed): product_params from the inventory release (before the reserve column) gets the column and keeps its values", async () => {
+  it("BUG#R2 (fixed): product_params from the inventory release (before the reserve column) gets the column and keeps its values", async () => {
     const db = await openWith((d) => {
       d.exec(`CREATE TABLE product_params (product_id TEXT PRIMARY KEY, safety REAL, min_level REAL, max_level REAL, batch_size REAL, lead_time_days REAL, capacity REAL, coverage_days REAL);
               INSERT INTO product_params VALUES ('100101', 90, NULL, 900, 144, 1, NULL, 3);`);

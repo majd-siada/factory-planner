@@ -6,9 +6,9 @@ const code = (f: Parameters<typeof validateCell>[0], v: unknown) => { const r = 
 const val = (f: Parameters<typeof validateCell>[0], v: unknown) => { const r = validateCell(f, v); return r.ok ? r.value : `ERR:${r.code}`; };
 
 describe("name: no digits", () => {
-  it.each([["Hummus 275g", "name_digits"], ["1", "name_digits"], ["Hummus2", "name_digits"], ["", "required"], ["   ", "required"], [undefined, "required"], [null, "required"]])("%j -> %s", (v, c) => expect(code("name", v)).toBe(c));
+  it.each([["Hummus 275g", "ok"], ["1", "ok"], ["Hummus2", "ok"], ["", "required"], ["   ", "required"], [undefined, "required"], [null, "required"]])("%j -> %s", (v, c) => expect(code("name", v)).toBe(c));
   it("accepts Swedish letters and punctuation", () => expect(val("name", "  Aubergineröra, stark  ")).toBe("Aubergineröra, stark"));
-  it("rejects a number typed into the name", () => expect(code("name", 275)).toBe("name_digits"));
+  it("a number typed into the name is accepted as text", () => expect(code("name", 275)).toBe("ok"));
   it("rejects too long names", () => expect(code("name", "a".repeat(121))).toBe("invalid"));
   it("BUG: rejects non-string input such as an object or array instead of storing '[object Object]'", () => {
     expect(code("name", { a: 1 })).not.toBe("ok");
@@ -53,10 +53,10 @@ describe("validateRows (API: PUT /api/register body)", () => {
     expect(r.rows[0]).toMatchObject({ id: "1", cartonCount: 10, reserve: 2.5, line: 1, group: "Small" });
   });
   it("reports every error with row id and field, saves nothing", () => {
-    const r = validateRows([{ id: "1", name: "Bad2", cartonCount: -1 }, { id: "x", name: "Fine", reserve: "abc" }]);
+    const r = validateRows([{ id: "1", name: "Fine2", cartonCount: -1 }, { id: "x", name: "Fine", reserve: "abc" }]);
     expect(r.rows).toEqual([]);
     expect(r.errors).toEqual(expect.arrayContaining([
-      { id: "1", field: "name", code: "name_digits" }, { id: "1", field: "cartonCount", code: "negative" },
+      { id: "1", field: "cartonCount", code: "negative" },
       { id: "x", field: "id", code: "id_not_digits" }, { id: "x", field: "reserve", code: "not_number" },
     ]));
   });

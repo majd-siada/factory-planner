@@ -28,14 +28,14 @@ const body = async (r: Response) => (await r.json()) as Record<string, unknown>;
 const rowsOf = (b: unknown) => (b as { rows: Record<string, unknown>[] }).rows;
 
 describe("GET /api/register", () => {
-  it("lists the products of the latest sheet (names without digits) once a plan has run", async () => {
+  it("lists the products of the latest sheet (seeded with the full sheet name) once a plan has run", async () => {
     await (await import("@/lib/run-plan")).runPlan("manual", new Date("2026-12-20T10:00:00Z"));
     const r = svc.registerGet();
     expect(r.status).toBe(200);
     const rows = rowsOf(r.body);
     expect(rows.length).toBeGreaterThan(5);
     expect(rows.every((x) => /^\d+$/.test(x.id as string) && typeof x.name === "string" && (x.name as string).length > 0)).toBe(true);
-    expect(rows.find((x) => x.id === "100101")).toMatchObject({ name: "Hummus Original", spec: "275gx6" }); // seeded from the sheet name
+    expect(rows.find((x) => x.id === "100101")).toMatchObject({ name: "Hummus Original 275gx6", spec: "275gx6" }); // seeded from the sheet name
     expect((r.body as { groups: unknown[] }).groups).toEqual([]);
   });
 });
@@ -65,7 +65,6 @@ describe("PUT /api/register", () => {
     expect(res.status).toBe(422);
     expect((await body(res)).errors).toEqual([
       { id: "x1", field: "id", code: "id_not_digits" },
-      { id: "x1", field: "name", code: "name_digits" },
       { id: "100101", field: "cartonCount", code: "not_whole" },
       { id: "100101", field: "reserve", code: "negative" },
     ]);
@@ -108,8 +107,8 @@ describe("PATCH /api/register/{id}", () => {
     expect(res.status).toBe(422);
     expect(await body(res)).toEqual({ errors: [{ id: "100102", field: "cartonCount", code: "negative" }] });
     expect(db.getRegister()["100102"]).not.toHaveProperty("cartonCount");
-    res = await patch("100102", { field: "name", value: "Hummus 2" });
-    expect((await body(res)).errors).toEqual([{ id: "100102", field: "name", code: "name_digits" }]);
+    res = await patch("100102", { field: "name", value: "Hummus 275gx6" });
+    expect(res.status).toBe(200); // digits are fine in a name
     res = await patch("100102", { field: "name", value: "" });
     expect((await body(res)).errors).toEqual([{ id: "100102", field: "name", code: "required" }]);
     expect((await patch("100102", { field: "id", value: "5" })).status).toBe(422);
@@ -131,7 +130,7 @@ describe("POST /api/register (add) and DELETE /api/register/{id}", () => {
     expect(res.status).toBe(422);
     expect((await body(res)).errors).toEqual([{ id: "555001", field: "id", code: "invalid" }]);
     res = await post({ id: "5x", name: "Ny 2" });
-    expect((await body(res)).errors).toEqual([{ id: "5x", field: "id", code: "id_not_digits" }, { id: "5x", field: "name", code: "name_digits" }]);
+    expect((await body(res)).errors).toEqual([{ id: "5x", field: "id", code: "id_not_digits" }]);
     expect((await post({})).status).toBe(422);
     expect((await collection.POST(json("POST", { id: "1", name: "A" }, "text/plain"))).status).toBe(415);
   });
@@ -147,7 +146,7 @@ describe("POST /api/register (add) and DELETE /api/register/{id}", () => {
     expect((await del("x")).status).toBe(422);
   });
 
-  it("a seeded row (name with digits, kept as sheetName) does not break PUT of the same rows", async () => {
+  it("PUT of the rows exactly as GET returned them (seeded names with digits) works", async () => {
     const rows = rowsOf(await body(await collection.GET()));
     const res = await collection.PUT(json("PUT", { rows }));
     expect(res.status).toBe(200);

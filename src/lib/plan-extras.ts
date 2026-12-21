@@ -24,7 +24,7 @@ export function planWithRegister(
   if (!found) return { ...base, ...extras };
 
   const items = base.lines.flatMap((l) => l.items);
-  const groups = chooseGroups(items, register, overrides);
+  const groups = chooseGroups(items, register, overrides, base.products.map((p) => p.id));
   const keep = new Set<PlanItem>(groups.planItems);
   const lines = base.lines.map((l) => ({ line: l.line, items: l.items.filter((i) => keep.has(i)) }));
   return {

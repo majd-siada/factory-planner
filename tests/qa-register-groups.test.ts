@@ -44,10 +44,13 @@ describe("chooseGroups: hummus line 1", () => {
   it("tie keeps the first-named group", () => {
     expect(chooseGroups([mk("3", 100), mk("1", 100)], reg(H.s1, H.l1)).perLine[0].chosen).toBe("Small");
   });
-  it.fails("BUG#R1 (remove .fails when fixed): 'first named' follows the register rows' order, not the numeric article number", () => {
+  it("BUG#R1 (fixed): 'first named' follows the register rows' order, not the numeric article number", () => {
     // Register is a plain object keyed by article number: integer-like keys iterate in ASCENDING NUMERIC order,
     // whatever order the rows were written in, so a row listed first (id 3) is named after id 1.
-    expect(chooseGroups([mk("3", 100), mk("1", 100)], reg(H.l1, H.s1)).perLine[0].chosen).toBe("Medium/Large");
+    // the row order is passed explicitly (4th argument): row "3" is listed first, so its group is named first
+    expect(chooseGroups([mk("3", 100), mk("1", 100)], reg(H.l1, H.s1), {}, ["3", "1"]).perLine[0].chosen).toBe("Medium/Large");
+    expect(chooseGroups([mk("3", 100), mk("1", 100)], reg(H.l1, H.s1), {}, ["1", "3"]).perLine[0].chosen).toBe("Small");
+    expect(chooseGroups([mk("3", 100), mk("1", 100)], reg(H.l1, H.s1)).perLine[0].chosen).toBe("Small"); // no order given: ascending article number
   });
   it("a huge flexible 10 kg never decides the group", () => {
     const r = chooseGroups([mk("1", 10), mk("3", 5), mk("5", 100000)], R1);
@@ -118,8 +121,9 @@ describe("chooseGroups: falafel + garlic (line 2), sauce and repack (no groups)"
   it("groupNamesByLine omits lines without groups", () => {
     expect(groupNamesByLine(reg(H.s1, H.l1, ["20", { line: 3, group: "X" }]))).toEqual([{ line: 1, names: ["Small", "Medium/Large"] }]);
   });
-  it.fails("BUG#R1 (remove .fails when fixed): groupNamesByLine lists names in register row order", () => {
-    expect(groupNamesByLine(reg(H.l1, H.s1))).toEqual([{ line: 1, names: ["Medium/Large", "Small"] }]);
+  it("BUG#R1 (fixed): groupNamesByLine lists names in register row order", () => {
+    expect(groupNamesByLine(reg(H.l1, H.s1), ["3", "1"])).toEqual([{ line: 1, names: ["Medium/Large", "Small"] }]);
+    expect(groupNamesByLine(reg(H.l1, H.s1))).toEqual([{ line: 1, names: ["Small", "Medium/Large"] }]); // default: ascending article number
   });
 });
 
@@ -238,9 +242,9 @@ describe("trial upload: unknown product and empty required cell still produce th
     expect(check.unknown.map((u) => u.id)).not.toContain("999999"); // register-only rows are not "unknown"
   });
   it("an invalid register is a 422-style error and plans nothing", async () => {
-    await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify({ "1": { name: "Fine", cartonCount: -3 } }))).rejects.toBeInstanceOf(RegisterInvalidError);
+    await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify({ "1": { name: "Bad 1", reserve: -1 } }))).rejects.toBeInstanceOf(RegisterInvalidError);
     await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify({ "abc": { name: "x" } }))).rejects.toBeInstanceOf(RegisterInvalidError);
-    await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify([{ id: "x", name: "Fine" }]))).rejects.toBeInstanceOf(RegisterInvalidError);
+    await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify([1]))).rejects.toBeInstanceOf(RegisterInvalidError);
   });
   it("malformed register JSON falls back to an empty register (plan still made)", async () => {
     const run = await planFromUpload(file(), null, null, new Date("2026-12-21T09:00:00Z"), "2026-12-22", "{not json");

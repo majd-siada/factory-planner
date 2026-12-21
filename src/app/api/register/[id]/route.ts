@@ -1,6 +1,6 @@
 import { isTrialMode } from "@/lib/mode";
 import { isJsonRequest } from "@/lib/inventory-service";
-import { registerPatch } from "@/lib/register-service";
+import { registerDelete, registerPatch } from "@/lib/register-service";
 import { runPlan } from "@/lib/run-plan";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +12,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const { id } = await params;
   const body = await request.json().catch(() => null);
   const r = registerPatch(id, body);
+  if (r.status === 200) await runPlan("manual");
+  return Response.json(r.body, { status: r.status });
+}
+
+/** Remove a saved row. A product that is still on the order sheet comes back as a seeded row. */
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (isTrialMode()) return new Response("Not found", { status: 404 });
+  const { id } = await params;
+  const r = registerDelete(id);
   if (r.status === 200) await runPlan("manual");
   return Response.json(r.body, { status: r.status });
 }

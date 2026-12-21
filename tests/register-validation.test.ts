@@ -90,3 +90,36 @@ describe("validateRows (a whole register)", () => {
     expect(validateRows(Array.from({ length: 2001 }, (_, i) => ({ id: String(i), name: "A" }))).errors[0]).toEqual({ id: "", field: "id", code: "invalid" });
   });
 });
+
+describe("validateRows with existing rows: only changed cells are validated", () => {
+  const existing = [{ id: "194101", name: "Hummus 2 i 1", sheetName: "Hummus 2 i 1", cartonCount: 144 }];
+  it("a seeded name with digits does not fail the register when it is not edited", () => {
+    const r = validateRows([{ id: "194101", name: "Hummus 2 i 1", cartonCount: 144, group: "Small" }], existing);
+    expect(r.errors).toEqual([]);
+    expect(r.rows).toEqual([{ id: "194101", name: "Hummus 2 i 1", sheetName: "Hummus 2 i 1", cartonCount: 144, group: "Small" }]);
+  });
+  it("a hand-typed name with digits is rejected, an edited number is validated", () => {
+    const r = validateRows([{ id: "194101", name: "Hummus 3", cartonCount: -1 }], existing);
+    expect(r.errors).toEqual([{ id: "194101", field: "name", code: "name_digits" }, { id: "194101", field: "cartonCount", code: "negative" }]);
+  });
+  it("a row that is not stored yet is fully validated", () => {
+    expect(validateRows([{ id: "5", name: "A1" }], existing).errors).toEqual([{ id: "5", field: "name", code: "name_digits" }]);
+  });
+  it("clearing an optional cell removes it", () => {
+    expect(validateRows([{ id: "194101", name: "Hummus 2 i 1", cartonCount: "" }], existing).rows[0]).not.toHaveProperty("cartonCount");
+  });
+});
+
+describe("QA findings: objects and -0", () => {
+  it("name and id reject objects and arrays", () => {
+    expect(validateCell("name", { a: 1 })).toEqual({ ok: false, code: "invalid" });
+    expect(validateCell("name", ["x"])).toEqual({ ok: false, code: "invalid" });
+    expect(validateCell("id", ["1"])).toEqual({ ok: false, code: "id_not_digits" });
+    expect(validateCell("id", { toString: () => "1" })).toEqual({ ok: false, code: "id_not_digits" });
+  });
+  it("negative zero becomes 0", () => {
+    expect(Object.is((validateCell("cartonCount", "-0") as { value: number }).value, 0)).toBe(true);
+    expect(Object.is((validateCell("cartonCount", -0) as { value: number }).value, 0)).toBe(true);
+    expect(Object.is((validateCell("reserve", "-0") as { value: number }).value, 0)).toBe(true);
+  });
+});

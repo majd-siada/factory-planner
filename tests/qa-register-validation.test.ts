@@ -10,7 +10,7 @@ describe("name: no digits", () => {
   it("accepts Swedish letters and punctuation", () => expect(val("name", "  Aubergineröra, stark  ")).toBe("Aubergineröra, stark"));
   it("rejects a number typed into the name", () => expect(code("name", 275)).toBe("name_digits"));
   it("rejects too long names", () => expect(code("name", "a".repeat(121))).toBe("invalid"));
-  it.fails("BUG: rejects non-string input such as an object or array instead of storing '[object Object]'", () => {
+  it("BUG: rejects non-string input such as an object or array instead of storing '[object Object]'", () => {
     expect(code("name", { a: 1 })).not.toBe("ok");
     expect(code("name", ["x"])).not.toBe("ok");
   });
@@ -22,14 +22,14 @@ describe("id: digits only", () => {
   it("trims", () => expect(val("id", " 55 ")).toBe("55"));
   it("accepts a numeric cell from Excel", () => expect(val("id", 194101)).toBe("194101"));
   it("rejects a 31-digit id", () => expect(code("id", "1".repeat(31))).toBe("id_not_digits"));
-  it.fails("BUG: rejects an array/object id instead of coercing ['1'] to '1'", () => expect(code("id", ["1"])).not.toBe("ok"));
+  it("BUG: rejects an array/object id instead of coercing ['1'] to '1'", () => expect(code("id", ["1"])).not.toBe("ok"));
 });
 
 describe("cartonCount: non-negative whole", () => {
   it.each([[0, "ok"], [5, "ok"], ["5", "ok"], ["1 200", "ok"], ["2.0", "ok"], [2.5, "not_whole"], ["2,5", "not_whole"], [-1, "negative"], ["-3", "negative"], ["abc", "not_whole"], ["1e3", "not_whole"], [NaN, "not_whole"], [Infinity, "not_whole"], [true, "not_whole"], [10_000_001, "not_whole"]])("%j -> %s", (v, c) => expect(code("cartonCount", v)).toBe(c));
   it("empty clears the cell (optional)", () => { expect(val("cartonCount", "")).toBeUndefined(); expect(val("cartonCount", null)).toBeUndefined(); });
   it("normalises the string to a number", () => expect(val("cartonCount", "144")).toBe(144));
-  it.fails("BUG (low): does not store negative zero", () => expect(Object.is(val("cartonCount", "-0"), -0)).toBe(false));
+  it("BUG (low): does not store negative zero", () => expect(Object.is(val("cartonCount", "-0"), -0)).toBe(false));
 });
 
 describe("reserve: non-negative number (decimals allowed)", () => {

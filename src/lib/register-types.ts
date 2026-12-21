@@ -7,7 +7,10 @@ import type { Unit } from "./products";
 /** One register row. The key is the article number (`id`). */
 export interface RegisterRow {
   id: string; // article number, digits only
-  name: string; // text, no digits
+  /** Clean name with NO digits (the pack size is in `spec`). The no-digits rule is checked on hand-typed edits only. */
+  name: string;
+  /** Display-only: the product name as it is on the order sheet, kept when the seeded `name` still has digits. Never validated, never flagged, not editable. */
+  sheetName?: string;
   cartonCount?: number; // carton count, non-negative whole number (meaning agreed with the Lead; shown as given)
   allergen?: string;
   /** Strategic reserve in cartons (non-negative). Stored in product_params.reserve: the dashboard and the register share it. */
@@ -24,7 +27,8 @@ export interface RegisterRow {
   kgPerCarton?: number;
 }
 export type RegisterField = keyof RegisterRow;
-export const REGISTER_FIELDS: readonly RegisterField[] = [
+/** The editable cells (the display-only `sheetName` is not one of them). */
+export const REGISTER_FIELDS: readonly Exclude<RegisterField, "sheetName">[] = [
   "id", "name", "cartonCount", "allergen", "reserve", "group", "flexible", "line", "spec", "brand", "marking", "unit", "kgPerCarton",
 ];
 

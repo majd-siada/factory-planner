@@ -13,7 +13,6 @@ import { readTrialRegister, rememberProducts } from "./register/trial-register";
 
 
 interface PlanResponse extends PlanExtras {
-  repack?: PlanItem[];
   title: string;
   week: number;
   lines: { line: Line; items: PlanItem[] }[];
@@ -171,12 +170,6 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
           )}
           <PlanView lines={plan.lines} totalCartons={plan.totalCartons} problems={plan.problems} ruleText={plan.ruleText} labels={tr} />
           {plan.needsManualAdd && <NeedsManualAdd items={plan.needsManualAdd} labels={tr} />}
-          {plan.repack && plan.repack.length > 0 && (
-            <section className="card" aria-labelledby="repack">
-              <h2 id="repack">{tr.repackTitle}</h2>
-              <ul>{plan.repack.map((i) => <li key={i.id}>{i.product} <span className="muted small">{i.id}</span>: <strong>{i.cartons}</strong> {tr.cartons.toLowerCase()}</li>)}</ul>
-            </section>
-          )}
         </section>
       )}
 

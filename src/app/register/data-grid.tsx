@@ -14,6 +14,7 @@ export interface GridColumn {
   width?: string;
   list?: string[]; // suggested values (datalist)
   align?: "num";
+  readOnly?: boolean;
 }
 
 export interface GridRow {
@@ -83,6 +84,7 @@ export function DataGrid({ columns, rows, errors, onChange, onCommit, caption, f
                       data-r={r}
                       data-c={c}
                       aria-label={label}
+                      readOnly={col.readOnly}
                       aria-invalid={err ? true : undefined}
                       aria-describedby={err ? errId : undefined}
                       type={col.kind === "checkbox" ? "checkbox" : col.kind === "number" ? "number" : "text"}

@@ -10,6 +10,7 @@ describe("product register helpers", () => {
     ["Falafel fryst 2kgX2", "2kgx2", 4],
     ["Falafel 18x90g", "18x90g", 1.62],
     ["Gucamole  150 gX6", "150gx6", 0.9],
+    ["Hummus Original 2,5kg", "2,5kg", undefined], // one pack: spec only, kg per carton unknown
     ["Hummus utan vikt", undefined, undefined],
   ])("reads the pack size from %s", (name, spec, kg) => {
     expect(specFromName(name)).toBe(spec);

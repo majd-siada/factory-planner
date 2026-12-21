@@ -34,7 +34,9 @@ export function defaultsFromName(name: string): ProductInfo {
 /** "Sevan Hummus Original 275gx6" -> "275gx6"; "Falafel 2kgx2" -> "2kgx2"; "18x90g" -> "18x90g". */
 export function specFromName(name: string): string | undefined {
   const m = /(\d+(?:[.,]\d+)?\s*k?g\s*x\s*\d+|\d+\s*x\s*\d+(?:[.,]\d+)?\s*k?g)/i.exec(name);
-  return m ? m[1].replace(/\s+/g, "").replace(/X/g, "x") : undefined;
+  if (m) return m[1].replace(/\s+/g, "").replace(/X/g, "x");
+  const single = /(\d+(?:[.,]\d+)?\s*k?g)\b/i.exec(name); // one pack size only, e.g. "2,5kg"
+  return single ? single[1].replace(/\s+/g, "") : undefined;
 }
 
 /** "275gx6" -> 1.65 kg per carton; "2kgx2" -> 4; "18x90g" -> 1.62. */

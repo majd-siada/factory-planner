@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Lang, TrialLabels } from "@/lib/i18n";
 import type { Line, PlanItem, ProductRef } from "@/lib/planning";
+import { MAX_UPLOAD_BYTES } from "@/lib/limits";
 import { sanitizeRegister, type Register } from "@/lib/products";
 import { PlanView } from "./plan-view";
 import { RegisterTable } from "./register-editor";
@@ -60,17 +61,29 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
     }
   }
 
+  // The form as it was when the plan on screen was made, so the PDF always matches the screen
+  // even if the user changes a field afterwards.
+  const shownForm = useRef<FormData | null>(null);
+
   async function send(format: "json" | "pdf") {
-    const data = new FormData(formRef.current!);
+    const data = format === "pdf" && shownForm.current ? new FormData() : new FormData(formRef.current!);
+    if (format === "pdf" && shownForm.current) for (const [k, v] of shownForm.current) data.append(k, v);
     data.set("lang", lang);
     data.set("format", format);
-    data.set("register", JSON.stringify(register));
+    if (format === "json") data.set("register", JSON.stringify(register));
+    const file = data.get("file");
+    if (file instanceof File && file.size > MAX_UPLOAD_BYTES) {
+      setError(tr.uploadErrors.too_large);
+      setPlan(null);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const res = await fetch("/api/trial/plan", { method: "POST", body: data });
       if (!res.ok) {
-        const body = await res.json().catch(() => ({ error: "unreadable" }));
+        // 413 comes from Vercel itself (request too large), not as JSON from our code.
+        const body = res.status === 413 ? { error: "too_large" } : await res.json().catch(() => ({ error: "unreadable" }));
         setError(tr.uploadErrors[body.error] ?? tr.uploadErrors.unreadable);
         if (format === "json") setPlan(null);
         return;
@@ -83,6 +96,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
         URL.revokeObjectURL(url);
       } else {
         setPlan(await res.json());
+        shownForm.current = data;
       }
     } catch {
       setError(tr.uploadErrors.unreadable);

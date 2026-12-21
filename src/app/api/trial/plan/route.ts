@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     return new Response(Buffer.from(bytes), {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="Plan_${run.planDate}.pdf"`,
+        "Content-Disposition": `attachment; filename="PlayPlan_${run.planDate}.pdf"`,
         "Cache-Control": "no-store",
       },
     });

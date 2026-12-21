@@ -5,7 +5,9 @@ import { parseWorkbook } from "./order-source";
 import { DEFAULT_LOOKAHEAD_DAYS, planForDate } from "./planning";
 import { resolveInfo, sanitizeRegister } from "./products";
 
-export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // Vercel allows 4.5 MB per request
+import { MAX_UPLOAD_BYTES } from "./limits";
+
+export { MAX_UPLOAD_BYTES };
 
 export class UploadError extends Error {}
 

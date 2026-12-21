@@ -227,6 +227,21 @@ export function resolveParams(saved: ProductParams, defaults: ProductParams): Re
 
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
+/** The pallet size: the largest g >= 2 (a pairwise gcd) of which at least 80% of the quantities are multiples,
+ *  so one stray quantity does not spoil it. 1 if there is none. */
+export function palletSize(quantities: number[]): number {
+  const unique = [...new Set(quantities)];
+  const candidates = new Set<number>();
+  for (let i = 0; i < unique.length; i++) for (let j = i + 1; j < unique.length; j++) candidates.add(gcd(unique[i], unique[j]));
+  for (const q of unique) candidates.add(q);
+  const need = Math.ceil(quantities.length * 0.8);
+  let best = 1;
+  for (const g of candidates) {
+    if (g > best && quantities.filter((q) => q % g === 0).length >= need) best = g;
+  }
+  return best;
+}
+
 /** p-th percentile (0-1) with linear interpolation. Empty -> null. */
 export function percentile(values: number[], p: number): number | null {
   if (values.length === 0) return null;
@@ -275,7 +290,7 @@ function historyDays(weeks: ProductWeek[]): { end: number; plan: number; orders:
 export function deriveDefaults(history: ProductWeek[], coverageDays: number): ProductParams {
   const days = historyDays(history);
   const made = days.map((d) => d.plan).filter((q) => q > 0 && Number.isInteger(q));
-  const batch = made.length >= 3 ? made.reduce(gcd) : 1;
+  const batch = made.length >= 3 ? palletSize(made) : 1;
 
   const ratios: number[] = [];
   for (let i = 0; i + 1 < days.length; i++) if (days[i].plan > 0 && days[i + 1].orders > 0) ratios.push(days[i].end / days[i + 1].orders);

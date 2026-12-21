@@ -295,3 +295,11 @@ describe("week boundary", () => {
     expect(actual.lines[0].items[0]).toMatchObject({ stock: 0, cartons: 20 }); // nothing was really made
   });
 });
+
+describe("last block: customers whose names start like a stop word", () => {
+  it("keeps Prisma and Totalt Mat as customers, stops at Pris and Utpris", () => {
+    const header = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan Lör", "ICA", "Prisma", "Coop", "Totalt Mat", "Pris", "Utpris", "Kg/kartong"];
+    const { products } = parseWeekSheet("652", [header, [1, "A", 0, 0, 0, 10, 10, 10, 5, 99, 98, 1.6]]);
+    expect(products[0].days[6]).toEqual({ plan: 0, orders: 35 });
+  });
+});

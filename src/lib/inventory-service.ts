@@ -134,8 +134,12 @@ export function updateParams(body: unknown): ApiResult {
     if (v === undefined) continue;
     if (v !== null && (!isNum(v) || v < 0 || v > 10_000_000)) return bad(`invalid_${key}`);
     if (v !== null && key === "coverageDays" && v < 1) return bad("invalid_coverageDays");
+    if (v !== null && (key === "batchSize" || key === "leadTimeDays" || key === "coverageDays") && !Number.isInteger(v)) return bad(`invalid_${key}`);
+    if (v !== null && key === "batchSize" && v < 1) return bad("invalid_batchSize");
     changes[key] = v;
   }
+  const merged = { ...getParams(b.productId), ...changes };
+  if (merged.minLevel !== null && merged.maxLevel !== null && merged.minLevel > merged.maxLevel) return bad("min_exceeds_max");
   return { status: 200, body: { productId: b.productId, params: saveParams(b.productId, changes) } };
 }
 

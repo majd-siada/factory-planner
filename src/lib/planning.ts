@@ -114,8 +114,9 @@ export function parseCartons(v: Cell): number | null {
   return null;
 }
 
-/** Headers right of the last day block that are not customers: weekly totals, prices, kg figures. */
-const NON_CUSTOMER_HEADER = /^(order$|ordersum|total|tot\.?$|summa|sum$|utpris|pris|kg\b|vikt|saldo|inv\b|inv\.|plan\b|prisl|v[äa]rde|cd$)/i;
+/** Headers right of the last day block that are not customers: weekly totals, prices, kg figures.
+ *  Whole-word matches only, so a customer called "Prisma" or "Totalt Mat" is still a customer. */
+const NON_CUSTOMER_HEADER = /^(order|ordersum.*|total|tot\.?|summa|sum|utpris.*|pris|pris\b.*|prisl.*|kg(\/.*)?|vikt.*|saldo.*|inv\b.*|plan\b.*|v[äa]rde|cd)$/i;
 
 export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: ProductWeek[]; problems: Problem[] } {
   const problems: Problem[] = [];

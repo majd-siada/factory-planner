@@ -105,7 +105,7 @@ export function sanitizeRegister(input: unknown): Register {
   const out: Register = {};
   if (!input || typeof input !== "object" || Array.isArray(input)) return out;
   for (const [id, raw] of Object.entries(input as Record<string, unknown>).slice(0, 2000)) {
-    if (!/^[\w.-]{1,30}$/.test(id) || !raw || typeof raw !== "object") continue;
+    if (!/^[\w.-]{1,30}$/.test(id) || id === "__proto__" || !raw || typeof raw !== "object") continue;
     const r = raw as Record<string, unknown>;
     const line = Number(r.line);
     const kg = Number(r.kgPerCarton);

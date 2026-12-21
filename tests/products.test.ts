@@ -87,3 +87,13 @@ describe("assumed hummus group defaults", () => {
     expect([unitGrams("150gx6"), unitGrams("2kgx2"), unitGrams("18x90g"), unitGrams("10kg"), unitGrams("x")]).toEqual([150, 2000, 90, 10000, undefined]);
   });
 });
+
+describe("sanitizeRegister keeps the new register cells and drops bad ones", () => {
+  it("keeps name, cartonCount, group, flexible, reserve; drops invalid cells and a __proto__ key", () => {
+    const out = sanitizeRegister(JSON.parse('{"1":{"name":"Hummus","cartonCount":144,"group":"Small","flexible":true,"reserve":5,"line":1},"2":{"name":"Bad 1","cartonCount":-1,"reserve":"x"},"__proto__":{"line":1}}'));
+    expect(out["1"]).toEqual({ name: "Hummus", cartonCount: 144, group: "Small", flexible: true, reserve: 5, line: 1 });
+    expect(out["2"]).toBeUndefined();
+    expect(Object.keys(out)).toEqual(["1"]);
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+  });
+});

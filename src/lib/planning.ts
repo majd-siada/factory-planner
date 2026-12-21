@@ -13,6 +13,7 @@
 
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
+import type { PlanExtras } from "./register-types";
 
 export type Cell = string | number | boolean | Date | null | undefined;
 
@@ -64,7 +65,7 @@ export interface PlanItem {
 /** What the PlayPlan quantity is based on. */
 export type QuantityBasis = "suggestion" | "orders";
 
-export interface PlanResult {
+export interface PlanResult extends PlanExtras {
   lines: { line: Line; items: PlanItem[] }[];
   totalCartons: number;
   products: ProductRef[]; // every product on the sheet, in file order

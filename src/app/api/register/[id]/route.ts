@@ -1,0 +1,17 @@
+import { isTrialMode } from "@/lib/mode";
+import { isJsonRequest } from "@/lib/inventory-service";
+import { registerPatch } from "@/lib/register-service";
+import { runPlan } from "@/lib/run-plan";
+
+export const dynamic = "force-dynamic";
+
+/** {id} = article number. Body { field, value }. */
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (isTrialMode()) return new Response("Not found", { status: 404 });
+  if (!isJsonRequest(request)) return Response.json({ error: "json_required" }, { status: 415 });
+  const { id } = await params;
+  const body = await request.json().catch(() => null);
+  const r = registerPatch(id, body);
+  if (r.status === 200) await runPlan("manual");
+  return Response.json(r.body, { status: r.status });
+}

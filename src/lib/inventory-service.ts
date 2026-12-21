@@ -23,6 +23,18 @@ export function isDate(v: unknown): v is string {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
+/** Movements are only accepted for a sane window around today (about 3 years back, 1 year ahead): an absurd date such as
+ *  0001-01-01 would make every later stock calculation walk millions of days. */
+export function isMovementDate(date: string, now: string = factoryNow().date): boolean {
+  return date >= addDays(now, -1100) && date <= addDays(now, 400);
+}
+
+/** Only JSON bodies are accepted. A cross-site HTML form cannot send application/json without a CORS preflight,
+ *  so this keeps another website from posting to these routes with the browser's cached login. */
+export function isJsonRequest(request: Request): boolean {
+  return (request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json");
+}
+
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 // ---------- inventory and projection ----------
@@ -118,7 +130,7 @@ async function productExists(id: string): Promise<boolean> {
 export async function createMovement(body: unknown): Promise<ApiResult> {
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   if (typeof b.productId !== "string" || !PRODUCT_ID.test(b.productId)) return bad("invalid_product");
-  if (!isDate(b.date)) return bad("invalid_date");
+  if (!isDate(b.date) || !isMovementDate(b.date)) return bad("invalid_date");
   if (!MOVEMENT_KINDS.includes(b.kind as MovementKind)) return bad("invalid_kind");
   if (!isNum(b.quantity)) return bad("invalid_quantity");
   // Everything but an adjustment is a non-negative amount; a count is the absolute stock.
@@ -134,7 +146,7 @@ export async function createMovement(body: unknown): Promise<ApiResult> {
 export async function completeProduction(productId: string, body: unknown): Promise<ApiResult> {
   if (!PRODUCT_ID.test(productId)) return bad("invalid_product");
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
-  if (b.date !== undefined && !isDate(b.date)) return bad("invalid_date");
+  if (b.date !== undefined && (!isDate(b.date) || !isMovementDate(b.date))) return bad("invalid_date");
   if (b.quantity !== undefined && (!isNum(b.quantity) || b.quantity < 0 || b.quantity > 10_000_000)) return bad("invalid_quantity");
   if (!(await productExists(productId))) return bad("unknown_product", 404);
   const date = (b.date as string | undefined) ?? today();

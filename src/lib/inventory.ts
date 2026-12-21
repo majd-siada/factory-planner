@@ -45,11 +45,12 @@ export function rollOnHand(input: {
   }
   if (!count) return 0;
   let stock = count.quantity;
+  const byDate = new Map<string, Movement[]>();
+  for (const m of movements) if (m.date >= count.date && m.date < asOf) (byDate.get(m.date) ?? byDate.set(m.date, []).get(m.date)!).push(m);
   for (let d = count.date; d < asOf; d = addDays(d, 1)) {
     let shipped = 0;
     let hasShipment = false;
-    for (const m of movements) {
-      if (m.date !== d) continue;
+    for (const m of byDate.get(d) ?? []) {
       if (m.kind === "production" || m.kind === "receipt" || m.kind === "adjustment") stock += m.quantity;
       else if (m.kind === "shipment") {
         shipped += m.quantity;

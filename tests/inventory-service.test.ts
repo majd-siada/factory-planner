@@ -50,6 +50,25 @@ describe("POST /api/movements", () => {
   });
 });
 
+describe("request hardening", () => {
+  it("accepts only a sane movement date window", async () => {
+    expect(svc.isMovementDate("2026-12-21", "2026-12-21")).toBe(true);
+    expect(svc.isMovementDate("0001-01-01", "2026-12-21")).toBe(false);
+    expect(svc.isMovementDate("9999-12-31", "2026-12-21")).toBe(false);
+    expect(svc.isMovementDate("2020-01-01", "2026-12-21")).toBe(false); // more than ~3 years back
+    expect(await svc.createMovement({ productId: "100101", date: "0001-01-01", kind: "count", quantity: 1 })).toEqual({ status: 400, body: { error: "invalid_date" } });
+    expect((await svc.completeProduction("100101", { date: "9999-12-31", quantity: 1 })).body).toEqual({ error: "invalid_date" });
+  });
+  it("requires a JSON content type on writes", () => {
+    const req = (type?: string) => new Request("http://x/api/movements", { method: "POST", headers: type ? { "content-type": type } : {}, body: "{}" });
+    expect(svc.isJsonRequest(req("application/json"))).toBe(true);
+    expect(svc.isJsonRequest(req("application/json; charset=utf-8"))).toBe(true);
+    expect(svc.isJsonRequest(req("text/plain"))).toBe(false); // what a cross-site form can send
+    expect(svc.isJsonRequest(req("application/x-www-form-urlencoded"))).toBe(false);
+    expect(svc.isJsonRequest(new Request("http://x", { method: "POST" }))).toBe(false);
+  });
+});
+
 describe("POST /api/production/{id}/complete", () => {
   it("records the actual quantity and replaces an earlier completion for the same day", async () => {
     await svc.completeProduction("100102", { date: "2026-12-22", quantity: 288 });

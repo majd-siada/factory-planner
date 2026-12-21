@@ -39,7 +39,7 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
     setRows(next); setNewName(""); setNewId(""); setAddError(null); setStatus("saved");
   }
 
-  const message = (code: string, field?: string) => (field === "kgPerCarton" && code === "negative" ? tr.valErrors.range : tr.valErrors[code] ?? tr.valErrors.invalid);
+  const message = (code: string, field?: string) => (field === "kgPerCarton" && (code === "negative" || code === "invalid") ? tr.valErrors.range : tr.valErrors[code] ?? tr.valErrors.invalid);
   const groupNames = useMemo(() => [...new Set(rows.map((r) => r.group).filter((g): g is string => !!g))], [rows]);
 
   const columns: GridColumn[] = COLUMN_ORDER.map((f) => ({

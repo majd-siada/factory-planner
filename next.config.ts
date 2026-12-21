@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // better-sqlite3 is a native module: load it from node_modules at runtime instead of bundling it.
   serverExternalPackages: ["better-sqlite3"],
+  // The old Products & lines page is now the product register.
+  async redirects() {
+    return [{ source: "/products", destination: "/register", permanent: true }];
+  },
   // Basic security headers: no framing (clickjacking), no MIME sniffing, no referrer to other sites.
   async headers() {
     return [{

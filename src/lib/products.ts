@@ -2,12 +2,19 @@
 // have (line, allergen, brand ...). Entered in the app, keyed by article number.
 // Pure functions only; storage lives in db.ts (server) or the browser (trial).
 import { LINES, suggestLine, type Line } from "./planning";
+import { validateCell } from "./register-validation";
+import type { RegisterField } from "./register-types";
 
 export type Unit = "dfp" | "kg"; // dfp = carton (distributionsförpackning)
 export const UNITS: Unit[] = ["dfp", "kg"];
 export const MARKINGS = ["Konventionell", "EKO"];
 
 export interface ProductInfo {
+  name?: string; // register name (text, no digits)
+  cartonCount?: number;
+  group?: string; // production group on lines 1 and 2, e.g. "Small", "Medium/Large"
+  flexible?: boolean; // always on the plan, never decides a day's group (e.g. 10 kg hummus)
+  reserve?: number; // strategic reserve in cartons (the server stores it in product_params)
   line?: Line;
   spec?: string; // pack size, e.g. "150gx6"
   allergen?: string;
@@ -28,7 +35,32 @@ export function defaultsFromName(name: string): ProductInfo {
     marking: /\beko\b/i.test(name) ? "EKO" : "Konventionell",
     unit: line === 2 ? "kg" : "dfp", // the factory's plans count falafel in kg
     kgPerCarton: spec ? kgFromSpec(spec) : undefined,
+    ...hummusGroup(name, line, spec),
   };
+}
+
+/** Grams in ONE consumer unit of a spec: "150gx6" -> 150, "2kgx2" -> 2000, "18x90g" -> 90, "10kg" -> 10000. */
+export function unitGrams(spec: string): number | undefined {
+  const s = spec.toLowerCase().replace(",", ".");
+  let m = /^(\d+(?:\.\d+)?)(k?g)x\d+$/.exec(s);
+  if (m) return Number(m[1]) * (m[2] === "kg" ? 1000 : 1);
+  m = /^\d+x(\d+(?:\.\d+)?)(k?g)$/.exec(s);
+  if (m) return Number(m[1]) * (m[2] === "kg" ? 1000 : 1);
+  m = /^(\d+(?:\.\d+)?)(k?g)$/.exec(s);
+  return m ? Number(m[1]) * (m[2] === "kg" ? 1000 : 1) : undefined;
+}
+
+/** ASSUMED defaults for hummus (line 1): up to 200 g = "Small", 275 g and up = "Medium/Large", 10 kg and up = flexible. */
+export const HUMMUS_SMALL = "Small";
+export const HUMMUS_LARGE = "Medium/Large";
+function hummusGroup(name: string, line: Line | undefined, spec: string | undefined): { group?: string; flexible?: boolean } {
+  if (line !== 1 || !/hummus/i.test(name) || !spec) return {};
+  const g = unitGrams(spec);
+  if (g === undefined) return {};
+  if (g >= 10000) return { flexible: true };
+  if (g <= 200) return { group: HUMMUS_SMALL };
+  if (g >= 275) return { group: HUMMUS_LARGE };
+  return {};
 }
 
 /** "Sevan Hummus Original 275gx6" -> "275gx6"; "Falafel 2kgx2" -> "2kgx2"; "18x90g" -> "18x90g". */
@@ -77,7 +109,16 @@ export function sanitizeRegister(input: unknown): Register {
     const r = raw as Record<string, unknown>;
     const line = Number(r.line);
     const kg = Number(r.kgPerCarton);
+    const cell = (field: RegisterField) => {
+      const c = validateCell(field, r[field]);
+      return c.ok ? c.value : undefined;
+    };
     const info: ProductInfo = {
+      name: cell("name") as string | undefined,
+      cartonCount: cell("cartonCount") as number | undefined,
+      group: cell("group") as string | undefined,
+      flexible: cell("flexible") as boolean | undefined,
+      reserve: cell("reserve") as number | undefined,
       line: LINES.includes(line as Line) ? (line as Line) : undefined,
       spec: text(r.spec, 30),
       allergen: text(r.allergen),

@@ -1,0 +1,101 @@
+"use client";
+// The product register grid. Validation uses the same pure function as the server
+// (src/lib/register-validation.ts); the server repeats it and answers 422 if a
+// value is still wrong. `persist` decides where a valid cell is saved: the server
+// (PATCH /api/register/{id}) in normal mode, or this browser in trial mode.
+import { useMemo, useState } from "react";
+import type { TrialLabels } from "@/lib/i18n";
+import { validateCell } from "@/lib/register-validation";
+import type { RegisterError, RegisterField, RegisterRow } from "@/lib/register-types";
+import { DataGrid, type GridColumn, type GridRow } from "./data-grid";
+
+// Order of the columns: the six the planner asked for first, then the rest.
+const COLUMN_ORDER: RegisterField[] = ["name", "id", "cartonCount", "allergen", "reserve", "group", "line", "spec", "brand", "marking", "unit", "kgPerCarton", "flexible"];
+const NUMERIC: RegisterField[] = ["cartonCount", "reserve", "kgPerCarton"];
+
+export type Persist = (id: string, field: RegisterField, value: unknown) => Promise<RegisterError[] | null>;
+
+export function RegisterEditor({ initialRows, tr, persist }: { initialRows: RegisterRow[]; tr: TrialLabels; persist: Persist }) {
+  const [rows, setRows] = useState<RegisterRow[]>(initialRows);
+  const [drafts, setDrafts] = useState<Record<string, string | boolean>>({}); // text being edited, `${id}:${field}`
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+
+  const message = (code: string) => tr.valErrors[code] ?? tr.valErrors.invalid;
+  const groupNames = useMemo(() => [...new Set(rows.map((r) => r.group).filter((g): g is string => !!g))], [rows]);
+
+  const columns: GridColumn[] = COLUMN_ORDER.map((f) => ({
+    key: f,
+    label: tr.regCols[f] ?? f,
+    kind: f === "flexible" ? "checkbox" : NUMERIC.includes(f) ? "number" : "text",
+    width: f === "name" ? "14em" : undefined,
+    align: f === "reserve" || f === "cartonCount" ? "num" : undefined,
+    list: f === "group" ? groupNames : f === "line" ? ["1", "2", "3", "4"] : f === "unit" ? ["dfp", "kg"] : f === "marking" ? ["Konventionell", "EKO"] : undefined,
+  }));
+
+  const gridRows: GridRow[] = rows.map((r) => ({
+    id: r.id,
+    rowLabel: r.name || r.id,
+    values: Object.fromEntries(COLUMN_ORDER.map((f) => [f, drafts[`${r.id}:${f}`] ?? r[f]])),
+  }));
+
+  function onChange(id: string, key: string, value: string | boolean) {
+    const field = key as RegisterField;
+    setDrafts((d) => ({ ...d, [`${id}:${field}`]: value }));
+    if (typeof value === "string") {
+      const v = validateCell(field, value);
+      setErrors((e) => {
+        const next = { ...e };
+        if (v.ok) delete next[`${id}:${field}`]; else next[`${id}:${field}`] = message(v.code);
+        return next;
+      });
+    }
+  }
+
+  async function onCommit(id: string, key: string) {
+    const field = key as RegisterField;
+    const k = `${id}:${field}`;
+    const draft = drafts[k];
+    if (draft === undefined) return; // nothing changed
+    let value: unknown = draft;
+    if (typeof draft === "string") {
+      const v = validateCell(field, draft);
+      if (!v.ok) return; // stays highlighted; nothing is sent
+      value = v.value;
+    }
+    setStatus("saving");
+    const errs = await persist(id, field, value).catch(() => [{ id, field, code: "invalid" } as RegisterError]);
+    if (errs && errs.length > 0) {
+      setErrors((e) => ({ ...e, ...Object.fromEntries(errs.map((x) => [`${x.id}:${x.field}`, message(x.code)])) }));
+      setStatus("failed");
+      return;
+    }
+    setRows((rs) => rs.map((r) => (r.id === id ? ({ ...r, [field]: value } as RegisterRow) : r)));
+    setDrafts((d) => { const n = { ...d }; delete n[k]; return n; });
+    setStatus("saved");
+  }
+
+  const reserveTotal = rows.reduce((a, r) => a + (r.reserve ?? 0), 0); // saved values only
+
+  return (
+    <>
+      <p className="muted small">{tr.regIntro}</p>
+      <p className="muted small">{tr.regGroupHelp}</p>
+      {rows.length === 0 ? <p>{tr.regEmpty}</p> : (
+        <DataGrid
+          idPrefix="reg"
+          caption={tr.regTitle}
+          columns={columns}
+          rows={gridRows}
+          errors={errors}
+          onChange={onChange}
+          onCommit={(id, key) => void onCommit(id, key)}
+          footer={{ name: tr.regTotal, reserve: reserveTotal }}
+        />
+      )}
+      <p className="small" role="status" aria-live="polite">
+        {status === "saving" ? tr.regSaving : status === "saved" ? tr.regSaved : status === "failed" ? tr.regSaveFailed : ""}
+      </p>
+    </>
+  );
+}

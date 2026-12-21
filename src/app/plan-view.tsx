@@ -17,6 +17,7 @@ export interface PlanViewLabels {
   nothingOnLine: string;
   problems: string;
   total: string;
+  colWhy?: string;
 }
 
 export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }: {
@@ -26,6 +27,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
   ruleText: string;
   labels: PlanViewLabels;
 }) {
+  const withWhy = lines.some(({ items }) => items.some((i) => i.explanation));
   return (
     <>
       {problems.length > 0 && (
@@ -52,6 +54,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                     <th scope="col" className="num">{tr.colSuggested}</th>
                     <th scope="col" className="num">{tr.colPlanner}</th>
                     <th scope="col" className="num">{tr.colQuantity}</th>
+                    {withWhy && <th scope="col">{tr.colWhy}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -65,6 +68,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                       <td className="num plain muted">{i.plannerPlan || "–"}</td>
                       {/* Plans saved before the register existed have no quantity/info. */}
                       <td className="num">{formatQuantity(i.quantity ?? i.cartons, i.info ?? {})}</td>
+                      {withWhy && <td className="small why">{i.explanation ?? ""}</td>}
                     </tr>
                   ))}
                 </tbody>

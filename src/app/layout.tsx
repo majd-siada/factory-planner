@@ -37,6 +37,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <div className="navbar">
           <nav aria-label="Main">
             <Link href="/">{tr.navPlan}</Link>
+            {!isTrialMode() && <Link href="/dashboard">{tr.navDashboard}</Link>}
             {!isTrialMode() && (
               <>
                 <Link href="/products">{tr.navProducts}</Link>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, factoryNow, isoWeek, isoWeekYear, nextWorkingDay } from "@/lib/dates";
-import { parseCartons, parseWeekSheet, planForDate, planHeaderDay, suggest, suggestLine, weekSheetNames, type Cell, type ProductWeek } from "@/lib/planning";
+import { explainSuggestion, parseCartons, parseWeekSheet, planForDate, planHeaderDay, startStockOf, suggest, suggestLine, weekEndStock, weekSheetNames, type Cell, type ProductWeek } from "@/lib/planning";
 
 describe("nextWorkingDay", () => {
   it("is always tomorrow with the default 7-day week", () => {
@@ -111,6 +111,7 @@ describe("parseWeekSheet", () => {
       id: "194101",
       name: "Hummus Original 275gx6",
       startStock: 2781,
+      startStockCounted: true,
       days: { 1: { plan: 720, orders: 614 }, 2: { plan: 432, orders: 576 }, 3: { plan: 0, orders: 591 }, 6: { plan: 0, orders: 0 } },
     });
   });
@@ -128,7 +129,7 @@ describe("parseWeekSheet", () => {
 
 describe("suggest (orders minus expected stock)", () => {
   const p: ProductWeek = {
-    id: "1", name: "X", startStock: 100,
+    id: "1", name: "X", startStock: 100, startStockCounted: true,
     days: { 1: { plan: 0, orders: 80 }, 2: { plan: 0, orders: 50 }, 3: { plan: 40, orders: 30 }, 4: { plan: 0, orders: 20 } },
   };
 
@@ -164,7 +165,7 @@ describe("planForDate", () => {
   it("picks the week sheet by date, groups by line, and leaves out products with nothing to produce", () => {
     const plan = planForDate(sheets, "2026-12-22", (p) => ({ line: lines[p.id], brand: "Sevan" }), 0); // Tuesday
     expect(plan.lines[0].items).toEqual([
-      { id: "194091", product: "Hummus Rödbeta 150gx6", cartons: 184, stock: -58, orders: 126, ordersAhead: 0, plannerPlan: 0, quantity: 184, info: { line: 1, brand: "Sevan" } },
+      { id: "194091", product: "Hummus Rödbeta 150gx6", cartons: 184, stock: -58, orders: 126, ordersAhead: 0, plannerPlan: 0, quantity: 184, info: { line: 1, brand: "Sevan" }, explanation: "Expected stock -58; orders today 126; need 126 - -58 = 184." },
     ]);
     expect(plan.totalCartons).toBe(184);
     expect(plan.lookaheadDays).toBe(0);
@@ -209,4 +210,105 @@ describe("suggestLine (follows the file's groups)", () => {
     ["Ompackning Oliver 1kg", 4],
     ["Something else", undefined],
   ])("%s -> %j", (name, line) => expect(suggestLine(name)).toBe(line));
+});
+
+
+// ---------- week-boundary and last-block fixes ----------
+
+// Saturday is the LAST block: no closing "Ordersum.", followed by a weekly total and price/kg columns.
+const HW = ["Artikelnr", "Artikel", "Ordersum.", "Saldo Fredag", "Inv. Jeeves", "Plan MÅN", "ICA",
+  "Ordersum.", "Saldo", "Inv.", "Plan Lör", "Kund Norge", "Kund Finland", null, "Order", "Utpris", "Kg/kartong", "CD"];
+//   id    name    sum saldo inv   planM ICA | sum saldo inv planL Norge Finland - Order Utpris Kg CD
+const weekW = (inv: Cell, mon: Cell, sat1: Cell, sat2: Cell): Cell[][] => [
+  HW,
+  [1, "Hummus A", 0, 0, inv, 0, mon, 0, 0, null, 0, sat1, sat2, null, 999, 45.5, 1.65, 1.65],
+];
+
+describe("parseWeekSheet: last block (Saturday / Sunday)", () => {
+  it("reads customers of the last block and leaves out the total, price and kg columns", () => {
+    const { products } = parseWeekSheet("652", weekW(50, 10, 30, 12));
+    expect(products[0].days[6]).toEqual({ plan: 0, orders: 42 });
+    expect(products[0].days[1]).toEqual({ plan: 0, orders: 10 });
+  });
+
+  it("reads a Sunday block that follows Saturday", () => {
+    const header = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan Lör", "K1", "Ordersum.", "Plan Sön", "K2", "K3", "Utpris"];
+    const { products } = parseWeekSheet("652", [header, [1, "A", 0, 0, 0, 5, 0, 0, 7, 8, 99]]);
+    expect(products[0].days).toEqual({ 6: { plan: 0, orders: 5 }, 0: { plan: 0, orders: 15 } });
+  });
+
+  it("tells a blank Inv. Jeeves apart from a counted 0", () => {
+    expect(parseWeekSheet("x", weekW(null, 1, 0, 0)).products[0]).toMatchObject({ startStock: 0, startStockCounted: false });
+    expect(parseWeekSheet("x", weekW(0, 1, 0, 0)).products[0]).toMatchObject({ startStock: 0, startStockCounted: true });
+  });
+});
+
+describe("week boundary", () => {
+  const prev: ProductWeek = { id: "1", name: "A", startStock: 100, startStockCounted: true, days: { 1: { plan: 50, orders: 80 }, 6: { plan: 0, orders: 20 } } };
+  it("weekEndStock rolls the whole week", () => expect(weekEndStock(prev)).toBe(50)); // 100 + 50 - 80 - 20
+  it("carries stock over when the new week has no count, but a count resets it", () => {
+    const blank: ProductWeek = { id: "1", name: "A", startStock: 0, startStockCounted: false, days: {} };
+    expect(startStockOf(blank, prev)).toBe(50);
+    expect(startStockOf({ ...blank, startStock: 7, startStockCounted: true }, prev)).toBe(7);
+    expect(startStockOf(blank, undefined)).toBe(0);
+  });
+
+  it("look-ahead from Sunday reads Monday of the next week", () => {
+    const sun: ProductWeek = { id: "1", name: "A", startStock: 10, startStockCounted: true, days: { 0: { plan: 0, orders: 5 } } };
+    const nextWeek: ProductWeek = { id: "1", name: "A", startStock: 0, startStockCounted: false, days: { 1: { plan: 0, orders: 40 }, 2: { plan: 0, orders: 25 } } };
+    expect(suggest(sun, 0, 1, { nextWeek })).toMatchObject({ orders: 5, ordersAhead: 40, cartons: 35 });
+    expect(suggest(sun, 0, 2, { nextWeek }).ordersAhead).toBe(65);
+    expect(suggest(sun, 0, 1).ordersAhead).toBe(0); // no next sheet
+  });
+
+  it("earlier days use recorded production instead of the planner's Plan", () => {
+    const w: ProductWeek = { id: "1", name: "A", startStock: 0, startStockCounted: true, days: { 1: { plan: 100, orders: 60 }, 2: { plan: 0, orders: 50 } } };
+    expect(suggest(w, 2, 0).cartons).toBe(10); // 50 - (100 - 60)
+    expect(suggest(w, 2, 0, { produced: { 1: 20 } }).cartons).toBe(90); // only 20 made: 50 - (20 - 60)
+  });
+
+  const sheet = (name: string, id: number, inv: Cell, mon: Cell): { name: string; rows: Cell[][] } => ({
+    name,
+    rows: [["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1", "Ordersum.", "Plan Sön", "K2"], [id, "Hummus A", inv, 0, 0, mon, 0, 0, 20]],
+  });
+  it("planForDate: Sunday plan sees Monday's orders on the next sheet and stock carried from last week", () => {
+    // week 51 ends at 60 - 10 (Mon) - 20 (Sun) = 30; week 52 has no count, so it starts from 30
+    const sheets = [sheet("651", 1, 60, 10), sheet("652", 1, null, 0), sheet("653", 1, 0, 45)];
+    const plan = planForDate(sheets, "2026-12-27", () => ({ line: 1 }), 1);
+    // stock at Sunday start = 30 (no orders Mon-Sat this week); need 20 + 45 (next Monday) = 65 -> 35
+    expect(plan.lines[0].items[0]).toMatchObject({ stock: 30, orders: 20, ordersAhead: 45, cartons: 35 });
+    expect(plan.problems).toEqual([]);
+  });
+
+  it("planForDate treats a missing next sheet as no orders (no problem reported)", () => {
+    const plan = planForDate([sheet("652", 1, 0, 0)], "2026-12-27", () => ({ line: 1 }), 1);
+    expect(plan.problems).toEqual([]);
+    expect(plan.lines[0].items[0]).toMatchObject({ ordersAhead: 0, cartons: 20 });
+  });
+
+  it("planForDate uses recorded production for earlier days", () => {
+    const rows = sheet("652", 1, 0, 0).rows;
+    rows[1][4] = 100; // "Plan MÅN" = 100 (header index 4)
+    const none = planForDate([{ name: "652", rows }], "2026-12-27", () => ({ line: 1 }), 0);
+    const actual = planForDate([{ name: "652", rows }], "2026-12-27", () => ({ line: 1 }), 0, "suggestion", (id: string, date: string) => (id === "1" && date === "2026-12-21" ? 0 : undefined));
+    expect(none.lines[0].items).toHaveLength(0); // plan 100 covers Sunday's 20
+    expect(actual.lines[0].items[0]).toMatchObject({ stock: 0, cartons: 20 }); // nothing was really made
+  });
+});
+
+describe("last block: customers whose names start like a stop word", () => {
+  it("keeps Prisma and Totalt Mat as customers, stops at Pris and Utpris", () => {
+    const header = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan Lör", "ICA", "Prisma", "Coop", "Totalt Mat", "Pris", "Utpris", "Kg/kartong"];
+    const { products } = parseWeekSheet("652", [header, [1, "A", 0, 0, 0, 10, 10, 10, 5, 99, 98, 1.6]]);
+    expect(products[0].days[6]).toEqual({ plan: 0, orders: 35 });
+  });
+});
+
+describe("explainSuggestion", () => {
+  const s = { cartons: 184, stock: -58, orders: 126, ordersAhead: 20 };
+  it("speaks the UI language", () => {
+    expect(explainSuggestion(s, 1)).toBe("Expected stock -58; orders today 126 + next 1 day 20; need 146 - -58 = 184.");
+    expect(explainSuggestion(s, 2, "sv")).toBe("Förväntat lager -58; order idag 126 + kommande 2 dagar 20; behov 146 - -58 = 184.");
+    expect(explainSuggestion(s, 0, "sv")).toBe("Förväntat lager -58; order idag 126; behov 146 - -58 = 184.");
+  });
 });

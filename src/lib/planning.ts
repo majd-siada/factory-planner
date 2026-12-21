@@ -11,7 +11,7 @@
 //     customer columns hold ordered cartons. The block ends at the next "Ordersum.".
 // Column positions change from week to week, so everything is found by header text.
 
-import { isoWeek, isoWeekYear, weekdayOf } from "./dates";
+import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
 
 export type Cell = string | number | boolean | Date | null | undefined;
@@ -41,6 +41,8 @@ export interface DayFigures {
 
 export interface ProductWeek extends ProductRef {
   startStock: number;
+  /** true if "Inv. Jeeves" holds a count for this product; false = blank, so stock carries over from the previous week. */
+  startStockCounted: boolean;
   days: Partial<Record<number, DayFigures>>; // key = weekday, 0 = Sunday ... 6 = Saturday
 }
 
@@ -54,6 +56,7 @@ export interface PlanItem {
   plannerPlan: number; // what the planner already wrote for that day
   quantity: number; // what goes on the PlayPlan: `cartons`, or `orders` if quantityBasis is "orders"
   info: ProductInfo; // spec, allergen, brand ... from the product register
+  explanation?: string; // plain-language reason with the numbers (English)
 }
 
 /** What the PlayPlan quantity is based on. */
@@ -111,6 +114,10 @@ export function parseCartons(v: Cell): number | null {
   return null;
 }
 
+/** Headers right of the last day block that are not customers: weekly totals, prices, kg figures.
+ *  Whole-word matches only, so a customer called "Prisma" or "Totalt Mat" is still a customer. */
+const NON_CUSTOMER_HEADER = /^(order|ordersum.*|total|tot\.?|summa|sum|utpris.*|pris|pris\b.*|prisl.*|kg(\/.*)?|vikt.*|saldo.*|inv\b.*|plan\b.*|v[äa]rde|cd)$/i;
+
 export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: ProductWeek[]; problems: Problem[] } {
   const problems: Problem[] = [];
   const headerIndex = rows.findIndex((r) => r.some((c) => lower(c) === "artikelnr"));
@@ -126,13 +133,30 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: P
   if (nameCol === -1) return { products: [], problems };
 
   // Day blocks: from each "Plan <DAY>" column, customers run until the next "Ordersum." column.
+  // The last block has no closing "Ordersum.", so it runs to the end of the header row, but
+  // stops at the first column that is not a customer (weekly total, price or kg columns) or
+  // at a gap of two empty header cells.
   const blocks: { day: number; planCol: number; customerCols: number[] }[] = [];
   header.forEach((h, col) => {
     const day = planHeaderDay(h);
     if (day === null) return;
     const end = header.findIndex((c, i) => i > col && lower(c).startsWith("ordersum"));
     const customerCols: number[] = [];
-    if (end !== -1) for (let i = col + 1; i < end; i++) if (norm(header[i]) !== "") customerCols.push(i);
+    if (end !== -1) {
+      for (let i = col + 1; i < end; i++) if (norm(header[i]) !== "") customerCols.push(i);
+    } else {
+      let gap = 0;
+      for (let i = col + 1; i < header.length; i++) {
+        const h2 = norm(header[i]);
+        if (h2 === "") {
+          if (++gap >= 2) break;
+          continue;
+        }
+        gap = 0;
+        if (NON_CUSTOMER_HEADER.test(h2) || planHeaderDay(h2) !== null) break;
+        customerCols.push(i);
+      }
+    }
     blocks.push({ day, planCol: col, customerCols });
   });
 
@@ -154,7 +178,8 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: P
     for (const b of blocks) {
       days[b.day] = { plan: read(b.planCol), orders: b.customerCols.reduce((s, c) => s + read(c), 0) };
     }
-    products.push({ id, name, startStock: stockCol === -1 ? 0 : read(stockCol), days });
+    const counted = stockCol !== -1 && norm(row[stockCol]) !== "";
+    products.push({ id, name, startStock: stockCol === -1 ? 0 : read(stockCol), startStockCounted: counted, days });
   });
   return { products, problems };
 }
@@ -165,38 +190,71 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: P
 const position = (weekday: number) => (weekday + 6) % 7;
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
+/** The same product on the following / previous week's sheet, and what was really produced. */
+export interface SuggestContext {
+  nextWeek?: ProductWeek;
+  /** Actual production per weekday of this week. Replaces the planner's "Plan" for earlier days. */
+  produced?: Partial<Record<number, number>>;
+}
+
+/** Stock at the end of a week: start + (plan - orders) over every day (the sheet's last Saldo). */
+export function weekEndStock(p: ProductWeek): number {
+  return p.startStock + WEEK_ORDER.reduce((s, d) => s + (p.days[d]?.plan ?? 0) - (p.days[d]?.orders ?? 0), 0);
+}
+
+/** Start stock of a week: the "Inv. Jeeves" count if there is one, otherwise carried over from the previous week. */
+export function startStockOf(p: ProductWeek, previous?: ProductWeek): number {
+  if (p.startStockCounted || !previous) return p.startStock;
+  return weekEndStock(previous);
+}
+
 /**
  * Suggested production for one product on `weekday`:
  *
- *   expected stock = start stock + (planned production - orders) for each earlier day this week
- *   need           = orders that day + orders in the next `lookaheadDays` days (same week)
+ *   expected stock = start stock + (production - orders) for each earlier day this week
+ *   need           = orders that day + orders in the next `lookaheadDays` days
+ *                    (continuing on next week's sheet after Sunday)
  *   suggestion     = need - expected stock, never below 0
  *
- * Earlier days use the planner's "Plan" numbers as production, because the
- * file has no separate "produced" column.
+ * "production" for an earlier day is the actual production if it was recorded
+ * (ctx.produced), otherwise the planner's "Plan" number.
  */
-export function suggest(p: ProductWeek, weekday: number, lookaheadDays: number): Omit<PlanItem, "id" | "product" | "quantity" | "info"> {
+export function suggest(p: ProductWeek, weekday: number, lookaheadDays: number, ctx: SuggestContext = {}): Omit<PlanItem, "id" | "product" | "quantity" | "info"> {
   const pos = position(weekday);
   let stock = p.startStock;
-  for (const d of WEEK_ORDER.slice(0, pos)) stock += (p.days[d]?.plan ?? 0) - (p.days[d]?.orders ?? 0);
+  for (const d of WEEK_ORDER.slice(0, pos)) stock += (ctx.produced?.[d] ?? p.days[d]?.plan ?? 0) - (p.days[d]?.orders ?? 0);
   const orders = p.days[weekday]?.orders ?? 0;
-  const ordersAhead = WEEK_ORDER.slice(pos + 1, pos + 1 + lookaheadDays).reduce((s, d) => s + (p.days[d]?.orders ?? 0), 0);
+  let ordersAhead = 0;
+  for (let i = pos + 1; i <= pos + lookaheadDays; i++) {
+    ordersAhead += i < 7 ? (p.days[WEEK_ORDER[i]]?.orders ?? 0) : (ctx.nextWeek?.days[WEEK_ORDER[i - 7]]?.orders ?? 0);
+  }
   const cartons = Math.max(0, Math.ceil(orders + ordersAhead - stock));
   return { cartons, stock, orders, ordersAhead, plannerPlan: p.days[weekday]?.plan ?? 0 };
 }
 
+/** One line with the numbers behind a suggestion, in the UI language. The plan stores English; the UI calls this with its own language. */
+export function explainSuggestion(s: { cartons: number; stock: number; orders: number; ordersAhead: number }, lookaheadDays: number, lang: "en" | "sv" = "en"): string {
+  const sv = lang === "sv";
+  const ahead = lookaheadDays > 0 ? (sv ? ` + kommande ${lookaheadDays} ${lookaheadDays === 1 ? "dag" : "dagar"} ${s.ordersAhead}` : ` + next ${lookaheadDays} day${lookaheadDays === 1 ? "" : "s"} ${s.ordersAhead}`) : "";
+  return sv
+    ? `Förväntat lager ${s.stock}; order idag ${s.orders}${ahead}; behov ${s.orders + s.ordersAhead} - ${s.stock} = ${s.cartons}.`
+    : `Expected stock ${s.stock}; orders today ${s.orders}${ahead}; need ${s.orders + s.ordersAhead} - ${s.stock} = ${s.cartons}.`;
+}
+
 /** Full rule: pick the week's sheet, read it, suggest production for `planDate`, group by line.
- *  `infoFor` gives the product's register entry (its line, allergen ...). */
+ *  `infoFor` gives the product's register entry (its line, allergen ...).
+ *  The next week's sheet is read for the look-ahead and the previous week's for the stock carried
+ *  over; `actualProduction(productId, date)` gives recorded production for earlier days. */
 export function planForDate(
   sheets: { name: string; rows: Cell[][] }[],
   planDate: string,
   infoFor: (p: ProductRef) => ProductInfo,
   lookaheadDays: number,
   quantityBasis: QuantityBasis = "suggestion",
+  actualProduction?: (productId: string, date: string) => number | undefined,
 ): PlanResult {
-  const names = weekSheetNames(planDate);
-  const sheet = sheets.find((s) => names.includes(s.name.trim()));
-  const sheetName = names[0];
+  const sheetName = weekSheetNames(planDate)[0];
+  const sheet = findWeekSheet(sheets, planDate);
   const empty = { lines: LINES.map((line) => ({ line, items: [] })), totalCartons: 0, products: [], lookaheadDays, quantityBasis };
   if (!sheet) return { ...empty, problems: [{ kind: "sheet_missing", sheet: sheetName }] };
 
@@ -208,9 +266,26 @@ export function planForDate(
     problems.push({ kind: "day_missing", sheet: sheet.name, day: weekday });
   }
 
+  // Neighbouring weeks: look-ahead after Sunday and stock carried over from the week before.
+  const pos = position(weekday);
+  const neighbour = (offsetDays: number) => {
+    const found = findWeekSheet(sheets, addDays(planDate, offsetDays));
+    return found ? new Map(parseWeekSheet(found.name, found.rows).products.map((p) => [p.id, p])) : undefined;
+  };
+  const nextWeek = neighbour(7);
+  const previousWeek = neighbour(-7);
+
   const lines = LINES.map((line) => ({ line, items: [] as PlanItem[] }));
-  for (const p of parsed.products) {
-    const s = suggest(p, weekday, lookaheadDays);
+  for (const week of parsed.products) {
+    const p = { ...week, startStock: startStockOf(week, previousWeek?.get(week.id)) };
+    const produced: Partial<Record<number, number>> = {};
+    if (actualProduction) {
+      for (const d of WEEK_ORDER.slice(0, pos)) {
+        const actual = actualProduction(p.id, addDays(planDate, position(d) - pos));
+        if (actual !== undefined) produced[d] = actual;
+      }
+    }
+    const s = suggest(p, weekday, lookaheadDays, { nextWeek: nextWeek?.get(p.id), produced });
     // Only products to produce go on the plan (like the factory's PlayPlan).
     const quantity = quantityBasis === "orders" ? s.orders : s.cartons;
     if (quantity === 0) continue;
@@ -219,7 +294,7 @@ export function planForDate(
       problems.push({ kind: "unknown_product", product: `${p.name} (${p.id})` });
       continue;
     }
-    lines[info.line - 1].items.push({ id: p.id, product: p.name, ...s, quantity, info });
+    lines[info.line - 1].items.push({ id: p.id, product: p.name, ...s, quantity, info, explanation: explainSuggestion(s, lookaheadDays) });
   }
 
   return {
@@ -230,6 +305,12 @@ export function planForDate(
     quantityBasis,
     problems,
   };
+}
+
+/** The sheet for the week containing `date`, if the workbook has it. */
+export function findWeekSheet<T extends { name: string }>(sheets: T[], date: string): T | undefined {
+  const names = weekSheetNames(date);
+  return sheets.find((s) => names.includes(s.name.trim()));
 }
 
 /**

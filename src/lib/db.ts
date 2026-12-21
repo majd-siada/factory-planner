@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import path from "node:path";
 import { DEFAULT_LOOKAHEAD_DAYS, type PlanResult, type QuantityBasis } from "./planning";
 import { sanitizeRegister, type Register } from "./products";
+import { EMPTY_PARAMS, PARAM_KEYS, type Movement, type MovementKind, type ParamKey, type ProductParams } from "./inventory";
 
 const globalForDb = globalThis as unknown as { plannerDb?: Database.Database };
 
@@ -23,6 +24,23 @@ function open(): Database.Database {
       source_label TEXT,
       source_version TEXT,
       result_json TEXT
+    );
+    CREATE TABLE IF NOT EXISTS inventory_movements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id TEXT NOT NULL,
+      date TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('count', 'production', 'shipment', 'receipt', 'adjustment')),
+      quantity REAL NOT NULL,
+      note TEXT,
+      source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'production_complete')),
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS inventory_movements_product_date ON inventory_movements (product_id, date);
+    -- NULL = not set: the app uses a data-derived default and flags it "assumed, confirm".
+    CREATE TABLE IF NOT EXISTS product_params (
+      product_id TEXT PRIMARY KEY,
+      safety REAL, min_level REAL, max_level REAL, batch_size REAL,
+      lead_time_days REAL, capacity REAL, coverage_days REAL, reserve REAL
     );
   `);
   // One-time move from the old table that held only the line per product.
@@ -122,4 +140,81 @@ export function latestPlanRun(): PlanRun | null {
     sourceVersion: (r.source_version as string) ?? null,
     result: r.result_json ? (JSON.parse(r.result_json as string) as PlanResult) : null,
   };
+}
+
+// ---- inventory movements ----
+export interface StoredMovement extends Movement {
+  id: number;
+  note: string | null;
+  source: "manual" | "production_complete";
+  createdAt: string;
+}
+
+const toMovement = (r: Record<string, unknown>): StoredMovement => ({
+  id: r.id as number,
+  productId: r.product_id as string,
+  date: r.date as string,
+  kind: r.kind as MovementKind,
+  quantity: r.quantity as number,
+  note: (r.note as string) ?? null,
+  source: r.source as StoredMovement["source"],
+  createdAt: r.created_at as string,
+});
+
+export function insertMovement(m: Movement & { note?: string | null; source?: StoredMovement["source"] }, now: Date = new Date()): StoredMovement {
+  const info = db()
+    .prepare("INSERT INTO inventory_movements (product_id, date, kind, quantity, note, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(m.productId, m.date, m.kind, m.quantity, m.note ?? null, m.source ?? "manual", now.toISOString());
+  return toMovement(db().prepare("SELECT * FROM inventory_movements WHERE id = ?").get(info.lastInsertRowid) as Record<string, unknown>);
+}
+
+export function listMovements(filter: { productId?: string; from?: string; to?: string } = {}): StoredMovement[] {
+  const where: string[] = [];
+  const args: string[] = [];
+  if (filter.productId) (where.push("product_id = ?"), args.push(filter.productId));
+  if (filter.from) (where.push("date >= ?"), args.push(filter.from));
+  if (filter.to) (where.push("date <= ?"), args.push(filter.to));
+  const sql = `SELECT * FROM inventory_movements ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY date, id`;
+  return (db().prepare(sql).all(...args) as Record<string, unknown>[]).map(toMovement);
+}
+
+/** "Production completed": the actual quantity for a product and day. Posting again replaces the earlier completion. */
+export function replaceProductionCompletion(productId: string, date: string, quantity: number, now: Date = new Date()): StoredMovement {
+  return db().transaction(() => {
+    db().prepare("DELETE FROM inventory_movements WHERE product_id = ? AND date = ? AND kind = 'production' AND source = 'production_complete'").run(productId, date);
+    return insertMovement({ productId, date, kind: "production", quantity, source: "production_complete" }, now);
+  })();
+}
+
+// ---- product parameters ----
+const PARAM_COLUMNS: Record<ParamKey, string> = {
+  safety: "safety", minLevel: "min_level", maxLevel: "max_level", batchSize: "batch_size",
+  leadTimeDays: "lead_time_days", capacity: "capacity", coverageDays: "coverage_days", reserve: "reserve",
+};
+
+export function getAllParams(): Record<string, ProductParams> {
+  const rows = db().prepare("SELECT * FROM product_params").all() as Record<string, unknown>[];
+  return Object.fromEntries(rows.map((r) => [r.product_id as string, rowToParams(r)]));
+}
+
+const rowToParams = (r: Record<string, unknown>): ProductParams =>
+  Object.fromEntries(PARAM_KEYS.map((k) => [k, (r[PARAM_COLUMNS[k]] as number | null) ?? null])) as unknown as ProductParams;
+
+export function getParams(productId: string): ProductParams {
+  const r = db().prepare("SELECT * FROM product_params WHERE product_id = ?").get(productId) as Record<string, unknown> | undefined;
+  return r ? rowToParams(r) : { ...EMPTY_PARAMS };
+}
+
+/** Sets the given fields (null clears one back to its assumed default); fields left out are unchanged. */
+export function saveParams(productId: string, changes: Partial<ProductParams>): ProductParams {
+  const next = { ...getParams(productId), ...changes };
+  db()
+    .prepare(
+      `INSERT INTO product_params (product_id, safety, min_level, max_level, batch_size, lead_time_days, capacity, coverage_days, reserve)
+       VALUES (@id, @safety, @minLevel, @maxLevel, @batchSize, @leadTimeDays, @capacity, @coverageDays, @reserve)
+       ON CONFLICT(product_id) DO UPDATE SET safety = @safety, min_level = @minLevel, max_level = @maxLevel, batch_size = @batchSize,
+         lead_time_days = @leadTimeDays, capacity = @capacity, coverage_days = @coverageDays, reserve = @reserve`,
+    )
+    .run({ id: productId, ...next });
+  return next;
 }

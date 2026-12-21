@@ -1,0 +1,229 @@
+// Builds the inventory view (position, forecast, target, recommendation, projection) for every
+// product from the order workbook's sheets plus recorded movements and parameters.
+// No files or database here: callers pass the data in (see src/lib/inventory-service.ts).
+import { addDays, weekdayOf } from "./dates";
+import {
+  capByCapacity, demandSeries, deriveDefaults, explain, firstExcessDate, firstShortageDate, forecastDemand, netRequirement, nextCycleDate,
+  productionDate, projectEndStock, resolveParams, roundToBatch, rollOnHand, stockPosition, targetInventory, targetSeries, weekdayAverages,
+  EMPTY_PARAMS, type DemandDay, type ExplainLang, type Movement, type ProductParams, type ResolvedParams,
+} from "./inventory";
+import { findWeekSheet, parseWeekSheet, startStockOf, type Cell, type ProductWeek } from "./planning";
+
+export type ItemStatus = "ok" | "reorder" | "shortage" | "excess";
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  line: number | null;
+  onHand: number;
+  reserved: number;
+  /** onHand - reserved */
+  available: number;
+  incoming: number;
+  position: number;
+  /** Cartons started but not completed. No data source yet: always 0. */
+  inProgress: number;
+  /** The planner's Plan cells summed over the horizon. */
+  plannedProduction: number;
+  forecast: { total: number; confirmed: number; estimated: number; days: DemandDay[] };
+  params: ResolvedParams;
+  target: number;
+  netRequirement: number;
+  recommended: number;
+  batches: number;
+  status: ItemStatus;
+  shortageDate: string | null;
+  productionDate: string | null;
+  nextCycleDate: string | null;
+  excessDate: string | null;
+  explanation: string;
+  explanationParts: { position: number; forecast: number; safety: number; target: number; net: number; recommended: number; batchSize: number };
+  /** One entry per day from `date` (see InventoryResult.dates). */
+  series: { stock: number[]; withPlan: number[]; target: number[] };
+}
+
+export interface InventoryTotals {
+  onHand: number; reserved: number; available: number; incoming: number; safety: number; reserve: number;
+  forecast: number; plannedProduction: number; inProgress: number; recommended: number;
+}
+
+export interface InventoryResult {
+  date: string;
+  dates: string[];
+  items: InventoryItem[];
+  totals: InventoryTotals;
+  problems: string[];
+}
+
+export interface InventoryInput {
+  sheets: { name: string; rows: Cell[][] }[];
+  date: string;
+  movements: Movement[];
+  params: Record<string, ProductParams>;
+  /** Coverage period used when a product has none set (the plan's look-ahead days + 1). */
+  defaultCoverageDays: number;
+  /** Days in the projection. */
+  horizonDays: number;
+  lineFor?: (id: string, name: string) => number | null;
+  /** Past weeks used for data-derived defaults. */
+  lang?: ExplainLang;
+  historyWeeks?: number;
+  /** Past weeks averaged to estimate days that are not filled in yet. */
+  averageWeeks?: number;
+}
+
+const mondayOf = (date: string) => addDays(date, -((weekdayOf(date) + 6) % 7));
+
+export function computeInventory(input: InventoryInput): InventoryResult {
+  const { date, horizonDays } = input;
+  const historyWeeks = input.historyWeeks ?? 26;
+  const averageWeeks = input.averageWeeks ?? 4;
+  const problems: string[] = [];
+
+  const monday = mondayOf(date);
+  const maxCoverage = Math.max(input.defaultCoverageDays, ...Object.values(input.params).map((p) => p.coverageDays ?? 0));
+  const demandDays = horizonDays + Math.ceil(maxCoverage);
+  const futureWeeks = Math.ceil((weekdayOf(date) + demandDays) / 7) + 1;
+  const dates = Array.from({ length: horizonDays }, (_, i) => addDays(date, i));
+
+  // weeks[w] for w = -historyWeeks ... futureWeeks, each: product id -> that product's week
+  const offsets = Array.from({ length: historyWeeks + futureWeeks + 1 }, (_, i) => i - historyWeeks);
+  const weekMonday = (offset: number) => addDays(monday, offset * 7);
+  const weeks = new Map<number, Map<string, ProductWeek>>();
+  for (const offset of offsets) {
+    const sheet = findWeekSheet(input.sheets, weekMonday(offset));
+    if (!sheet) continue;
+    const parsed = parseWeekSheet(sheet.name, sheet.rows);
+    if (offset === 0) problems.push(...parsed.problems.map((p) => `${sheet.name}: ${p.kind}`));
+    weeks.set(offset, new Map(parsed.products.map((p) => [p.id, p])));
+  }
+  const current = weeks.get(0);
+  if (!current) {
+    return { date, dates, items: [], totals: totalsOf([]), problems: [`No week sheet for ${date} (expected ${weekMonday(0)} week)`] };
+  }
+
+  // A day counts as "filled in" when any product has orders on it; otherwise the history average is used.
+  const filled = new Set<string>();
+  for (const offset of offsets) {
+    for (const p of weeks.get(offset)?.values() ?? []) {
+      for (const [wd, day] of Object.entries(p.days)) {
+        if (day && day.orders > 0) filled.add(addDays(weekMonday(offset), (Number(wd) + 6) % 7));
+      }
+    }
+  }
+
+  const movementsBy = new Map<string, Movement[]>();
+  for (const m of input.movements) (movementsBy.get(m.productId) ?? movementsBy.set(m.productId, []).get(m.productId)!).push(m);
+
+  const items: InventoryItem[] = [];
+  for (const [id, now] of current) {
+    const moves = movementsBy.get(id) ?? [];
+    const producedOn = (d: string) => {
+      const recorded = moves.filter((m) => m.date === d && m.kind === "production");
+      return recorded.length ? recorded.reduce((s, m) => s + m.quantity, 0) : undefined;
+    };
+
+    // Resolve start stocks week by week: a count wins, otherwise carry the previous week's end stock
+    // (actual production where it was recorded, otherwise the planner's Plan).
+    const resolved = new Map<number, ProductWeek>();
+    let prev: { week: ProductWeek; offset: number } | undefined;
+    for (const offset of offsets) {
+      const w = weeks.get(offset)?.get(id);
+      if (!w) {
+        prev = undefined;
+        continue;
+      }
+      let start = w.startStock;
+      if (!w.startStockCounted && prev) {
+        start = prev.week.startStock;
+        for (const wd of [1, 2, 3, 4, 5, 6, 0]) {
+          const d = addDays(weekMonday(prev.offset), (wd + 6) % 7);
+          start += (producedOn(d) ?? prev.week.days[wd]?.plan ?? 0) - (prev.week.days[wd]?.orders ?? 0);
+        }
+      }
+      const r = { ...w, startStock: start };
+      resolved.set(offset, r);
+      prev = { week: r, offset };
+    }
+
+    const ordersOn = (d: string): number | undefined => {
+      const offset = Math.round((Date.parse(mondayOf(d)) - Date.parse(monday)) / (7 * 86400000));
+      return resolved.get(offset)?.days[weekdayOf(d)]?.orders;
+    };
+    const planOn = (d: string): number => {
+      const offset = Math.round((Date.parse(mondayOf(d)) - Date.parse(monday)) / (7 * 86400000));
+      return resolved.get(offset)?.days[weekdayOf(d)]?.plan ?? 0;
+    };
+
+    const nowWeek = resolved.get(0)!;
+    const onHand = rollOnHand({ asOf: date, baseline: { date: monday, quantity: nowWeek.startStock }, movements: moves, dailyOrders: (d) => ordersOn(d) ?? 0 });
+    const incoming = moves.filter((m) => m.kind === "receipt" && m.date >= date).reduce((s, m) => s + m.quantity, 0);
+    const pos = stockPosition(onHand, 0, incoming);
+
+    const past = offsets.filter((o) => o < 0 && resolved.has(o)).map((o) => resolved.get(o)!);
+    const saved = input.params[id] ?? EMPTY_PARAMS;
+    const params = resolveParams(saved, deriveDefaults(past, input.defaultCoverageDays));
+    const coverage = Math.max(1, params.coverageDays.value ?? input.defaultCoverageDays);
+    const safety = params.safety.value ?? 0;
+    const batchSize = params.batchSize.value ?? 1;
+    const capacity = params.capacity.value;
+
+    const average = weekdayAverages(past, averageWeeks);
+    const series = demandSeries(date, horizonDays + Math.ceil(coverage), (d) => (filled.has(d) ? (ordersOn(d) ?? 0) : undefined), average);
+    const forecast = forecastDemand(series, coverage);
+    const target = targetInventory(forecast.total, safety);
+    const net = netRequirement(target, pos.position);
+    const rounded = roundToBatch(net, batchSize);
+    const recommended = capByCapacity(rounded, capacity, batchSize);
+
+    const demand = series.map((d) => d.orders);
+    const horizonDemand = demand.slice(0, horizonDays);
+    const stock = projectEndStock(pos.position, horizonDemand);
+    const withPlan = projectEndStock(pos.position, horizonDemand, dates.map(planOn));
+    const targets = targetSeries(demand, coverage, safety).slice(0, horizonDays);
+
+    const shortageDate = firstShortageDate(dates, stock);
+    const prodDate = productionDate(shortageDate, params.leadTimeDays.value ?? 0, date);
+    const excessDate = firstExcessDate(dates, withPlan, params.maxLevel.value);
+    const maxLevel = params.maxLevel.value;
+    const status: ItemStatus = prodDate !== null && prodDate <= date ? "shortage" : net > 0 ? "reorder" : maxLevel !== null && pos.position > maxLevel ? "excess" : "ok";
+
+    items.push({
+      id,
+      name: now.name,
+      line: input.lineFor?.(id, now.name) ?? null,
+      ...pos,
+      available: onHand - pos.reserved,
+      inProgress: 0,
+      plannedProduction: dates.reduce((sum, d) => sum + planOn(d), 0),
+      forecast,
+      params,
+      target,
+      netRequirement: net,
+      recommended,
+      batches: batchSize > 1 ? recommended / batchSize : recommended > 0 ? 1 : 0,
+      status,
+      shortageDate,
+      productionDate: prodDate,
+      nextCycleDate: nextCycleDate(dates, pos.position, recommended, horizonDemand, targets),
+      excessDate,
+      explanation: explain({
+        position: pos.position, onHand, reserved: 0, incoming, coverageDays: coverage, forecast: forecast.total,
+        forecastConfirmed: forecast.confirmed, forecastEstimated: forecast.estimated, safety, target, net, recommended, batchSize,
+        capped: recommended < rounded,
+      }, input.lang ?? "en"),
+      explanationParts: { position: pos.position, forecast: forecast.total, safety, target, net, recommended, batchSize },
+      series: { stock, withPlan, target: targets },
+    });
+  }
+  return { date, dates, items, totals: totalsOf(items), problems };
+}
+
+export function totalsOf(items: InventoryItem[]): InventoryTotals {
+  const sum = (f: (i: InventoryItem) => number) => items.reduce((s, i) => s + f(i), 0);
+  return {
+    onHand: sum((i) => i.onHand), reserved: sum((i) => i.reserved), available: sum((i) => i.available), incoming: sum((i) => i.incoming),
+    safety: sum((i) => i.params.safety.value ?? 0), reserve: sum((i) => i.params.reserve.value ?? 0), forecast: sum((i) => i.forecast.total),
+    plannedProduction: sum((i) => i.plannedProduction), inProgress: sum((i) => i.inProgress), recommended: sum((i) => i.recommended),
+  };
+}

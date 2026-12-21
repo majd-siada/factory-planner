@@ -1,0 +1,56 @@
+# Business rules (derived from the 2022-23 order workbook)
+
+Status: draft for review. Source: Orderstock_2022-2023 workbook. The real workbook and any extract of it stay out of git (use `REAL_ORDERS_FILE`). Re-run the analysis with `scripts/analyze-history.py`.
+
+## Phase 1 findings (read-only analysis of the workbook; 2,375 product-weeks, 69 products)
+**Sheet mechanics (formulas read directly)**
+- Each day block is `Ordersum | Saldo | Inv. | Plan <day> | customer columns...`.
+- Day orders = sum of the customer columns.
+- Saldo (end-of-day stock) = previous Saldo + Plan - Ordersum. In formulas: `AA = L + M - Z`.
+- Monday starts from `Saldo Fredag`, which links to the previous week's final Saldo (`='249'!BX5`).
+- `Inv. Jeeves` is the physical stock count from the ERP. It is typed in (sometimes as a formula like `=51+51+51`) and resets the book stock.
+- `Plan` cells are the planner's manual decision. There is no formula behind them.
+- The row-3 numbers above the customer columns look like customer/delivery codes.
+
+**What the planner actually does (the planner's decisions, 2022-23)**
+- A product is made on a given day about 1,730 times. It is sold on about 1,858 other product-days without being made that day, so most days are served from stock.
+- Where Plan > 0 and the next day's order is known, production covers that day's orders plus the next day's in only 958 of 1,407 cases (68%). It covers that day's orders alone in 1,462 of 1,730 cases (85%). The planner often builds a buffer, but it is a judgement call, not a fixed rule.
+- After a production day, end-of-day stock is a median of 2.1x the next day's orders. The quartiles are 1.2x and 3.7x.
+- Negative Saldo (shortage) occurs 91 times, which is about 1% of all cells.
+- Quantities come in **pallet-sized batches**:
+  - Hummus 275gx6: multiples of 144 cartons (288, 432, 576, 720).
+  - Coop 200g: multiples of 162.
+  - The `Mall` sheet itself divides by 144 (`=K69/144`) to count pallets.
+- Production is spread across the week (plan>0 counts Mon-Fri: 430, 372, 310, 295, 323). Monday is heaviest because Fri-Sun orders are covered.
+- A note in the sheet says Finland/Norway orders cannot be packed and shipped the same day. That is the reason for the look-ahead.
+- Each product also has kg per carton (`CD`, e.g. `=0.275*6`), unit prices (`Utpris`) and weekly kg totals. These are the data behind the capacity and value views.
+- `Påfyllnad` holds replenishment orders against `Disp Saldo SAB <date>`. SAB looks like an external warehouse or 3PL. The workbook has no multi-warehouse breakdown beyond this, so multi-warehouse support will be a configurable stub.
+
+**What the workbook does NOT contain (so these stay configurable, not invented)**
+- Safety stock, min/max levels, a strategic reserve and expiry/shelf-life data.
+- Production lead time, line capacity and minimum batch sizes. Pallet multiples are only a *pattern* in the data.
+- Supplier lead times and seasonality. Seasonality can be estimated from the 2022-23 sales history.
+- Reserved stock and confirmed incoming stock. Confirmed orders are the closest thing to reservations.
+
+**Defects found in the current app's reading of the file (fix in implementation)**
+1. The last block (Saturday) has no closing `Ordersum`, so `end === -1` leaves it with no customer columns. Saturday and Sunday orders are read as 0, which breaks the new 7-day week.
+2. The look-ahead stops at the end of the sheet. Friday, Saturday and Sunday plans never see next Monday's orders, which sit on the next week's sheet. Stock does not carry across the week boundary either (`Saldo Fredag`). Today the plan restarts from `Inv. Jeeves`.
+3. Expected stock for earlier days uses the planner's `Plan`, not actual production.
+4. The `Ordersumma` spelling variant is handled, but the price/kg columns to the right of the last block must be excluded.
+5. `npm test` and typecheck cannot run until `npm install` is done in this checkout.
+
+## Proposed business rules (for your review)
+Per product `p`, per date `d`, the engine will compute and explain:
+
+1. **Stock position** = on-hand (last `Inv. Jeeves` count, rolled forward by actual production minus shipments) - reserved (confirmed orders not yet shipped) + confirmed incoming. Stock carries across weeks.
+2. **Forecast demand over the coverage period** = confirmed orders in the file for the next C days (the coverage length). Beyond the filled-in days, use the average of the same weekdays from the last K weeks of the 2022-23 history.
+3. **Target inventory** = forecast demand over the coverage period + safety stock. Your formula is kept exactly.
+   - Safety stock default: the observed buffer (e.g. P25 of "end-of-day stock / next-day orders" per product, from history). It is configurable per product and starts as a data-derived suggestion, not a fixed percentage.
+4. **Net production requirement** = `MAX(0, Target Inventory - Current Stock Position)`.
+5. **Batch rounding** = round up to the product's batch size (pallet multiple). The default is the pallet-size pattern found in the history, and it can be edited. Cap by line capacity when that value is configured.
+6. **Production date** = the latest day that still meets the first shortage, minus lead time. This is the "when should production start" answer.
+7. **Next production cycle** = the first date the projected stock falls below target again.
+8. **Excess stock** = stock above max level (default: 2x the 75th-percentile historical cover, configurable). **Shortage prediction** = projected stock < 0 within the horizon.
+9. **Every recommendation carries a plain-language explanation** with the numbers behind it, for example: "stock 120 + 0 incoming; orders next 2 days 480; safety 90; required 450 -> rounded to 576 (4 pallets)".
+10. Lead time, safety stock, min/max, batch size, capacity and coverage days live in a settings table. A product with no value uses the data-derived default and is flagged **"assumed, confirm"** on screen.
+

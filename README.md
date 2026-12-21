@@ -80,3 +80,17 @@ Check against a real file (kept out of git): `REAL_ORDERS_FILE=/path/file.xlsx n
 - Microsoft 365 sign-in and the OneDrive connector (needs the company account). Until then the app
   has **no login**, so it listens on 127.0.0.1 only and must not be exposed to the internet.
 - Saving the PDF to OneDrive, automatic printing, hosting.
+
+## Inventory API (server mode only, 404 in trial)
+
+Rules: `docs/business-rules.md`; code: `src/lib/inventory.ts` (pure), `src/lib/inventory-model.ts`, `src/lib/inventory-service.ts`.
+
+| Route | Purpose |
+|---|---|
+| `GET /api/inventory?date=D` | Per product: stock position, forecast, target, net requirement, batch-rounded recommendation, status, dates, plain-language `explanation`; each parameter carries `assumed: true` when it is a data-derived default |
+| `GET /api/projection?date=D&days=N` | Day-by-day projected end-of-day stock (`stock` = nothing more made, `withPlan` = with the planner's Plan cells) and target |
+| `POST /api/movements`, `GET /api/movements` | Record/list `count` (physical count, start of that day), `production`, `shipment`, `receipt`, `adjustment` |
+| `POST /api/production/{articleNo}/complete` | Record actual production for a day (default: latest plan's quantity); posting again replaces it. Later plans use it instead of the planner's Plan |
+| `PUT /api/product-params` | Set safety, min/max, batch size, lead time, capacity, coverage days, strategic reserve per product (`null` = back to assumed default) |
+
+Tables: `inventory_movements`, `product_params`. Confirmed orders are counted once, in the forecast (`reserved` is 0 until reservations exist).

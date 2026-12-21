@@ -197,6 +197,7 @@ describe("planForDate", () => {
 describe("suggestLine (follows the file's groups)", () => {
   it.each([
     ["Sevan Hummus Original 275gx6", 1],
+    ["Toum vitlökssås 200gx6", 1],
     ["Sevan Aubergineröra 150gx6", 1],
     ["Sevan Hummus Vitlök 150gx6", 1],
     ["Gucamole  150 gX6", 1],

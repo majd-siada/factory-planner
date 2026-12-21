@@ -238,9 +238,9 @@ describe("trial upload: unknown product and empty required cell still produce th
     expect(check.unknown.map((u) => u.id)).not.toContain("999999"); // register-only rows are not "unknown"
   });
   it("an invalid register is a 422-style error and plans nothing", async () => {
-    await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify({ "1": { name: "Bad 1" } }))).rejects.toBeInstanceOf(RegisterInvalidError);
+    await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify({ "1": { name: "Fine", cartonCount: -3 } }))).rejects.toBeInstanceOf(RegisterInvalidError);
     await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify({ "abc": { name: "x" } }))).rejects.toBeInstanceOf(RegisterInvalidError);
-    await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify([1]))).rejects.toBeInstanceOf(RegisterInvalidError);
+    await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify([{ id: "x", name: "Fine" }]))).rejects.toBeInstanceOf(RegisterInvalidError);
   });
   it("malformed register JSON falls back to an empty register (plan still made)", async () => {
     const run = await planFromUpload(file(), null, null, new Date("2026-12-21T09:00:00Z"), "2026-12-22", "{not json");

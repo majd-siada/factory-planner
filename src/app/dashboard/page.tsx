@@ -9,7 +9,16 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage() {
   const lang = await getLang();
   const tr = t(lang);
-  const { inventory, projection, stub } = await loadDashboard(lang);
+  const data = await loadDashboard(lang);
+  if (!data.ok) {
+    return (
+      <>
+        <h1>{tr.dashTitle}</h1>
+        <div className="alert error" role="alert"><strong>{tr.dashLoadFailed}:</strong> {data.error}</div>
+      </>
+    );
+  }
+  const { inventory, projection, stub } = data;
   const { items } = inventory;
   const sum = (f: (i: InventoryItem) => number) => items.reduce((a, i) => a + f(i), 0);
   const totals = inventory.totals ?? {

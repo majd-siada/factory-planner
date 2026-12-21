@@ -204,10 +204,12 @@ export interface ProductParams {
   leadTimeDays: number | null;
   capacity: number | null; // cartons per day
   coverageDays: number | null;
+  /** Strategic reserve: stock that is held back and not for sale. Shown in the totals; not part of the target. */
+  reserve: number | null;
 }
-export const PARAM_KEYS = ["safety", "minLevel", "maxLevel", "batchSize", "leadTimeDays", "capacity", "coverageDays"] as const;
+export const PARAM_KEYS = ["safety", "minLevel", "maxLevel", "batchSize", "leadTimeDays", "capacity", "coverageDays", "reserve"] as const;
 export type ParamKey = (typeof PARAM_KEYS)[number];
-export const EMPTY_PARAMS: ProductParams = { safety: null, minLevel: null, maxLevel: null, batchSize: null, leadTimeDays: null, capacity: null, coverageDays: null };
+export const EMPTY_PARAMS: ProductParams = { safety: null, minLevel: null, maxLevel: null, batchSize: null, leadTimeDays: null, capacity: null, coverageDays: null, reserve: null };
 
 export interface ParamValue {
   value: number | null;
@@ -291,6 +293,7 @@ export function deriveDefaults(history: ProductWeek[], coverageDays: number): Pr
     leadTimeDays: 0,
     capacity: null,
     coverageDays,
+    reserve: 0,
   };
 }
 
@@ -313,14 +316,24 @@ export interface ExplainParts {
   capped: boolean;
 }
 
-/** Plain-language reason for one item, with the numbers behind it. */
-export function explain(p: ExplainParts): string {
-  const stock = `Stock ${fmt(p.position)}` + (p.reserved || p.incoming ? ` (on hand ${fmt(p.onHand)}, reserved ${fmt(p.reserved)}, incoming ${fmt(p.incoming)})` : "");
-  const demand = `orders next ${p.coverageDays} day${p.coverageDays === 1 ? "" : "s"} ${fmt(p.forecast)}` + (p.forecastEstimated > 0 ? ` (${fmt(p.forecastConfirmed)} confirmed, ${fmt(p.forecastEstimated)} estimated from history)` : "");
-  const head = `${stock}; ${demand}; safety ${fmt(p.safety)}; target ${fmt(p.target)}`;
-  if (p.net === 0) return `${head}. Stock covers the target: nothing to produce.`;
+export type ExplainLang = "en" | "sv";
+
+/** Plain-language reason for one item, with the numbers behind it (English or Swedish). */
+export function explain(p: ExplainParts, lang: ExplainLang = "en"): string {
+  const sv = lang === "sv";
+  const stock = `${sv ? "Lager" : "Stock"} ${fmt(p.position)}` + (p.reserved || p.incoming ? (sv ? ` (i lager ${fmt(p.onHand)}, reserverat ${fmt(p.reserved)}, inkommande ${fmt(p.incoming)})` : ` (on hand ${fmt(p.onHand)}, reserved ${fmt(p.reserved)}, incoming ${fmt(p.incoming)})`) : "");
+  const days = sv ? `${p.coverageDays} ${p.coverageDays === 1 ? "dag" : "dagar"}` : `${p.coverageDays} day${p.coverageDays === 1 ? "" : "s"}`;
+  const demand = (sv ? `order kommande ${days} ${fmt(p.forecast)}` : `orders next ${days} ${fmt(p.forecast)}`) +
+    (p.forecastEstimated > 0 ? (sv ? ` (${fmt(p.forecastConfirmed)} bekräftade, ${fmt(p.forecastEstimated)} uppskattade från historik)` : ` (${fmt(p.forecastConfirmed)} confirmed, ${fmt(p.forecastEstimated)} estimated from history)`) : "");
+  const head = `${stock}; ${demand}; ${sv ? "säkerhetslager" : "safety"} ${fmt(p.safety)}; ${sv ? "mål" : "target"} ${fmt(p.target)}`;
+  if (p.net === 0) return sv ? `${head}. Lagret täcker målet: inget att producera.` : `${head}. Stock covers the target: nothing to produce.`;
   const batches = p.batchSize > 1 ? ` (${p.recommended / p.batchSize} x ${p.batchSize})` : "";
-  const round = p.recommended === p.net ? `required ${fmt(p.net)}${batches}` : `required ${fmt(p.net)} -> ${p.capped ? "capped by capacity to" : "rounded to"} ${fmt(p.recommended)}${batches}`;
+  const round =
+    p.recommended === p.net
+      ? `${sv ? "behov" : "required"} ${fmt(p.net)}${batches}`
+      : sv
+        ? `behov ${fmt(p.net)} -> ${p.capped ? "begränsat av kapacitet till" : "avrundat till"} ${fmt(p.recommended)}${batches}`
+        : `required ${fmt(p.net)} -> ${p.capped ? "capped by capacity to" : "rounded to"} ${fmt(p.recommended)}${batches}`;
   return `${head}; ${round}.`;
 }
 

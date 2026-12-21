@@ -91,6 +91,6 @@ Rules: `docs/business-rules.md`; code: `src/lib/inventory.ts` (pure), `src/lib/i
 | `GET /api/projection?date=D&days=N` | Day-by-day projected end-of-day stock (`stock` = nothing more made, `withPlan` = with the planner's Plan cells) and target |
 | `POST /api/movements`, `GET /api/movements` | Record/list `count` (physical count, start of that day), `production`, `shipment`, `receipt`, `adjustment` |
 | `POST /api/production/{articleNo}/complete` | Record actual production for a day (default: latest plan's quantity); posting again replaces it. Later plans use it instead of the planner's Plan |
-| `PUT /api/product-params` | Set safety, min/max, batch size, lead time, capacity, coverage days per product (`null` = back to assumed default) |
+| `PUT /api/product-params` | Set safety, min/max, batch size, lead time, capacity, coverage days, strategic reserve per product (`null` = back to assumed default) |
 
 Tables: `inventory_movements`, `product_params`. Confirmed orders are counted once, in the forecast (`reserved` is 0 until reservations exist).

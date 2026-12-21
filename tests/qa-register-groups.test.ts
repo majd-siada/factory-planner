@@ -259,3 +259,9 @@ describe("trial upload: unknown product and empty required cell still produce th
     expect(forced.result!.groups!.find((g) => g.line === 1)).toMatchObject({ chosen: other, overridden: true });
   });
 });
+
+describe("register lookups use own keys only", () => {
+  it.fails("BUG#R5 (remove .fails when fixed): a sheet article number like 'constructor' is reported as unknown, not matched to Object.prototype", () => {
+    expect(compareRegister([{ id: "constructor", name: "X" }], {}).unknown.map((u) => u.id)).toEqual(["constructor"]);
+  });
+});

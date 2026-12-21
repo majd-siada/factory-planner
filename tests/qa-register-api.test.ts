@@ -130,3 +130,12 @@ describe("trial mode keeps the register in the browser: every register route is 
     } finally { delete process.env.TRIAL_MODE; }
   });
 });
+
+describe("known bugs from the review pass", () => {
+  it.fails("BUG#R4 (remove .fails when fixed): editing the register must not erase the reserve of a product that is merely not in the row set", async () => {
+    db.saveParams("123", { reserve: 500 }); // set on the dashboard side; 123 is on neither the sheet nor the register
+    const r = await item.PATCH(req("PATCH", { field: "allergen", value: "Sesam" }), ctx("100104"));
+    expect(r.status).toBe(200);
+    expect(db.getParams("123").reserve).toBe(500);
+  });
+});

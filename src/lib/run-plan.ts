@@ -1,7 +1,7 @@
 // One "plan run": read the order file, apply the rules, store the result.
 // Used by both the button and the daily schedule.
-import { factoryNow, nextWorkingDay } from "./dates";
-import { getRegister, getSettings, insertPlanRun, type PlanRun } from "./db";
+import { addDays, factoryNow, nextWorkingDay } from "./dates";
+import { getRegister, getSettings, insertPlanRun, listMovements, type PlanRun } from "./db";
 import { resolveInfo } from "./products";
 import { getOrderSource } from "./order-source";
 import { planForDate } from "./planning";
@@ -15,7 +15,12 @@ export async function runPlan(trigger: PlanRun["trigger"], now: Date = new Date(
     const settings = getSettings();
     // The line must be confirmed by the planner (no guessing here); other fields fall back to the name.
     const infoFor = (p: { id: string; name: string }) => ({ ...resolveInfo(register, p.id, p.name), line: register[p.id]?.line });
-    const result = planForDate(workbook.sheets, planDate, infoFor, settings.lookaheadDays, settings.quantityBasis);
+    // Production that was really completed replaces the planner's "Plan" for earlier days.
+    const made = new Map<string, number>();
+    for (const m of listMovements({ from: addDays(planDate, -7), to: planDate })) {
+      if (m.kind === "production") made.set(`${m.productId}|${m.date}`, (made.get(`${m.productId}|${m.date}`) ?? 0) + m.quantity);
+    }
+    const result = planForDate(workbook.sheets, planDate, infoFor, settings.lookaheadDays, settings.quantityBasis, (id, date) => made.get(`${id}|${date}`));
     insertPlanRun({ ...base, status: "ok", error: null, sourceLabel: workbook.label, sourceVersion: workbook.version, result });
     console.info(`[plan] ${trigger} run for ${planDate}: ${result.totalCartons} cartons, ${result.problems.length} problem(s)`);
     return "ok";

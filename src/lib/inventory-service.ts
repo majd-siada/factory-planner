@@ -1,0 +1,140 @@
+// Server side of the inventory API: reads the workbook and the database, validates requests.
+// The routes in src/app/api only call these functions and turn the result into a Response.
+import { addDays, factoryNow } from "./dates";
+import { getAllParams, getParams, getRegister, getSettings, insertMovement, latestPlanRun, listMovements, replaceProductionCompletion, saveParams } from "./db";
+import { MOVEMENT_KINDS, PARAM_KEYS, type MovementKind, type ParamKey, type ProductParams } from "./inventory";
+import { computeInventory, type InventoryResult } from "./inventory-model";
+import { getOrderSource } from "./order-source";
+
+export interface ApiResult {
+  status: number;
+  body: unknown;
+}
+const bad = (error: string, status = 400): ApiResult => ({ status, body: { error } });
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const PRODUCT_ID = /^[\w.-]{1,30}$/;
+
+/** A real calendar date in YYYY-MM-DD form. */
+export function isDate(v: unknown): v is string {
+  if (typeof v !== "string" || !DATE.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+// ---------- inventory and projection ----------
+
+let cache: { at: number; sheets: Awaited<ReturnType<ReturnType<typeof getOrderSource>["read"]>>["sheets"] } | undefined;
+async function readSheets() {
+  if (cache && Date.now() - cache.at < 10_000) return cache.sheets; // many calls per page load: read the file once
+  const workbook = await getOrderSource().read();
+  cache = { at: Date.now(), sheets: workbook.sheets };
+  return workbook.sheets;
+}
+
+export async function loadInventory(date: string, horizonDays: number): Promise<InventoryResult> {
+  const register = getRegister();
+  const settings = getSettings();
+  return computeInventory({
+    sheets: await readSheets(),
+    date,
+    movements: listMovements({ to: addDays(date, horizonDays + 14) }),
+    params: getAllParams(),
+    defaultCoverageDays: settings.lookaheadDays + 1,
+    horizonDays,
+    lineFor: (id) => register[id]?.line ?? null,
+  });
+}
+
+const today = () => factoryNow().date;
+
+export async function inventoryResponse(dateParam: string | null): Promise<ApiResult> {
+  const date = dateParam ?? today();
+  if (!isDate(date)) return bad("invalid_date");
+  const result = await loadInventory(date, 14);
+  const items = result.items.map(({ series: _series, ...item }) => item);
+  return { status: 200, body: { date, items, problems: result.problems } };
+}
+
+export async function projectionResponse(dateParam: string | null, daysParam: string | null): Promise<ApiResult> {
+  const date = dateParam ?? today();
+  if (!isDate(date)) return bad("invalid_date");
+  const days = daysParam === null ? 14 : Number(daysParam);
+  if (!Number.isInteger(days) || days < 1 || days > 60) return bad("invalid_days");
+  const result = await loadInventory(date, days);
+  return {
+    status: 200,
+    body: {
+      date,
+      days,
+      dates: result.dates,
+      items: result.items.map((i) => ({
+        id: i.id, name: i.name, stock: i.series.stock, withPlan: i.series.withPlan, target: i.series.target,
+        shortageDate: i.shortageDate, excessDate: i.excessDate,
+      })),
+      problems: result.problems,
+    },
+  };
+}
+
+// ---------- movements ----------
+
+export function movementsResponse(url: URL): ApiResult {
+  const productId = url.searchParams.get("productId") ?? undefined;
+  const from = url.searchParams.get("from") ?? undefined;
+  const to = url.searchParams.get("to") ?? undefined;
+  if ((from && !isDate(from)) || (to && !isDate(to))) return bad("invalid_date");
+  if (productId && !PRODUCT_ID.test(productId)) return bad("invalid_product");
+  return { status: 200, body: { movements: listMovements({ productId, from, to }) } };
+}
+
+export function createMovement(body: unknown): ApiResult {
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  if (typeof b.productId !== "string" || !PRODUCT_ID.test(b.productId)) return bad("invalid_product");
+  if (!isDate(b.date)) return bad("invalid_date");
+  if (!MOVEMENT_KINDS.includes(b.kind as MovementKind)) return bad("invalid_kind");
+  if (!isNum(b.quantity)) return bad("invalid_quantity");
+  // Everything but an adjustment is a non-negative amount; a count is the absolute stock.
+  if (b.kind !== "adjustment" && b.quantity < 0) return bad("invalid_quantity");
+  if (Math.abs(b.quantity) > 10_000_000) return bad("invalid_quantity");
+  if (b.note !== undefined && b.note !== null && typeof b.note !== "string") return bad("invalid_note");
+  const note = typeof b.note === "string" ? b.note.trim().slice(0, 500) || null : null;
+  return { status: 201, body: insertMovement({ productId: b.productId, date: b.date, kind: b.kind as MovementKind, quantity: b.quantity, note }) };
+}
+
+/** POST /api/production/{productId}/complete: the product was really made; quantity defaults to the latest plan's. */
+export function completeProduction(productId: string, body: unknown): ApiResult {
+  if (!PRODUCT_ID.test(productId)) return bad("invalid_product");
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  if (b.date !== undefined && !isDate(b.date)) return bad("invalid_date");
+  if (b.quantity !== undefined && (!isNum(b.quantity) || b.quantity < 0 || b.quantity > 10_000_000)) return bad("invalid_quantity");
+  const date = (b.date as string | undefined) ?? today();
+  let quantity = b.quantity as number | undefined;
+  if (quantity === undefined) {
+    const run = latestPlanRun();
+    const planned = run?.planDate === date ? run.result?.lines.flatMap((l) => l.items).find((i) => i.id === productId) : undefined;
+    if (!planned) return bad("no_quantity", 404);
+    quantity = planned.quantity;
+  }
+  return { status: 200, body: { movement: replaceProductionCompletion(productId, date, quantity) } };
+}
+
+// ---------- product parameters ----------
+
+export function updateParams(body: unknown): ApiResult {
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  if (typeof b.productId !== "string" || !PRODUCT_ID.test(b.productId)) return bad("invalid_product");
+  const changes: Partial<ProductParams> = {};
+  for (const key of PARAM_KEYS as readonly ParamKey[]) {
+    const v = b[key];
+    if (v === undefined) continue;
+    if (v !== null && (!isNum(v) || v < 0 || v > 10_000_000)) return bad(`invalid_${key}`);
+    if (v !== null && key === "coverageDays" && v < 1) return bad("invalid_coverageDays");
+    changes[key] = v;
+  }
+  return { status: 200, body: { productId: b.productId, params: saveParams(b.productId, changes) } };
+}
+
+export { getParams };

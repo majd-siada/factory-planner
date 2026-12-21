@@ -7,6 +7,7 @@ import { saveSettings } from "@/lib/db";
 import { isLang } from "@/lib/i18n";
 import { runPlan } from "@/lib/run-plan";
 import { isTrialMode } from "@/lib/mode";
+import { setGroupOverride } from "@/lib/group-override";
 
 // The trial stores nothing, so these actions are switched off there.
 function blockInTrial() {
@@ -38,5 +39,15 @@ export async function saveSettingsAction(formData: FormData) {
 export async function setLanguage(formData: FormData) {
   const lang = formData.get("lang");
   if (isLang(lang)) (await cookies()).set("lang", lang, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
+  revalidatePath("/", "layout");
+}
+
+/** Normal mode: the planner picks the production group for line 1 or 2 (empty = automatic). Re-plans. */
+export async function overrideGroupAction(formData: FormData) {
+  blockInTrial();
+  const line = Number(formData.get("line"));
+  if (line !== 1 && line !== 2) return;
+  const group = String(formData.get("group") ?? "").trim().slice(0, 60);
+  await setGroupOverride(line, group || null);
   revalidatePath("/", "layout");
 }

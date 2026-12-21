@@ -7,7 +7,7 @@ import type { PlanItem } from "@/lib/planning";
 export interface PanelLabels {
   checkTitle: string; checkUnknown: string; checkIncomplete: string; checkOpenRow: string; checkNote: string; checkAllOk: string;
   checkFieldNames: Record<string, string>;
-  groupTitle: string; groupChosen: string; groupAuto: string; groupManual: string; groupOverride: string; groupNone: string; groupRequirement: string;
+  groupTitle: string; groupChosen: string; groupAuto: string; groupManual: string; groupOverride: string; save: string; groupNone: string; groupRequirement: string;
   needsManualAddTitle: string; needsManualAddHelp: string; lineNames: Record<number, string>; line: string; product: string; cartons: string; none: string;
 }
 
@@ -48,10 +48,11 @@ export function RegisterCheckPanel({ check, labels: tr }: { check: RegisterCheck
 }
 
 /** One block per line (1 and 2): the chosen group, and (when `onOverride` is given) a control to pick another. */
-export function GroupPanel({ groups, labels: tr, onOverride, busy }: {
+export function GroupPanel({ groups, labels: tr, onOverride, action, busy }: {
   groups: LineGroupChoice[];
   labels: PanelLabels;
   onOverride?: (line: 1 | 2, group: string) => void; // "" = back to automatic
+  action?: (formData: FormData) => Promise<void>; // normal mode: a server action instead of onOverride
   busy?: boolean;
 }) {
   return (
@@ -71,6 +72,19 @@ export function GroupPanel({ groups, labels: tr, onOverride, busy }: {
               <ul className="small plain-list">
                 {g.candidates.map((c) => <li key={c.group}>{c.group}: {c.requirement} {tr.groupRequirement}</li>)}
               </ul>
+            )}
+            {action && g.candidates.length > 0 && (
+              <form action={action} className="small">
+                <input type="hidden" name="line" value={g.line} />
+                <label>
+                  {tr.groupOverride}
+                  <select name="group" defaultValue={g.overridden ? g.chosen ?? "" : ""}>
+                    <option value="">{tr.groupAuto}</option>
+                    {g.candidates.map((c) => <option key={c.group} value={c.group}>{c.group}</option>)}
+                  </select>
+                </label>
+                <button type="submit" className="secondary">{tr.save}</button>
+              </form>
             )}
             {onOverride && g.candidates.length > 0 && (
               <label className="small">

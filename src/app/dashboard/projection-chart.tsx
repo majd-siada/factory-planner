@@ -3,7 +3,7 @@
 import type { ProjectionResponse } from "@/lib/inventory-types";
 
 const COLORS = ["#00647a", "#0e9e45", "#b45309", "#7c3aed", "#be123c", "#0369a1"];
-const W = 720, H = 280, PAD = { l: 52, r: 16, t: 12, b: 28 };
+const W = 720, H = 280, PAD = { l: 52, r: 56, t: 12, b: 28 };
 
 export interface ChartLabels { title: string; description: string; projected: string; date: string; target: string }
 
@@ -34,6 +34,8 @@ export function ProjectionChart({ data, labels }: { data: ProjectionResponse; la
           <g key={s.id}>
             <path d={path(s.target)} fill="none" stroke={COLORS[k % COLORS.length]} strokeDasharray="5 4" strokeOpacity="0.6" />
             <path d={path(s.stock)} fill="none" stroke={COLORS[k % COLORS.length]} strokeWidth="2.5" />
+            {/* Direct label, so series are not told apart by colour alone (WCAG 1.4.1). */}
+            <text x={x(dates.length - 1) + 4} y={y(s.stock[s.stock.length - 1] ?? 0) + 4} fontSize="11" fontWeight="700" fill={COLORS[k % COLORS.length]}>{s.id}</text>
           </g>
         ))}
       </svg>

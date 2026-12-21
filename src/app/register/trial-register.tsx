@@ -3,7 +3,8 @@
 // uses the same validators as the server.
 import { useEffect, useState } from "react";
 import type { TrialLabels } from "@/lib/i18n";
-import { validateRows } from "@/lib/register-validation";
+import { validateCell } from "@/lib/register-validation";
+import { specFromName } from "@/lib/products";
 import type { RegisterRow } from "@/lib/register-types";
 import { RegisterEditor, type Persist } from "./register-editor";
 
@@ -12,8 +13,8 @@ export const TRIAL_REGISTER_KEY = "planner.register.rows.v2";
 
 export function readTrialRegister(): RegisterRow[] {
   try {
-    const { rows, errors } = validateRows(JSON.parse(localStorage.getItem(TRIAL_REGISTER_KEY) ?? "[]"));
-    return errors.length ? [] : rows;
+    const raw = JSON.parse(localStorage.getItem(TRIAL_REGISTER_KEY) ?? "[]");
+    return Array.isArray(raw) ? (raw as RegisterRow[]).filter((r) => r && typeof r.id === "string" && typeof r.name === "string") : [];
   } catch {
     return [];
   }
@@ -26,10 +27,17 @@ export function writeTrialRegister(rows: RegisterRow[]) {
 export function rememberProducts(products: { id: string; name: string }[]) {
   try { localStorage.setItem(SEEN_KEY, JSON.stringify(products.slice(0, 2000))); } catch { /* ignore */ }
 }
+/** A row from a sheet product: the pack size moves to `spec`, so the name has no digits (sheet names are never validated). */
+export function seedRow(id: string, sheetName: string): RegisterRow {
+  const spec = specFromName(sheetName);
+  if (!spec) return { id, name: sheetName };
+  const stripped = sheetName.replace(/\d+(?:[.,]\d+)?\s*k?g\s*x\s*\d+|\d+\s*x\s*\d+(?:[.,]\d+)?\s*k?g|\d+(?:[.,]\d+)?\s*k?g\b/i, "").replace(/\s+/g, " ").trim();
+  return /\d/.test(stripped) || !stripped ? { id, name: sheetName, spec } : { id, name: stripped, spec };
+}
 function readSeen(): RegisterRow[] {
   try {
     const raw = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]");
-    return Array.isArray(raw) ? raw.filter((p) => p && typeof p.id === "string" && typeof p.name === "string").map((p) => ({ id: p.id, name: p.name })) : [];
+    return Array.isArray(raw) ? raw.filter((p) => p && typeof p.id === "string" && typeof p.name === "string").map((p) => seedRow(p.id, p.name)) : [];
   } catch { return []; }
 }
 
@@ -44,8 +52,9 @@ export function TrialRegister({ tr }: { tr: TrialLabels }) {
 
   const persist: Persist = async (id, field, value) => {
     const next = rows.map((r) => (r.id === id ? { ...r, [field]: value } : r));
-    const { errors } = validateRows(next);
-    if (errors.length) return errors;
+    // Only the edited cell is checked: rows seeded from the sheet keep names the rules would reject.
+    const cell = validateCell(field, value);
+    if (!cell.ok) return [{ id, field, code: cell.code }];
     setRows(next);
     writeTrialRegister(next);
     return null;

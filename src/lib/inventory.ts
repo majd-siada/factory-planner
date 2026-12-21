@@ -1,0 +1,327 @@
+// Inventory rules from docs/business-rules.md. Pure functions only (no files,
+// no database), so they are easy to test. See tests/inventory.test.ts.
+//
+// For one product on one date:
+//   position = on hand - reserved + incoming
+//   target   = forecast demand over the coverage period + safety stock
+//   net      = max(0, target - position)
+//   produce  = net rounded up to whole batches (pallets), capped by capacity
+import { addDays, weekdayOf } from "./dates";
+import { type ProductWeek } from "./planning";
+
+// ---------- movements ----------
+
+/** count = physical stock count (sets on-hand at the START of its date); production/receipt add;
+ *  shipment subtracts; adjustment adds its (possibly negative) quantity. */
+export const MOVEMENT_KINDS = ["count", "production", "shipment", "receipt", "adjustment"] as const;
+export type MovementKind = (typeof MOVEMENT_KINDS)[number];
+
+export interface Movement {
+  productId: string;
+  date: string; // YYYY-MM-DD
+  kind: MovementKind;
+  quantity: number;
+}
+
+/**
+ * On-hand stock at the START of `asOf`.
+ *
+ * Starts from the latest count on or before `asOf` (a recorded `count` movement wins over the
+ * workbook's `baseline` on the same date), then rolls each earlier day forward:
+ *   + production + receipts + adjustments - shipments
+ * For a day without any recorded `shipment`, that day's confirmed orders (`dailyOrders`) count as shipped.
+ * Without any count the stock is 0.
+ */
+export function rollOnHand(input: {
+  asOf: string;
+  baseline?: { date: string; quantity: number };
+  movements: Movement[];
+  dailyOrders: (date: string) => number;
+}): number {
+  const { asOf, movements } = input;
+  let count: { date: string; quantity: number } | undefined = input.baseline && input.baseline.date <= asOf ? input.baseline : undefined;
+  for (const m of movements) {
+    if (m.kind === "count" && m.date <= asOf && (!count || m.date >= count.date)) count = { date: m.date, quantity: m.quantity };
+  }
+  if (!count) return 0;
+  let stock = count.quantity;
+  for (let d = count.date; d < asOf; d = addDays(d, 1)) {
+    let shipped = 0;
+    let hasShipment = false;
+    for (const m of movements) {
+      if (m.date !== d) continue;
+      if (m.kind === "production" || m.kind === "receipt" || m.kind === "adjustment") stock += m.quantity;
+      else if (m.kind === "shipment") {
+        shipped += m.quantity;
+        hasShipment = true;
+      }
+    }
+    stock -= hasShipment ? shipped : input.dailyOrders(d);
+  }
+  return stock;
+}
+
+// ---------- the rules ----------
+
+export interface StockPosition {
+  onHand: number;
+  reserved: number;
+  incoming: number;
+  position: number;
+}
+
+/** position = on hand - reserved + incoming. */
+export function stockPosition(onHand: number, reserved = 0, incoming = 0): StockPosition {
+  return { onHand, reserved, incoming, position: onHand - reserved + incoming };
+}
+
+export interface DemandDay {
+  date: string;
+  orders: number;
+  source: "confirmed" | "history";
+}
+
+export interface Forecast {
+  total: number;
+  confirmed: number;
+  estimated: number;
+  days: DemandDay[];
+}
+
+/**
+ * Demand per day for `days` days from `start`: the orders in the file where the day is filled in
+ * (`confirmedOrders(date)` returns a number), otherwise the average of the same weekday in the
+ * last weeks (`weekdayAverage`, index 0 = Sunday ... 6 = Saturday).
+ */
+export function demandSeries(
+  start: string,
+  days: number,
+  confirmedOrders: (date: string) => number | undefined,
+  weekdayAverage: readonly number[],
+): DemandDay[] {
+  const out: DemandDay[] = [];
+  for (let i = 0; i < days; i++) {
+    const date = addDays(start, i);
+    const confirmed = confirmedOrders(date);
+    out.push(confirmed !== undefined ? { date, orders: confirmed, source: "confirmed" } : { date, orders: weekdayAverage[weekdayOf(date)] ?? 0, source: "history" });
+  }
+  return out;
+}
+
+/** Forecast demand over the first `coverageDays` days of a demand series. */
+export function forecastDemand(series: DemandDay[], coverageDays: number): Forecast {
+  const days = series.slice(0, Math.max(0, Math.floor(coverageDays)));
+  const sum = (src: DemandDay["source"]) => Math.ceil(days.filter((d) => d.source === src).reduce((s, d) => s + d.orders, 0));
+  const confirmed = sum("confirmed");
+  const estimated = sum("history");
+  return { total: confirmed + estimated, confirmed, estimated, days };
+}
+
+/** Target inventory = forecast demand over the coverage period + safety stock. */
+export function targetInventory(forecastTotal: number, safety: number): number {
+  return forecastTotal + Math.max(0, safety);
+}
+
+/** Net production requirement = MAX(0, target - position). */
+export function netRequirement(target: number, position: number): number {
+  return Math.max(0, Math.ceil(target - position));
+}
+
+/** Round up to whole batches (default: pallet multiples). A batch size of 1 or less means no rounding. */
+export function roundToBatch(quantity: number, batchSize = 1): number {
+  if (quantity <= 0) return 0;
+  const b = batchSize > 1 ? batchSize : 1;
+  return Math.ceil(quantity / b) * b;
+}
+
+/** Cap by line capacity (cartons per day), keeping whole batches. A capacity below one batch gives the capacity itself. */
+export function capByCapacity(quantity: number, capacity: number | null, batchSize = 1): number {
+  if (capacity === null || quantity <= capacity) return quantity;
+  const b = batchSize > 1 ? batchSize : 1;
+  const whole = Math.floor(capacity / b) * b;
+  return whole > 0 ? whole : Math.max(0, Math.floor(capacity));
+}
+
+// ---------- projection ----------
+
+/** Start-of-day stock for each day of `demand`, if nothing more is made (and `plan[i]` is made on day i, if given). */
+export function projectStartStock(position: number, demand: number[], plan: number[] = []): number[] {
+  const out: number[] = [];
+  let stock = position;
+  for (let i = 0; i < demand.length; i++) {
+    out.push(stock);
+    stock += (plan[i] ?? 0) - demand[i];
+  }
+  return out;
+}
+
+/** End-of-day stock for each day. */
+export function projectEndStock(position: number, demand: number[], plan: number[] = []): number[] {
+  const starts = projectStartStock(position, demand, plan);
+  return starts.map((s, i) => s + (plan[i] ?? 0) - demand[i]);
+}
+
+/** Target on each day: demand of that day and the following (coverage - 1) days + safety. */
+export function targetSeries(demand: number[], coverageDays: number, safety: number): number[] {
+  const c = Math.max(1, Math.floor(coverageDays));
+  return demand.map((_, i) => targetInventory(Math.ceil(demand.slice(i, i + c).reduce((s, n) => s + n, 0)), safety));
+}
+
+/** First date where end-of-day stock is below zero (shortage prediction). */
+export function firstShortageDate(dates: string[], endStock: number[]): string | null {
+  const i = endStock.findIndex((s) => s < 0);
+  return i === -1 ? null : dates[i];
+}
+
+/** First date where end-of-day stock is above `maxLevel` (excess prediction). */
+export function firstExcessDate(dates: string[], endStock: number[], maxLevel: number | null): string | null {
+  if (maxLevel === null) return null;
+  const i = endStock.findIndex((s) => s > maxLevel);
+  return i === -1 ? null : dates[i];
+}
+
+/** Latest day production can start and still meet the first shortage: shortage date - lead time, never before `asOf`. */
+export function productionDate(shortageDate: string | null, leadTimeDays: number, asOf: string): string | null {
+  if (shortageDate === null) return null;
+  const d = addDays(shortageDate, -Math.max(0, Math.floor(leadTimeDays)));
+  return d < asOf ? asOf : d;
+}
+
+/** The first date (after `asOf`) when the stock, starting with `position + produced`, is below target again. */
+export function nextCycleDate(dates: string[], position: number, produced: number, demand: number[], targets: number[]): string | null {
+  const starts = projectStartStock(position + produced, demand);
+  for (let i = 1; i < dates.length; i++) if (starts[i] < targets[i]) return dates[i];
+  return null;
+}
+
+// ---------- parameters and data-derived defaults ----------
+
+export interface ProductParams {
+  safety: number | null;
+  minLevel: number | null;
+  maxLevel: number | null;
+  batchSize: number | null;
+  leadTimeDays: number | null;
+  capacity: number | null; // cartons per day
+  coverageDays: number | null;
+}
+export const PARAM_KEYS = ["safety", "minLevel", "maxLevel", "batchSize", "leadTimeDays", "capacity", "coverageDays"] as const;
+export type ParamKey = (typeof PARAM_KEYS)[number];
+export const EMPTY_PARAMS: ProductParams = { safety: null, minLevel: null, maxLevel: null, batchSize: null, leadTimeDays: null, capacity: null, coverageDays: null };
+
+export interface ParamValue {
+  value: number | null;
+  /** true = not set by anyone, the value is a data-derived default: show "assumed, confirm". */
+  assumed: boolean;
+}
+export type ResolvedParams = Record<ParamKey, ParamValue>;
+
+/** Saved value wins; an unset (null) one uses the data-derived default and is flagged assumed. */
+export function resolveParams(saved: ProductParams, defaults: ProductParams): ResolvedParams {
+  const out = {} as ResolvedParams;
+  for (const k of PARAM_KEYS) out[k] = saved[k] !== null ? { value: saved[k], assumed: false } : { value: defaults[k], assumed: true };
+  return out;
+}
+
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+
+/** p-th percentile (0-1) with linear interpolation. Empty -> null. */
+export function percentile(values: number[], p: number): number | null {
+  if (values.length === 0) return null;
+  const v = [...values].sort((a, b) => a - b);
+  const pos = (v.length - 1) * p;
+  const lo = Math.floor(pos);
+  return v[lo] + (v[Math.ceil(pos)] - v[lo]) * (pos - lo);
+}
+
+/** Average orders per weekday (index 0 = Sunday ... 6 = Saturday) over the given weeks (most recent `k`). Days without data -> 0. */
+export function weekdayAverages(weeks: ProductWeek[], k: number): number[] {
+  const recent = weeks.slice(-Math.max(1, k));
+  return Array.from({ length: 7 }, (_, d) => {
+    const seen = recent.filter((w) => w.days[d] !== undefined);
+    return seen.length === 0 ? 0 : seen.reduce((s, w) => s + (w.days[d]?.orders ?? 0), 0) / seen.length;
+  });
+}
+
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+/** Chronological days of the given weeks with the book stock at the end of each day (start + plan - orders). */
+function historyDays(weeks: ProductWeek[]): { end: number; plan: number; orders: number }[] {
+  const out: { end: number; plan: number; orders: number }[] = [];
+  let carried = 0;
+  for (const w of weeks) {
+    let stock = w.startStockCounted ? w.startStock : carried;
+    for (const d of DAY_ORDER) {
+      const day = w.days[d];
+      if (!day) continue;
+      stock += day.plan - day.orders;
+      out.push({ end: stock, plan: day.plan, orders: day.orders });
+    }
+    carried = stock;
+  }
+  return out;
+}
+
+/**
+ * Defaults derived from the product's history (chronological weeks), used when nobody has set a value:
+ *  - batchSize:  greatest common divisor of the quantities the planner made (pallet pattern), at least 3 productions
+ *  - safety:     (P25 of end-of-day stock / next-day orders, minus 1) x average daily orders, at least 8 observations
+ *  - maxLevel:   2 x the 75th percentile of historical end-of-day stock
+ *  - minLevel:   the safety stock
+ *  - leadTime 0, capacity unset, coverage = `coverageDays`
+ */
+export function deriveDefaults(history: ProductWeek[], coverageDays: number): ProductParams {
+  const days = historyDays(history);
+  const made = days.map((d) => d.plan).filter((q) => q > 0 && Number.isInteger(q));
+  const batch = made.length >= 3 ? made.reduce(gcd) : 1;
+
+  const ratios: number[] = [];
+  for (let i = 0; i + 1 < days.length; i++) if (days[i].plan > 0 && days[i + 1].orders > 0) ratios.push(days[i].end / days[i + 1].orders);
+  const avgDaily = days.length === 0 ? 0 : days.reduce((s, d) => s + d.orders, 0) / days.length;
+  const p25 = ratios.length >= 8 ? percentile(ratios, 0.25) : null;
+  const safety = p25 === null ? 0 : Math.ceil(Math.max(0, p25 - 1) * avgDaily);
+
+  const positive = days.map((d) => d.end).filter((s) => s > 0);
+  const p75 = percentile(positive, 0.75);
+  return {
+    safety,
+    minLevel: safety,
+    maxLevel: p75 === null ? null : Math.ceil(2 * p75),
+    batchSize: batch > 1 ? batch : 1,
+    leadTimeDays: 0,
+    capacity: null,
+    coverageDays,
+  };
+}
+
+// ---------- explanation ----------
+
+export interface ExplainParts {
+  position: number;
+  onHand: number;
+  reserved: number;
+  incoming: number;
+  coverageDays: number;
+  forecast: number;
+  forecastConfirmed: number;
+  forecastEstimated: number;
+  safety: number;
+  target: number;
+  net: number;
+  recommended: number;
+  batchSize: number;
+  capped: boolean;
+}
+
+/** Plain-language reason for one item, with the numbers behind it. */
+export function explain(p: ExplainParts): string {
+  const stock = `Stock ${fmt(p.position)}` + (p.reserved || p.incoming ? ` (on hand ${fmt(p.onHand)}, reserved ${fmt(p.reserved)}, incoming ${fmt(p.incoming)})` : "");
+  const demand = `orders next ${p.coverageDays} day${p.coverageDays === 1 ? "" : "s"} ${fmt(p.forecast)}` + (p.forecastEstimated > 0 ? ` (${fmt(p.forecastConfirmed)} confirmed, ${fmt(p.forecastEstimated)} estimated from history)` : "");
+  const head = `${stock}; ${demand}; safety ${fmt(p.safety)}; target ${fmt(p.target)}`;
+  if (p.net === 0) return `${head}. Stock covers the target: nothing to produce.`;
+  const batches = p.batchSize > 1 ? ` (${p.recommended / p.batchSize} x ${p.batchSize})` : "";
+  const round = p.recommended === p.net ? `required ${fmt(p.net)}${batches}` : `required ${fmt(p.net)} -> ${p.capped ? "capped by capacity to" : "rounded to"} ${fmt(p.recommended)}${batches}`;
+  return `${head}; ${round}.`;
+}
+
+const fmt = (n: number) => String(Math.round(n * 10) / 10);

@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { computeInventory } from "@/lib/inventory-model";
+import type { Movement } from "@/lib/inventory";
+import type { Cell } from "@/lib/planning";
+
+// Week 52 of 2026 is 2026-12-21 (Mon) .. 12-27 (Sun); week 53 follows (sheet "653").
+const HEADER = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1", "Ordersum.", "Plan TIS", "K2", "Ordersum.", "Plan ONS", "K3", "Ordersum.", "Plan TOR", "K4"];
+//  index:        0          1          2             3            4           5     6            7           8     9            10          11    12           13          14
+function sheet(name: string, products: { id: number; name: string; inv: Cell; plan?: number[]; orders: number[] }[]) {
+  return {
+    name,
+    rows: [HEADER, ...products.map((p) => {
+      const row: Cell[] = [p.id, p.name, p.inv, 0, p.plan?.[0] ?? 0, p.orders[0], 0, p.plan?.[1] ?? 0, p.orders[1], 0, p.plan?.[2] ?? 0, p.orders[2], 0, p.plan?.[3] ?? 0, p.orders[3]];
+      return row;
+    })],
+  };
+}
+
+const A = { id: 1, name: "Hummus A", inv: 100, orders: [40, 40, 40, 40] };
+
+describe("computeInventory", () => {
+  const base = { date: "2026-12-21", movements: [] as Movement[], params: {}, defaultCoverageDays: 2, horizonDays: 4 };
+
+  it("computes position, forecast, target, net and batch-rounded recommendation", () => {
+    const r = computeInventory({ ...base, sheets: [sheet("652", [A])], params: { "1": { safety: 30, minLevel: null, maxLevel: null, batchSize: 50, leadTimeDays: null, capacity: null, coverageDays: null } } });
+    const i = r.items[0];
+    expect(i).toMatchObject({ id: "1", name: "Hummus A", onHand: 100, position: 100 });
+    expect(i.forecast).toMatchObject({ total: 80, confirmed: 80, estimated: 0 }); // Mon + Tue
+    expect(i).toMatchObject({ target: 110, netRequirement: 10, recommended: 50, batches: 1 });
+    expect(i.params.safety).toEqual({ value: 30, assumed: false });
+    expect(i.params.leadTimeDays).toEqual({ value: 0, assumed: true });
+    expect(i.explanation).toContain("required 10 -> rounded to 50");
+  });
+
+  it("projects stock and finds the first shortage, the production date and status", () => {
+    const r = computeInventory({ ...base, sheets: [sheet("652", [A])], params: { "1": { safety: null, minLevel: null, maxLevel: null, batchSize: null, leadTimeDays: 1, capacity: null, coverageDays: null } } });
+    const i = r.items[0];
+    expect(r.dates).toEqual(["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"]);
+    expect(i.series.stock).toEqual([60, 20, -20, -60]);
+    expect(i.shortageDate).toBe("2026-12-23");
+    expect(i.productionDate).toBe("2026-12-22"); // shortage - 1 day lead time
+    expect(i.status).toBe("ok"); // target 80 < position 100 and production can wait until tomorrow
+  });
+
+  it("flags a shortage that must be tackled today", () => {
+    const r = computeInventory({ ...base, sheets: [sheet("652", [{ ...A, inv: 10 }])] });
+    expect(r.items[0]).toMatchObject({ status: "shortage", shortageDate: "2026-12-21", productionDate: "2026-12-21", netRequirement: 70 });
+  });
+
+  it("rolls on-hand forward with recorded production and counts", () => {
+    const moves: Movement[] = [{ productId: "1", date: "2026-12-21", kind: "production", quantity: 60 }];
+    const r = computeInventory({ ...base, date: "2026-12-22", movements: moves, sheets: [sheet("652", [A])] });
+    expect(r.items[0].onHand).toBe(100 + 60 - 40); // Monday's production in, Monday's orders out
+    const counted = computeInventory({ ...base, date: "2026-12-22", movements: [...moves, { productId: "1", date: "2026-12-22", kind: "count", quantity: 5 }], sheets: [sheet("652", [A])] });
+    expect(counted.items[0].onHand).toBe(5);
+  });
+
+  it("counts future receipts as incoming", () => {
+    const r = computeInventory({ ...base, movements: [{ productId: "1", date: "2026-12-22", kind: "receipt", quantity: 200 }], sheets: [sheet("652", [A])] });
+    expect(r.items[0]).toMatchObject({ onHand: 100, incoming: 200, position: 300 });
+  });
+
+  it("estimates days that are not filled in from the same weekday in earlier weeks", () => {
+    // Week 51 had 100 on Monday... week 52 has orders Mon/Tue only (Wed/Thu empty everywhere = not filled in)
+    const prev = sheet("651", [{ id: 1, name: "Hummus A", inv: 0, orders: [100, 0, 90, 80] }]);
+    const cur = sheet("652", [{ id: 1, name: "Hummus A", inv: 100, orders: [40, 40, 0, 0] }]);
+    const r = computeInventory({ ...base, sheets: [prev, cur], defaultCoverageDays: 4 });
+    expect(r.items[0].forecast.days.map((d) => [d.orders, d.source])).toEqual([[40, "confirmed"], [40, "confirmed"], [90, "history"], [80, "history"]]);
+    expect(r.items[0].forecast).toMatchObject({ confirmed: 80, estimated: 170, total: 250 });
+  });
+
+  it("carries stock into a week with no count (using recorded production over the plan)", () => {
+    const prev = sheet("651", [{ id: 1, name: "Hummus A", inv: 100, plan: [50, 0, 0, 0], orders: [10, 10, 10, 10] }]);
+    const cur = sheet("652", [{ id: 1, name: "Hummus A", inv: null, orders: [40, 40, 40, 40] }]);
+    // plan-based: 100 + 50 - 40 = 110
+    expect(computeInventory({ ...base, sheets: [prev, cur] }).items[0].onHand).toBe(110);
+    // production on Mon 12-14 really was 0: 100 - 40 = 60
+    const made: Movement[] = [{ productId: "1", date: "2026-12-14", kind: "production", quantity: 0 }];
+    expect(computeInventory({ ...base, movements: made, sheets: [prev, cur] }).items[0].onHand).toBe(60);
+  });
+
+  it("reports a missing week sheet instead of throwing", () => {
+    const r = computeInventory({ ...base, sheets: [sheet("701", [A])] });
+    expect(r.items).toEqual([]);
+    expect(r.problems[0]).toContain("No week sheet");
+  });
+
+  it("flags excess above the max level and caps the recommendation by capacity", () => {
+    const params = { "1": { safety: 0, minLevel: null, maxLevel: 120, batchSize: 50, leadTimeDays: null, capacity: 100, coverageDays: 4 } };
+    expect(computeInventory({ ...base, sheets: [sheet("652", [{ ...A, inv: 500 }])], params }).items[0]).toMatchObject({ status: "excess", recommended: 0 });
+    const low = computeInventory({ ...base, sheets: [sheet("652", [{ ...A, inv: 0 }])], params }).items[0]; // needs 160 -> 200 -> capped 100
+    expect(low).toMatchObject({ netRequirement: 160, recommended: 100 });
+    expect(low.explanation).toContain("capped by capacity to 100");
+  });
+});

@@ -99,24 +99,24 @@ describe("POST /api/production/{id}/complete", () => {
 });
 
 describe("PUT /api/product-params", () => {
-  it("saves values, keeps unmentioned ones and clears with null", () => {
-    expect(svc.updateParams({ productId: "100101", safety: 90, batchSize: 144 }).body).toMatchObject({ params: { safety: 90, batchSize: 144, leadTimeDays: null } });
-    expect(svc.updateParams({ productId: "100101", leadTimeDays: 1 }).body).toMatchObject({ params: { safety: 90, batchSize: 144, leadTimeDays: 1 } });
-    expect(svc.updateParams({ productId: "100101", safety: null }).body).toMatchObject({ params: { safety: null, batchSize: 144 } });
+  it("saves values, keeps unmentioned ones and clears with null", async () => {
+    expect((await svc.updateParams({ productId: "100101", safety: 90, batchSize: 144 })).body).toMatchObject({ params: { safety: 90, batchSize: 144, leadTimeDays: null } });
+    expect((await svc.updateParams({ productId: "100101", leadTimeDays: 1 })).body).toMatchObject({ params: { safety: 90, batchSize: 144, leadTimeDays: 1 } });
+    expect((await svc.updateParams({ productId: "100101", safety: null })).body).toMatchObject({ params: { safety: null, batchSize: 144 } });
   });
-  it("rejects min above max and fractional whole-number fields", () => {
-    expect(svc.updateParams({ productId: "2", minLevel: 500, maxLevel: 100 }).body).toEqual({ error: "min_exceeds_max" });
-    svc.updateParams({ productId: "2", maxLevel: 100 });
-    expect(svc.updateParams({ productId: "2", minLevel: 500 }).body).toEqual({ error: "min_exceeds_max" }); // checked against the saved max
-    expect(svc.updateParams({ productId: "2", batchSize: 0.5 }).body).toEqual({ error: "invalid_batchSize" });
-    expect(svc.updateParams({ productId: "2", batchSize: 0 }).body).toEqual({ error: "invalid_batchSize" });
-    expect(svc.updateParams({ productId: "2", coverageDays: 2.5 }).body).toEqual({ error: "invalid_coverageDays" });
-    expect(svc.updateParams({ productId: "2", leadTimeDays: 1.5 }).body).toEqual({ error: "invalid_leadTimeDays" });
+  it("rejects min above max and fractional whole-number fields", async () => {
+    expect((await svc.updateParams({ productId: "100104", minLevel: 500, maxLevel: 100 })).body).toEqual({ error: "min_exceeds_max" });
+    await svc.updateParams({ productId: "100104", maxLevel: 100 });
+    expect((await svc.updateParams({ productId: "100104", minLevel: 500 })).body).toEqual({ error: "min_exceeds_max" }); // checked against the saved max
+    expect((await svc.updateParams({ productId: "100104", batchSize: 0.5 })).body).toEqual({ error: "invalid_batchSize" });
+    expect((await svc.updateParams({ productId: "100104", batchSize: 0 })).body).toEqual({ error: "invalid_batchSize" });
+    expect((await svc.updateParams({ productId: "100104", coverageDays: 2.5 })).body).toEqual({ error: "invalid_coverageDays" });
+    expect((await svc.updateParams({ productId: "100104", leadTimeDays: 1.5 })).body).toEqual({ error: "invalid_leadTimeDays" });
   });
-  it("rejects bad numbers", () => {
-    expect(svc.updateParams({ productId: "1", safety: -1 }).body).toEqual({ error: "invalid_safety" });
-    expect(svc.updateParams({ productId: "1", coverageDays: 0 }).body).toEqual({ error: "invalid_coverageDays" });
-    expect(svc.updateParams({ productId: "1", batchSize: "x" }).body).toEqual({ error: "invalid_batchSize" });
+  it("rejects bad numbers", async () => {
+    expect((await svc.updateParams({ productId: "100102", safety: -1 })).body).toEqual({ error: "invalid_safety" });
+    expect((await svc.updateParams({ productId: "100102", coverageDays: 0 })).body).toEqual({ error: "invalid_coverageDays" });
+    expect((await svc.updateParams({ productId: "100102", batchSize: "x" })).body).toEqual({ error: "invalid_batchSize" });
   });
 });
 
@@ -165,5 +165,11 @@ describe("GET /api/inventory and /api/projection (sample workbook)", () => {
     expect((await svc.projectionResponse("2026-12-22", "0")).body).toEqual({ error: "invalid_days" });
     expect((await svc.projectionResponse("2026-12-22", "61")).body).toEqual({ error: "invalid_days" });
     expect((await svc.projectionResponse("x", null)).body).toEqual({ error: "invalid_date" });
+  });
+});
+
+describe("PUT /api/product-params: unknown product", () => {
+  it("returns 404 for an article number that is not in the workbook", async () => {
+    expect(await svc.updateParams({ productId: "999999", safety: 1 })).toEqual({ status: 404, body: { error: "unknown_product" } });
   });
 });

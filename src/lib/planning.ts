@@ -116,7 +116,7 @@ export function parseCartons(v: Cell): number | null {
 
 /** Headers right of the last day block that are not customers: weekly totals, prices, kg figures.
  *  Whole-word matches only, so a customer called "Prisma" or "Totalt Mat" is still a customer. */
-const NON_CUSTOMER_HEADER = /^(order|ordersum.*|total|tot\.?|summa|sum|utpris.*|pris|pris\b.*|prisl.*|kg(\/.*)?|vikt.*|saldo.*|inv\b.*|plan\b.*|v[äa]rde|cd)$/i;
+const NON_CUSTOMER_HEADER = /^(order|ordersum(ma)?\.?|total(t)?|tot\.?|summa|sum|utpris|pris|pris\/?kg|prislista|kg|kg\/(kartong|dfp|st)|vikt|vikt\/(kartong|dfp)|saldo( \w+)?|inv\.?( \w+)?|plan( \w+)?|v[äa]rde|cd)$/i;
 
 export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: ProductWeek[]; problems: Problem[] } {
   const problems: Problem[] = [];
@@ -232,6 +232,26 @@ export function suggest(p: ProductWeek, weekday: number, lookaheadDays: number, 
   return { cartons, stock, orders, ordersAhead, plannerPlan: p.days[weekday]?.plan ?? 0 };
 }
 
+/** Start stock of a week: its own count, else roll forward from the nearest earlier week that has a count
+ *  (`earlier[0]` = the week before, `earlier[1]` = two weeks before ...). A gap in the sheets stops the walk. */
+export function carriedStart(week: ProductWeek, earlier: (ProductWeek | undefined)[]): number {
+  if (week.startStockCounted) return week.startStock;
+  let n = 0;
+  while (n < earlier.length && earlier[n] && !earlier[n]!.startStockCounted) n++;
+  if (!earlier[n]) return n === 0 ? week.startStock : weekChainEnd(earlier.slice(0, n));
+  return weekChainEnd(earlier.slice(0, n + 1));
+}
+
+/** End stock after rolling through weeks given nearest-first; the last one's start stock is the base. */
+function weekChainEnd(weeksNearestFirst: (ProductWeek | undefined)[]): number {
+  let stock = 0;
+  for (const w of [...weeksNearestFirst].reverse()) {
+    if (!w) continue;
+    stock = (w.startStockCounted ? w.startStock : stock) + WEEK_ORDER.reduce((s, d) => s + (w.days[d]?.plan ?? 0) - (w.days[d]?.orders ?? 0), 0);
+  }
+  return stock;
+}
+
 /** One line with the numbers behind a suggestion, in the UI language. The plan stores English; the UI calls this with its own language. */
 export function explainSuggestion(s: { cartons: number; stock: number; orders: number; ordersAhead: number }, lookaheadDays: number, lang: "en" | "sv" = "en"): string {
   const sv = lang === "sv";
@@ -273,11 +293,12 @@ export function planForDate(
     return found ? new Map(parseWeekSheet(found.name, found.rows).products.map((p) => [p.id, p])) : undefined;
   };
   const nextWeek = neighbour(7);
-  const previousWeek = neighbour(-7);
+  // Earlier weeks, nearest first (up to 8): stock carries through weeks that have no count.
+  const earlier = Array.from({ length: 8 }, (_, i) => neighbour(-7 * (i + 1)));
 
   const lines = LINES.map((line) => ({ line, items: [] as PlanItem[] }));
   for (const week of parsed.products) {
-    const p = { ...week, startStock: startStockOf(week, previousWeek?.get(week.id)) };
+    const p = { ...week, startStock: carriedStart(week, earlier.map((m) => m?.get(week.id))) };
     const produced: Partial<Record<number, number>> = {};
     if (actualProduction) {
       for (const d of WEEK_ORDER.slice(0, pos)) {

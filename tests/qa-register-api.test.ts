@@ -139,3 +139,25 @@ describe("known bugs from the review pass", () => {
     expect(db.getParams("123").reserve).toBe(500);
   });
 });
+
+describe("fixes verified", () => {
+  it("a body over 1 MB is refused with 413 on every JSON write route", async () => {
+    const big = { rows: [], pad: "x".repeat(1_100_000) };
+    expect((await col.PUT(req("PUT", big))).status).toBe(413);
+    expect((await col.POST(req("POST", { id: "9", name: "x".repeat(1_100_000) }))).status).toBe(413);
+    expect((await item.PATCH(req("PATCH", { field: "name", value: "x".repeat(1_100_000) }), ctx("100101"))).status).toBe(413);
+  });
+  it("a PATCH that changes nothing does not re-plan", async () => {
+    await item.PATCH(req("PATCH", { field: "reserve", value: "5" }), ctx("100104"));
+    const n = runs();
+    await item.PATCH(req("PATCH", { field: "reserve", value: "5" }), ctx("100104"));
+    expect(runs()).toBe(n);
+  });
+  it("edits within a minute replace the latest manual run instead of adding one", async () => {
+    await item.PATCH(req("PATCH", { field: "reserve", value: "6" }), ctx("100104"));
+    const n = runs();
+    for (let i = 7; i < 12; i++) await item.PATCH(req("PATCH", { field: "reserve", value: String(i) }), ctx("100104"));
+    expect(runs()).toBe(n);
+    expect(db.getParams("100104").reserve).toBe(11); // the edits themselves all landed
+  });
+});

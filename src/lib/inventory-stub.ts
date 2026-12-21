@@ -5,7 +5,7 @@ const p = (value: number, assumed = false) => ({ value, assumed });
 const mk = (o: Partial<InventoryItem> & Pick<InventoryItem, "id" | "name" | "onHand" | "reserved" | "incoming" | "target" | "recommended" | "status" | "explanation">): InventoryItem => ({
   line: 1, position: o.onHand - o.reserved + o.incoming, available: o.onHand - o.reserved, inProgress: 0, plannedProduction: o.recommended,
   forecast: { total: 520, confirmed: 400, estimated: 120, days: [] }, params: { safety: p(90, true), reserve: p(0, true), maxLevel: p(1100, true), batchSize: p(144) },
-  netRequirement: o.recommended, batches: Math.round(o.recommended / 144), shortageDate: null, productionDate: null, nextCycleDate: null, ...o,
+  netRequirement: o.recommended, batches: Math.round(o.recommended / 144), shortageDate: null, productionDate: null, nextCycleDate: null, excessDate: null, ...o,
 });
 
 const items = [

@@ -68,6 +68,12 @@ export default async function DashboardPage() {
           <p className="muted">{tr.dashAsOf} {inventory.date}</p>
         </div>
       </div>
+      {[...new Set([...inventory.problems, ...(projection.problems ?? [])])].length > 0 && (
+        <section className="alert warn" aria-labelledby="dprob">
+          <h2 id="dprob">{tr.problems}</h2>
+          <ul>{[...new Set([...inventory.problems, ...(projection.problems ?? [])])].map((p) => <li key={p}>{p}</li>)}</ul>
+        </section>
+      )}
       {stub && <div className="alert warn" role="status">{tr.dashStubNote}</div>}
 
       <section aria-label={tr.dashTitle}>

@@ -27,6 +27,7 @@ export interface InventoryItem {
   shortageDate: string | null;
   productionDate: string | null;
   nextCycleDate: string | null;
+  excessDate: string | null;
   explanation: string;
 }
 
@@ -38,7 +39,7 @@ export interface InventoryTotals {
 export interface InventoryResponse { date: string; items: InventoryItem[]; totals?: InventoryTotals; problems: string[] }
 
 export interface ProjectionItem { id: string; name: string; stock: number[]; withPlan: number[]; target: number[]; shortageDate: string | null; excessDate: string | null }
-export interface ProjectionResponse { date: string; days: number; dates: string[]; items: ProjectionItem[] }
+export interface ProjectionResponse { date: string; days: number; dates: string[]; items: ProjectionItem[]; problems?: string[] }
 
 export type MovementKind = "count" | "production" | "shipment" | "receipt" | "adjustment";
 export interface MovementRequest { productId: string; date: string; kind: MovementKind; quantity: number; note?: string }

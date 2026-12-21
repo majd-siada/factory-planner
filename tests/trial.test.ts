@@ -120,10 +120,12 @@ describe("planFromUpload: register, groups and day facts", () => {
     const register = JSON.stringify({ "100101": { line: 1, reserve: -3 }, "abc": { line: 1 }, "100102": { group: "S".repeat(80) } });
     const err = await planFromUpload(xlsx(), null, null, SUNDAY, null, register).catch((e) => e);
     expect(err).toBeInstanceOf(RegisterInvalidError);
-    expect(err.errors).toHaveLength(3);
+    expect(err.errors).toHaveLength(2); // "abc" is fine: article numbers on the sheet may have letters
     expect(err.errors).toEqual(expect.arrayContaining([
-      { id: "100101", field: "reserve", code: "negative" }, { id: "abc", field: "id", code: "id_not_digits" }, { id: "100102", field: "group", code: "invalid" },
+      { id: "100101", field: "reserve", code: "negative" }, { id: "100102", field: "group", code: "invalid" },
     ]));
+    const bad = await planFromUpload(xlsx(), null, null, SUNDAY, null, JSON.stringify({ "bad id!": { line: 1 } })).catch((e) => e);
+    expect(bad.errors).toEqual([{ id: "bad id!", field: "id", code: "invalid" }]);
     // a legacy register (no names, only line etc.) still works
     const ok = await planFromUpload(xlsx(), null, null, SUNDAY, null, JSON.stringify({ "100101": { line: 1, allergen: "Sesam" } }));
     expect(ok.result!.registerCheck!.unknown.map((u) => u.id)).not.toContain("100101");

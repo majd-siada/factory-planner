@@ -243,7 +243,7 @@ describe("trial upload: unknown product and empty required cell still produce th
   });
   it("an invalid register is a 422-style error and plans nothing", async () => {
     await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify({ "1": { name: "Bad 1", reserve: -1 } }))).rejects.toBeInstanceOf(RegisterInvalidError);
-    await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify({ "abc": { name: "x" } }))).rejects.toBeInstanceOf(RegisterInvalidError);
+    await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify({ "bad id!": { name: "x" } }))).rejects.toBeInstanceOf(RegisterInvalidError);
     await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify([1]))).rejects.toBeInstanceOf(RegisterInvalidError);
   });
   it("malformed register JSON falls back to an empty register (plan still made)", async () => {
@@ -257,5 +257,11 @@ describe("trial upload: unknown product and empty required cell still produce th
     const other = chosen === "Small" ? "Medium/Large" : "Small";
     const forced = await planFromUpload(file(), null, null, new Date("2026-12-21T09:00:00Z"), "2026-12-22", JSON.stringify(register), null, { 1: other });
     expect(forced.result!.groups!.find((g) => g.line === 1)).toMatchObject({ chosen: other, overridden: true });
+  });
+});
+
+describe("register lookups use own keys only", () => {
+  it("BUG#R5 (fixed): a sheet article number like 'constructor' is reported as unknown, not matched to Object.prototype", () => {
+    expect(compareRegister([{ id: "constructor", name: "X" }], {}).unknown.map((u) => u.id)).toEqual(["constructor"]);
   });
 });

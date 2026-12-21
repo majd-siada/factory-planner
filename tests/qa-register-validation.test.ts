@@ -5,7 +5,16 @@ import { validateCell, validateRows, MAX_REGISTER_ROWS } from "@/lib/register-va
 const code = (f: Parameters<typeof validateCell>[0], v: unknown) => { const r = validateCell(f, v); return r.ok ? "ok" : r.code; };
 const val = (f: Parameters<typeof validateCell>[0], v: unknown) => { const r = validateCell(f, v); return r.ok ? r.value : `ERR:${r.code}`; };
 
-describe("name: no digits", () => {
+describe("name: digits allowed (seeded names keep the full sheet name)", () => {
+  it.each([["Hummus Original 275gx6", "Hummus Original 275gx6"], ["Falafel 2kgx2", "Falafel 2kgx2"], ["  Burgare 18x90g  ", "Burgare 18x90g"]])("%j is stored as %j", (v, out) => expect(val("name", v)).toBe(out));
+  it("empty after trim is required; exactly 120 chars is fine, 121 is not", () => {
+    expect(code("name", " \t\n ")).toBe("required");
+    expect(code("name", "a".repeat(120))).toBe("ok");
+    expect(code("name", "1".repeat(121))).toBe("invalid");
+  });
+});
+
+describe("name: general", () => {
   it.each([["Hummus 275g", "ok"], ["1", "ok"], ["Hummus2", "ok"], ["", "required"], ["   ", "required"], [undefined, "required"], [null, "required"]])("%j -> %s", (v, c) => expect(code("name", v)).toBe(c));
   it("accepts Swedish letters and punctuation", () => expect(val("name", "  Aubergineröra, stark  ")).toBe("Aubergineröra, stark"));
   it("a number typed into the name is accepted as text", () => expect(code("name", 275)).toBe("ok"));

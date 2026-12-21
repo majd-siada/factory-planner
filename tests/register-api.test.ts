@@ -152,3 +152,38 @@ describe("POST /api/register (add) and DELETE /api/register/{id}", () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe("register writes: virtual seeds, no-op edits, body size", () => {
+  it("rows still equal to their seed are not persisted, so unknown-product warnings survive an edit", async () => {
+    await collection.PUT(json("PUT", { rows: [] })); // empty the saved register
+    const before = rowsOf(await body(await collection.GET()));
+    expect(before.length).toBeGreaterThan(5);
+    const target = before[0].id as string;
+    await item.PATCH(json("PATCH", { field: "allergen", value: "Sesam" }), { params: Promise.resolve({ id: target }) });
+    expect(Object.keys(db.getRegister())).toEqual([target]); // only the edited row is saved
+  });
+
+  it("an edit that changes nothing reports changed:false (the route does not re-plan)", () => {
+    const row = svc.loadRegisterRows()[0];
+    expect(svc.patchRegisterCell(row.id, "allergen", "Sesam").changed).toBe(false); // already Sesam
+    expect(svc.patchRegisterCell(row.id, "allergen", "Fisk").changed).toBe(true);
+  });
+
+  it("a reserve of a product that is not in the row set survives register edits", async () => {
+    db.saveParams("123", { reserve: 500 });
+    const row = svc.loadRegisterRows()[0];
+    svc.patchRegisterCell(row.id, "brand", "Sevan");
+    expect(db.getParams("123").reserve).toBe(500);
+  });
+
+  it("answers 413 for a body over the size cap", async () => {
+    const big = new Request("http://x/api/register", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ rows: [], pad: "x".repeat(1_100_000) }) });
+    expect((await collection.PUT(big)).status).toBe(413);
+  });
+
+  it("kgPerCarton above 1000 is 'invalid', not 'negative'", async () => {
+    const row = svc.loadRegisterRows()[0];
+    expect(svc.patchRegisterCell(row.id, "kgPerCarton", 2000).body).toEqual({ errors: [{ id: row.id, field: "kgPerCarton", code: "invalid" }] });
+    expect(svc.patchRegisterCell(row.id, "kgPerCarton", 0).body).toEqual({ errors: [{ id: row.id, field: "kgPerCarton", code: "negative" }] });
+  });
+});

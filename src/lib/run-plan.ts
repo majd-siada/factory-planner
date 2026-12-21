@@ -2,7 +2,7 @@
 // Used by both the button and the daily schedule.
 import { addDays, factoryNow, nextWorkingDay } from "./dates";
 import { getGroupOverrides, getRegister, getSettings, insertPlanRun, listMovements, type PlanRun } from "./db";
-import { resolveInfo } from "./products";
+import { own, resolveInfo } from "./products";
 import { getOrderSource } from "./order-source";
 import { planWithRegister } from "./plan-extras";
 
@@ -14,7 +14,7 @@ export async function runPlan(trigger: PlanRun["trigger"], now: Date = new Date(
     const register = getRegister();
     const settings = getSettings();
     // The line must be confirmed by the planner (no guessing here); other fields fall back to the name.
-    const infoFor = (p: { id: string; name: string }) => ({ ...resolveInfo(register, p.id, p.name), line: register[p.id]?.line });
+    const infoFor = (p: { id: string; name: string }) => ({ ...resolveInfo(register, p.id, p.name), line: own(register, p.id)?.line });
     // Production that was really completed replaces the planner's "Plan" for earlier days.
     const made = new Map<string, number>();
     for (const m of listMovements({ from: addDays(planDate, -7), to: planDate })) {

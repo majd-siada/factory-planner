@@ -6,7 +6,7 @@ import type { TrialLabels } from "@/lib/i18n";
 import { validateCell } from "@/lib/register-validation";
 import { specFromName } from "@/lib/products";
 import type { RegisterRow } from "@/lib/register-types";
-import { RegisterEditor, type Persist } from "./register-editor";
+import { RegisterEditor, type Persist, type PersistAdd } from "./register-editor";
 
 const SEEN_KEY = "planner.seenProducts.v1";
 export const TRIAL_REGISTER_KEY = "planner.register.rows.v2";
@@ -18,6 +18,16 @@ export function readTrialRegister(): RegisterRow[] {
   } catch {
     return [];
   }
+}
+/** The shape POST /api/trial/plan expects: { articleNo: info }. Seeded names with digits are left out (never validated). */
+export function trialRegisterMap(rows: RegisterRow[]): Record<string, Omit<RegisterRow, "id">> {
+  const map: Record<string, Omit<RegisterRow, "id">> = {};
+  for (const { id, ...info } of rows) {
+    const clean: Record<string, unknown> = { ...info };
+    if (!validateCell("name", info.name).ok) delete clean.name;
+    map[id] = clean as Omit<RegisterRow, "id">;
+  }
+  return map;
 }
 export function writeTrialRegister(rows: RegisterRow[]) {
   try { localStorage.setItem(TRIAL_REGISTER_KEY, JSON.stringify(rows)); } catch { /* storage blocked: keep working in memory */ }
@@ -59,5 +69,10 @@ export function TrialRegister({ tr }: { tr: TrialLabels }) {
     writeTrialRegister(next);
     return null;
   };
-  return <RegisterEditor initialRows={rows} tr={tr} persist={persist} />;
+  const persistAdd: PersistAdd = async (all) => {
+    setRows(all);
+    writeTrialRegister(all);
+    return null;
+  };
+  return <RegisterEditor initialRows={rows} tr={tr} persist={persist} persistAdd={persistAdd} />;
 }

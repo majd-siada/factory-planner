@@ -9,11 +9,10 @@ import { factoryNow, nextDateOnWeekday, weekdayOf } from "@/lib/dates";
 import type { PlanExtras } from "@/lib/register-types";
 import { PlanView } from "./plan-view";
 import { GroupPanel, NeedsManualAdd, RegisterCheckPanel } from "./plan-panels";
-import { readTrialRegister, rememberProducts } from "./register/trial-register";
+import { readTrialRegister, rememberProducts, trialRegisterMap } from "./register/trial-register";
 
 
 interface PlanResponse extends PlanExtras {
-  repack?: PlanItem[];
   title: string;
   week: number;
   lines: { line: Line; items: PlanItem[] }[];
@@ -59,7 +58,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
     if (format === "pdf" && shownForm.current) for (const [k, v] of shownForm.current) data.append(k, v);
     data.set("lang", lang);
     data.set("format", format);
-    if (format === "json") data.set("register", JSON.stringify(readTrialRegister()));
+    if (format === "json") data.set("register", JSON.stringify(trialRegisterMap(readTrialRegister())));
     for (const [k, v] of Object.entries(extra ?? overrides)) if (v) data.set(k, v);
     const file = data.get("file");
     if (file instanceof File && file.size > MAX_UPLOAD_BYTES) {
@@ -171,12 +170,6 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
           )}
           <PlanView lines={plan.lines} totalCartons={plan.totalCartons} problems={plan.problems} ruleText={plan.ruleText} labels={tr} />
           {plan.needsManualAdd && <NeedsManualAdd items={plan.needsManualAdd} labels={tr} />}
-          {plan.repack && plan.repack.length > 0 && (
-            <section className="card" aria-labelledby="repack">
-              <h2 id="repack">{tr.repackTitle}</h2>
-              <ul>{plan.repack.map((i) => <li key={i.id}>{i.product} <span className="muted small">{i.id}</span>: <strong>{i.cartons}</strong> {tr.cartons.toLowerCase()}</li>)}</ul>
-            </section>
-          )}
         </section>
       )}
 

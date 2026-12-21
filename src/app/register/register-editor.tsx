@@ -15,11 +15,29 @@ const NUMERIC: RegisterField[] = ["cartonCount", "reserve", "kgPerCarton"];
 
 export type Persist = (id: string, field: RegisterField, value: unknown) => Promise<RegisterError[] | null>;
 
-export function RegisterEditor({ initialRows, tr, persist }: { initialRows: RegisterRow[]; tr: TrialLabels; persist: Persist }) {
+export type PersistAdd = (rows: RegisterRow[]) => Promise<RegisterError[] | null>;
+
+export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initialRows: RegisterRow[]; tr: TrialLabels; persist: Persist; persistAdd?: PersistAdd }) {
   const [rows, setRows] = useState<RegisterRow[]>(initialRows);
   const [drafts, setDrafts] = useState<Record<string, string | boolean>>({}); // text being edited, `${id}:${field}`
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+
+  const [newName, setNewName] = useState("");
+  const [newId, setNewId] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
+  async function addProduct(e: React.FormEvent) {
+    e.preventDefault();
+    const n = validateCell("name", newName);
+    const i = validateCell("id", newId);
+    if (!n.ok || !i.ok) { setAddError(message(!n.ok ? n.code : (i as { code: string }).code)); return; }
+    if (rows.some((r) => r.id === i.value)) { setAddError(message("invalid")); return; }
+    const next = [...rows, { id: String(i.value), name: String(n.value) } as RegisterRow];
+    setStatus("saving");
+    const errs = await persistAdd!(next).catch(() => [{ id: String(i.value), field: "id", code: "invalid" } as RegisterError]);
+    if (errs && errs.length > 0) { setAddError(message(errs[0].code)); setStatus("failed"); return; }
+    setRows(next); setNewName(""); setNewId(""); setAddError(null); setStatus("saved");
+  }
 
   const message = (code: string) => tr.valErrors[code] ?? tr.valErrors.invalid;
   const groupNames = useMemo(() => [...new Set(rows.map((r) => r.group).filter((g): g is string => !!g))], [rows]);
@@ -29,6 +47,7 @@ export function RegisterEditor({ initialRows, tr, persist }: { initialRows: Regi
     label: tr.regCols[f] ?? f,
     kind: f === "flexible" ? "checkbox" : NUMERIC.includes(f) ? "number" : "text",
     width: f === "name" ? "14em" : undefined,
+    readOnly: f === "id", // the article number is the row key and cannot be changed
     align: f === "reserve" || f === "cartonCount" ? "num" : undefined,
     list: f === "group" ? groupNames : f === "line" ? ["1", "2", "3", "4"] : f === "unit" ? ["dfp", "kg"] : f === "marking" ? ["Konventionell", "EKO"] : undefined,
   }));
@@ -102,6 +121,14 @@ export function RegisterEditor({ initialRows, tr, persist }: { initialRows: Regi
           onCommit={(id, key) => void onCommit(id, key)}
           footer={{ name: tr.regTotal, reserve: reserveTotal }}
         />
+      )}
+      {persistAdd && (
+        <form onSubmit={addProduct} className="card add-product" aria-label={tr.regAddProduct}>
+          <label>{tr.regNewName}<input value={newName} onChange={(e) => setNewName(e.target.value)} aria-invalid={addError ? true : undefined} aria-describedby={addError ? "add-err" : undefined} required /></label>
+          <label>{tr.regNewId}<input value={newId} inputMode="numeric" onChange={(e) => setNewId(e.target.value)} required /></label>
+          <button type="submit">{tr.regAddProduct}</button>
+          {addError && <span id="add-err" className="cell-msg" role="alert">{addError}</span>}
+        </form>
       )}
       <p className="small" role="status" aria-live="polite">
         {status === "saving" ? tr.regSaving : status === "saved" ? tr.regSaved : status === "failed" ? tr.regSaveFailed : ""}

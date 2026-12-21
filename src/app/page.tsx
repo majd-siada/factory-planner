@@ -1,11 +1,13 @@
 import { createPlanNow } from "./actions";
 import { isoWeek } from "@/lib/dates";
 import { latestPlanRun } from "@/lib/db";
-import { formatPlanDate, formatTimestamp, t, trialLabels } from "@/lib/i18n";
+import { formatPlanDate, formatTimestamp, t } from "@/lib/i18n";
 import { getLang } from "@/lib/lang";
 import { SubmitButton } from "./submit-button";
 import { PlanView } from "./plan-view";
 import { TrialPlanner } from "./trial-planner";
+import { GroupPanel, NeedsManualAdd, RegisterCheckPanel } from "./plan-panels";
+import { trialLabels } from "@/lib/i18n";
 import { isTrialMode } from "@/lib/mode";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +52,8 @@ export default async function HomePage() {
         </div>
       )}
 
+      {run?.result?.registerCheck && <RegisterCheckPanel check={run.result.registerCheck} labels={trialLabels(lang)} />}
+      {run?.result?.groups && run.result.groups.length > 0 && <GroupPanel groups={run.result.groups} labels={trialLabels(lang)} />}
       {run?.result && (
         <PlanView
           lines={run.result.lines}
@@ -59,6 +63,7 @@ export default async function HomePage() {
           labels={tr}
         />
       )}
+      {run?.result?.needsManualAdd && run.result.needsManualAdd.length > 0 && <NeedsManualAdd items={run.result.needsManualAdd} labels={trialLabels(lang)} />}
     </>
   );
 }

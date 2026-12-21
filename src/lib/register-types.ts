@@ -7,7 +7,8 @@ import type { Unit } from "./products";
 /** One register row. The key is the article number (`id`). */
 export interface RegisterRow {
   id: string; // article number, digits only
-  name: string; // text, no digits
+  /** Any text, digits allowed (e.g. "Hummus Original 275gx6"): non-empty after trim, at most 120 characters. */
+  name: string;
   cartonCount?: number; // carton count, non-negative whole number (meaning agreed with the Lead; shown as given)
   allergen?: string;
   /** Strategic reserve in cartons (non-negative). Stored in product_params.reserve: the dashboard and the register share it. */
@@ -29,7 +30,7 @@ export const REGISTER_FIELDS: readonly RegisterField[] = [
 ];
 
 /** Codes returned by validateCell (src/lib/register-validation.ts) and by the register API. */
-export type ValidationCode = "required" | "name_digits" | "id_not_digits" | "not_whole" | "negative" | "not_number" | "invalid";
+export type ValidationCode = "required" | "id_not_digits" | "not_whole" | "negative" | "not_number" | "invalid";
 
 export interface RegisterError {
   id: string;

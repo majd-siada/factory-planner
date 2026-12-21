@@ -60,6 +60,10 @@ export async function planFromUpload(
   } catch {
     registerInput = {};
   }
+  // The register may come as the new RegisterRow[] or as the old { articleNo: info } map.
+  if (Array.isArray(registerInput) && registerInput.every((r) => r && typeof r === "object" && !Array.isArray(r) && "id" in r)) {
+    registerInput = Object.fromEntries(registerInput.map((r) => [String(r.id), r])); // anything else stays an array and is rejected below
+  }
   const registerErrors = validateRegisterMap(registerInput); // the server re-validates what the browser sends
   if (registerErrors.length > 0) throw new RegisterInvalidError(registerErrors);
   const register = sanitizeRegister(registerInput);

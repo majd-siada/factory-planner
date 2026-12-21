@@ -79,9 +79,14 @@ export function nextDateOnWeekday(today: string, weekday: number): string {
 
 /**
  * Day picker: the date to suggest when the planner picks a weekday (0 = Sunday ... 6 = Saturday):
- * the first such day after today (Stockholm). `today` is a YYYY-MM-DD string; the browser can import this
- * for the live date, e.g. suggestDate(factoryNow().date, 2).
+ * the first such day STRICTLY AFTER today (Stockholm): on a Tuesday, picking Tuesday suggests next Tuesday.
+ * `today` is a YYYY-MM-DD string, e.g. suggestDate(todayStockholm(), 2).
  */
 export function suggestDate(today: string, weekday: number): string {
   return nextDateOnWeekday(today, weekday);
+}
+
+/** Today's date on the factory clock (Europe/Stockholm), YYYY-MM-DD. Safe to import in the browser. */
+export function todayStockholm(now: Date = new Date()): string {
+  return factoryNow(now).date;
 }

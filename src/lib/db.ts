@@ -43,6 +43,9 @@ function open(): Database.Database {
       lead_time_days REAL, capacity REAL, coverage_days REAL, reserve REAL
     );
   `);
+  // Databases made before the strategic reserve existed: CREATE TABLE IF NOT EXISTS does not add the column.
+  const paramColumns = db.prepare("PRAGMA table_info(product_params)").all() as { name: string }[];
+  if (!paramColumns.some((c) => c.name === "reserve")) db.exec("ALTER TABLE product_params ADD COLUMN reserve REAL");
   // One-time move from the old table that held only the line per product.
   const old = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='product_lines'").get();
   if (old) {

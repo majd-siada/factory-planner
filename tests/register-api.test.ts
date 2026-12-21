@@ -27,24 +27,15 @@ const json = (method: string, body: unknown, type = "application/json") =>
 const body = async (r: Response) => (await r.json()) as Record<string, unknown>;
 const rowsOf = (b: unknown) => (b as { rows: Record<string, unknown>[] }).rows;
 
-describe("nameFromSheet", () => {
-  it.each([
-    ["Sevan Hummus Original 275gx6", "Sevan Hummus Original"],
-    ["Falafel Fryst 2kgx2", "Falafel Fryst"],
-    ["Sevan Burgare Vego Fryst 18x90g", "Sevan Burgare Vego Fryst"],
-    ["Gucamole  150 gX6", "Gucamole"],
-    ["Ompackning Oliver 1kg", "Ompackning Oliver"],
-  ])("%s -> %s", (n, out) => expect(svc.nameFromSheet(n)).toBe(out));
-});
-
 describe("GET /api/register", () => {
-  it("lists the products of the latest sheet (names without digits) once a plan has run", async () => {
+  it("lists the products of the latest sheet (seeded with the full sheet name) once a plan has run", async () => {
     await (await import("@/lib/run-plan")).runPlan("manual", new Date("2026-12-20T10:00:00Z"));
     const r = svc.registerGet();
     expect(r.status).toBe(200);
     const rows = rowsOf(r.body);
     expect(rows.length).toBeGreaterThan(5);
-    expect(rows.every((x) => /^\d+$/.test(x.id as string) && !/\d/.test(x.name as string))).toBe(true);
+    expect(rows.every((x) => /^\d+$/.test(x.id as string) && typeof x.name === "string" && (x.name as string).length > 0)).toBe(true);
+    expect(rows.find((x) => x.id === "100101")).toMatchObject({ name: "Hummus Original 275gx6", spec: "275gx6" }); // seeded from the sheet name
     expect((r.body as { groups: unknown[] }).groups).toEqual([]);
   });
 });
@@ -74,7 +65,6 @@ describe("PUT /api/register", () => {
     expect(res.status).toBe(422);
     expect((await body(res)).errors).toEqual([
       { id: "x1", field: "id", code: "id_not_digits" },
-      { id: "x1", field: "name", code: "name_digits" },
       { id: "100101", field: "cartonCount", code: "not_whole" },
       { id: "100101", field: "reserve", code: "negative" },
     ]);
@@ -117,13 +107,48 @@ describe("PATCH /api/register/{id}", () => {
     expect(res.status).toBe(422);
     expect(await body(res)).toEqual({ errors: [{ id: "100102", field: "cartonCount", code: "negative" }] });
     expect(db.getRegister()["100102"]).not.toHaveProperty("cartonCount");
-    res = await patch("100102", { field: "name", value: "Hummus 2" });
-    expect((await body(res)).errors).toEqual([{ id: "100102", field: "name", code: "name_digits" }]);
+    res = await patch("100102", { field: "name", value: "Hummus 275gx6" });
+    expect(res.status).toBe(200); // digits are fine in a name
     res = await patch("100102", { field: "name", value: "" });
     expect((await body(res)).errors).toEqual([{ id: "100102", field: "name", code: "required" }]);
     expect((await patch("100102", { field: "id", value: "5" })).status).toBe(422);
     expect((await patch("100102", { field: "bogus", value: "5" })).status).toBe(422);
     expect((await patch("abc", { field: "reserve", value: 1 })).status).toBe(422);
     expect((await patch("999999", { field: "reserve", value: 1 })).status).toBe(404);
+  });
+});
+
+describe("POST /api/register (add) and DELETE /api/register/{id}", () => {
+  const post = (b: unknown) => collection.POST(json("POST", b));
+  const del = (id: string) => item.DELETE(new Request("http://x", { method: "DELETE" }), { params: Promise.resolve({ id }) });
+
+  it("adds a row, rejects bad or duplicate input", async () => {
+    let res = await post({ id: "555001", name: "Ny Produkt" });
+    expect(res.status).toBe(201);
+    expect(rowsOf(await body(res)).find((r) => r.id === "555001")).toMatchObject({ name: "Ny Produkt" });
+    res = await post({ id: "555001", name: "Igen" });
+    expect(res.status).toBe(422);
+    expect((await body(res)).errors).toEqual([{ id: "555001", field: "id", code: "invalid" }]);
+    res = await post({ id: "5x", name: "Ny 2" });
+    expect((await body(res)).errors).toEqual([{ id: "5x", field: "id", code: "id_not_digits" }]);
+    expect((await post({})).status).toBe(422);
+    expect((await collection.POST(json("POST", { id: "1", name: "A" }, "text/plain"))).status).toBe(415);
+  });
+
+  it("deletes a saved row and clears its reserve; a sheet product comes back seeded", async () => {
+    await item.PATCH(json("PATCH", { field: "reserve", value: 9 }), { params: Promise.resolve({ id: "555001" }) });
+    expect(db.getParams("555001").reserve).toBe(9);
+    const res = await del("555001");
+    expect(res.status).toBe(200);
+    expect(rowsOf(await body(res)).some((r) => r.id === "555001")).toBe(false);
+    expect(db.getParams("555001").reserve).toBeNull();
+    expect((await del("555001")).status).toBe(404);
+    expect((await del("x")).status).toBe(422);
+  });
+
+  it("PUT of the rows exactly as GET returned them (seeded names with digits) works", async () => {
+    const rows = rowsOf(await body(await collection.GET()));
+    const res = await collection.PUT(json("PUT", { rows }));
+    expect(res.status).toBe(200);
   });
 });

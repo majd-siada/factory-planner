@@ -9,7 +9,7 @@ import { factoryNow, nextDateOnWeekday, weekdayOf } from "@/lib/dates";
 import type { PlanExtras } from "@/lib/register-types";
 import { PlanView } from "./plan-view";
 import { GroupPanel, NeedsManualAdd, RegisterCheckPanel } from "./plan-panels";
-import { readTrialRegister, rememberProducts, trialRegisterMap } from "./register/trial-register";
+import { readTrialRegister, rememberProducts } from "./register/trial-register";
 
 
 interface PlanResponse extends PlanExtras {
@@ -58,7 +58,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
     if (format === "pdf" && shownForm.current) for (const [k, v] of shownForm.current) data.append(k, v);
     data.set("lang", lang);
     data.set("format", format);
-    if (format === "json") data.set("register", JSON.stringify(trialRegisterMap(readTrialRegister())));
+    if (format === "json") data.set("register", JSON.stringify(readTrialRegister()));
     for (const [k, v] of Object.entries(extra ?? overrides)) if (v) data.set(k, v);
     const file = data.get("file");
     if (file instanceof File && file.size > MAX_UPLOAD_BYTES) {

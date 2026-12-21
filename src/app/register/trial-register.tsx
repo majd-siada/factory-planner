@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import type { TrialLabels } from "@/lib/i18n";
 import { validateCell } from "@/lib/register-validation";
-import { specFromName } from "@/lib/products";
+import { seedRowFromSheet } from "@/lib/register-seed";
 import type { RegisterRow } from "@/lib/register-types";
 import { RegisterEditor, type Persist, type PersistAdd } from "./register-editor";
 
@@ -19,16 +19,6 @@ export function readTrialRegister(): RegisterRow[] {
     return [];
   }
 }
-/** The shape POST /api/trial/plan expects: { articleNo: info }. Seeded names with digits are left out (never validated). */
-export function trialRegisterMap(rows: RegisterRow[]): Record<string, Omit<RegisterRow, "id">> {
-  const map: Record<string, Omit<RegisterRow, "id">> = {};
-  for (const { id, ...info } of rows) {
-    const clean: Record<string, unknown> = { ...info };
-    if (!validateCell("name", info.name).ok) delete clean.name;
-    map[id] = clean as Omit<RegisterRow, "id">;
-  }
-  return map;
-}
 export function writeTrialRegister(rows: RegisterRow[]) {
   try { localStorage.setItem(TRIAL_REGISTER_KEY, JSON.stringify(rows)); } catch { /* storage blocked: keep working in memory */ }
 }
@@ -37,17 +27,10 @@ export function writeTrialRegister(rows: RegisterRow[]) {
 export function rememberProducts(products: { id: string; name: string }[]) {
   try { localStorage.setItem(SEEN_KEY, JSON.stringify(products.slice(0, 2000))); } catch { /* ignore */ }
 }
-/** A row from a sheet product: the pack size moves to `spec`, so the name has no digits (sheet names are never validated). */
-export function seedRow(id: string, sheetName: string): RegisterRow {
-  const spec = specFromName(sheetName);
-  if (!spec) return { id, name: sheetName };
-  const stripped = sheetName.replace(/\d+(?:[.,]\d+)?\s*k?g\s*x\s*\d+|\d+\s*x\s*\d+(?:[.,]\d+)?\s*k?g|\d+(?:[.,]\d+)?\s*k?g\b/i, "").replace(/\s+/g, " ").trim();
-  return /\d/.test(stripped) || !stripped ? { id, name: sheetName, spec } : { id, name: stripped, spec };
-}
 function readSeen(): RegisterRow[] {
   try {
     const raw = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]");
-    return Array.isArray(raw) ? raw.filter((p) => p && typeof p.id === "string" && typeof p.name === "string").map((p) => seedRow(p.id, p.name)) : [];
+    return Array.isArray(raw) ? raw.filter((p) => p && typeof p.id === "string" && typeof p.name === "string").map((p) => seedRowFromSheet(p.id, p.name)) : [];
   } catch { return []; }
 }
 

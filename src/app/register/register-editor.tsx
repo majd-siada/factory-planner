@@ -71,7 +71,17 @@ export function RegisterEditor({ initialRows, tr, persist }: { initialRows: Regi
       return;
     }
     setRows((rs) => rs.map((r) => (r.id === id ? ({ ...r, [field]: value } as RegisterRow) : r)));
-    setDrafts((d) => { const n = { ...d }; delete n[k]; return n; });
+    // Changing the article number changes the row key: carry the row's other drafts and errors over.
+    const renamed = field === "id" && typeof value === "string" && value !== id;
+    setDrafts((d) => {
+      const n: Record<string, string | boolean> = {};
+      for (const [dk, dv] of Object.entries(d)) {
+        if (dk === k) continue;
+        n[renamed && dk.startsWith(`${id}:`) ? `${value}:${dk.slice(id.length + 1)}` : dk] = dv;
+      }
+      return n;
+    });
+    if (renamed) setErrors((e) => Object.fromEntries(Object.entries(e).map(([ek, ev]) => [ek.startsWith(`${id}:`) ? `${value}:${ek.slice(id.length + 1)}` : ek, ev])));
     setStatus("saved");
   }
 

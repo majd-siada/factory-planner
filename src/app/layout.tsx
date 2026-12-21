@@ -38,12 +38,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <nav aria-label="Main">
             <Link href="/">{tr.navPlan}</Link>
             {!isTrialMode() && <Link href="/dashboard">{tr.navDashboard}</Link>}
-            {!isTrialMode() && (
-              <>
-                <Link href="/products">{tr.navProducts}</Link>
-                <Link href="/settings">{tr.navSettings}</Link>
-              </>
-            )}
+            <Link href="/register">{tr.navRegister}</Link>
+            {!isTrialMode() && <Link href="/settings">{tr.navSettings}</Link>}
           </nav>
         </div>
         <main>{children}</main>

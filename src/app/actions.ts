@@ -3,9 +3,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { saveRegister, saveSettings } from "@/lib/db";
+import { saveSettings } from "@/lib/db";
 import { isLang } from "@/lib/i18n";
-import { sanitizeRegister } from "@/lib/products";
 import { runPlan } from "@/lib/run-plan";
 import { isTrialMode } from "@/lib/mode";
 
@@ -19,21 +18,6 @@ export async function createPlanNow() {
   await runPlan("manual");
   revalidatePath("/");
   redirect("/");
-}
-
-export async function saveRegisterAction(formData: FormData) {
-  blockInTrial();
-  let input: unknown = {};
-  try {
-    input = JSON.parse(String(formData.get("register") ?? "{}"));
-  } catch {
-    redirect("/products?error=1");
-  }
-  saveRegister(sanitizeRegister(input));
-  // Re-plan so the plan on the home page uses the new register straight away.
-  await runPlan("manual");
-  revalidatePath("/", "layout");
-  redirect("/products?saved=1");
 }
 
 export async function saveSettingsAction(formData: FormData) {

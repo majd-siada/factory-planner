@@ -13,6 +13,8 @@
 
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
+import { computeInventory } from "./inventory-model";
+import { explain, type Movement, type ProductParams } from "./inventory";
 import type { PlanExtras } from "./register-types";
 
 export type Cell = string | number | boolean | Date | null | undefined;
@@ -52,14 +54,42 @@ export interface ProductWeek extends ProductRef {
 export interface PlanItem {
   id: string;
   product: string;
-  cartons: number; // suggested production
-  stock: number; // expected stock at the start of the day
+  cartons: number; // suggested production = `rounded` (whole pallets) for new plans; the unrounded need for old runs
+  stock: number; // expected physical stock (on hand) at the start of the day
   orders: number; // orders that day
   ordersAhead: number; // orders in the look-ahead days
   plannerPlan: number; // what the planner already wrote for that day
   quantity: number; // what goes on the PlayPlan: `cartons`, or `orders` if quantityBasis is "orders"
   info: ProductInfo; // spec, allergen, brand ... from the product register
-  explanation?: string; // plain-language reason with the numbers (English)
+  explanation?: string; // plain-language reason with the numbers (English); use explainPlanItem(item, lookahead, lang) for sv/en
+
+  // ---- the shared inventory calculation (all optional: runs made before it existed still load) ----
+  /** Strategic reserve in cartons: always deducted from what is available. */
+  reserve?: number;
+  /** onHand - reserve - reserved (can be negative). */
+  available?: number;
+  /** available + incoming. */
+  position?: number;
+  incoming?: number;
+  /** max(0, target - position), before rounding. Identical to the inventory view's netRequirement. */
+  netRequirement?: number;
+  /** Production = netRequirement rounded UP to whole pallets (capacity caps in whole pallets). Identical to the inventory view's `recommended`. */
+  rounded?: number;
+  /** rounded / palletSize (whole pallets). */
+  pallets?: number;
+  /** Cartons per pallet used for the rounding. */
+  palletSize?: number;
+  /** Where palletSize comes from: explicit setting, the register's cartonCount, or a data-derived default. */
+  batchSource?: "setting" | "register" | "default";
+  /** true = palletSize is a data-derived default: show "assumed, confirm". */
+  assumed?: boolean;
+  // numbers behind the explanation
+  target?: number;
+  safety?: number;
+  forecast?: number; // demand over the coverage period
+  forecastEstimated?: number; // part of `forecast` estimated from history
+  coverageDays?: number;
+  capped?: boolean; // production was capped by capacity
 }
 
 /** What the PlayPlan quantity is based on. */
@@ -197,13 +227,6 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: P
 const position = (weekday: number) => (weekday + 6) % 7;
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
-/** The same product on the following / previous week's sheet, and what was really produced. */
-export interface SuggestContext {
-  nextWeek?: ProductWeek;
-  /** Actual production per weekday of this week. Replaces the planner's "Plan" for earlier days. */
-  produced?: Partial<Record<number, number>>;
-}
-
 /** Stock at the end of a week: start + (plan - orders) over every day (the sheet's last Saldo). */
 export function weekEndStock(p: ProductWeek): number {
   return p.startStock + WEEK_ORDER.reduce((s, d) => s + (p.days[d]?.plan ?? 0) - (p.days[d]?.orders ?? 0), 0);
@@ -215,50 +238,6 @@ export function startStockOf(p: ProductWeek, previous?: ProductWeek): number {
   return weekEndStock(previous);
 }
 
-/**
- * Suggested production for one product on `weekday`:
- *
- *   expected stock = start stock + (production - orders) for each earlier day this week
- *   need           = orders that day + orders in the next `lookaheadDays` days
- *                    (continuing on next week's sheet after Sunday)
- *   suggestion     = need - expected stock, never below 0
- *
- * "production" for an earlier day is the actual production if it was recorded
- * (ctx.produced), otherwise the planner's "Plan" number.
- */
-export function suggest(p: ProductWeek, weekday: number, lookaheadDays: number, ctx: SuggestContext = {}): Omit<PlanItem, "id" | "product" | "quantity" | "info"> {
-  const pos = position(weekday);
-  let stock = p.startStock;
-  for (const d of WEEK_ORDER.slice(0, pos)) stock += (ctx.produced?.[d] ?? p.days[d]?.plan ?? 0) - (p.days[d]?.orders ?? 0);
-  const orders = p.days[weekday]?.orders ?? 0;
-  let ordersAhead = 0;
-  for (let i = pos + 1; i <= pos + lookaheadDays; i++) {
-    ordersAhead += i < 7 ? (p.days[WEEK_ORDER[i]]?.orders ?? 0) : (ctx.nextWeek?.days[WEEK_ORDER[i - 7]]?.orders ?? 0);
-  }
-  const cartons = Math.max(0, Math.ceil(orders + ordersAhead - stock));
-  return { cartons, stock, orders, ordersAhead, plannerPlan: p.days[weekday]?.plan ?? 0 };
-}
-
-/** Start stock of a week: its own count, else roll forward from the nearest earlier week that has a count
- *  (`earlier[0]` = the week before, `earlier[1]` = two weeks before ...). A gap in the sheets stops the walk. */
-export function carriedStart(week: ProductWeek, earlier: (ProductWeek | undefined)[]): number {
-  if (week.startStockCounted) return week.startStock;
-  let n = 0;
-  while (n < earlier.length && earlier[n] && !earlier[n]!.startStockCounted) n++;
-  if (!earlier[n]) return n === 0 ? week.startStock : weekChainEnd(earlier.slice(0, n));
-  return weekChainEnd(earlier.slice(0, n + 1));
-}
-
-/** End stock after rolling through weeks given nearest-first; the last one's start stock is the base. */
-function weekChainEnd(weeksNearestFirst: (ProductWeek | undefined)[]): number {
-  let stock = 0;
-  for (const w of [...weeksNearestFirst].reverse()) {
-    if (!w) continue;
-    stock = (w.startStockCounted ? w.startStock : stock) + WEEK_ORDER.reduce((s, d) => s + (w.days[d]?.plan ?? 0) - (w.days[d]?.orders ?? 0), 0);
-  }
-  return stock;
-}
-
 /** One line with the numbers behind a suggestion, in the UI language. The plan stores English; the UI calls this with its own language. */
 export function explainSuggestion(s: { cartons: number; stock: number; orders: number; ordersAhead: number }, lookaheadDays: number, lang: "en" | "sv" = "en"): string {
   const sv = lang === "sv";
@@ -268,17 +247,30 @@ export function explainSuggestion(s: { cartons: number; stock: number; orders: n
     : `Expected stock ${s.stock}; orders today ${s.orders}${ahead}; need ${s.orders + s.ordersAhead} - ${s.stock} = ${s.cartons}.`;
 }
 
-/** Full rule: pick the week's sheet, read it, suggest production for `planDate`, group by line.
- *  `infoFor` gives the product's register entry (its line, allergen ...).
- *  The next week's sheet is read for the look-ahead and the previous week's for the stock carried
- *  over; `actualProduction(productId, date)` gives recorded production for earlier days. */
+/** What the shared inventory calculation needs besides the sheets (all optional: the trial has no database). */
+export interface PlanInventoryData {
+  /** Recorded movements (counts, production completions, receipts ...). Recorded production replaces the planner's Plan. */
+  movements?: Movement[];
+  /** Saved product parameters (safety, batch size, capacity, reserve ...) by article number. */
+  params?: Record<string, ProductParams>;
+  /** The register's cartons per pallet by article number: production is rounded UP to whole pallets of this size. */
+  cartonCounts?: Record<string, number>;
+}
+
+/**
+ * Full rule: pick the week's sheet, read it, work out the production for `planDate`, group by line.
+ * The numbers come from the SAME calculation as the inventory view (computeInventory): available = on hand - reserve
+ * - reserved, position = available + incoming, net = max(0, target - position), production = net rounded UP to whole
+ * pallets (capacity caps in whole pallets). `lookaheadDays` N means a coverage of N + 1 days.
+ * `infoFor` gives the product's register entry (its line, allergen ...).
+ */
 export function planForDate(
   sheets: { name: string; rows: Cell[][] }[],
   planDate: string,
   infoFor: (p: ProductRef) => ProductInfo,
   lookaheadDays: number,
   quantityBasis: QuantityBasis = "suggestion",
-  actualProduction?: (productId: string, date: string) => number | undefined,
+  inventory: PlanInventoryData = {},
 ): PlanResult {
   const sheetName = weekSheetNames(planDate)[0];
   const sheet = findWeekSheet(sheets, planDate);
@@ -293,36 +285,61 @@ export function planForDate(
     problems.push({ kind: "day_missing", sheet: sheet.name, day: weekday });
   }
 
-  // Neighbouring weeks: look-ahead after Sunday and stock carried over from the week before.
-  const pos = position(weekday);
-  const neighbour = (offsetDays: number) => {
-    const found = findWeekSheet(sheets, addDays(planDate, offsetDays));
-    return found ? new Map(parseWeekSheet(found.name, found.rows).products.map((p) => [p.id, p])) : undefined;
-  };
-  const nextWeek = neighbour(7);
-  // Earlier weeks, nearest first (up to 8): stock carries through weeks that have no count.
-  const earlier = Array.from({ length: 8 }, (_, i) => neighbour(-7 * (i + 1)));
+  const calc = computeInventory({
+    sheets,
+    date: planDate,
+    movements: inventory.movements ?? [],
+    params: inventory.params ?? {},
+    defaultCoverageDays: lookaheadDays + 1,
+    horizonDays: 1,
+    cartonCounts: inventory.cartonCounts,
+    lang: "en",
+  });
+  const byId = new Map(calc.items.map((i) => [i.id, i]));
 
   const lines = LINES.map((line) => ({ line, items: [] as PlanItem[] }));
-  for (const week of parsed.products) {
-    const p = { ...week, startStock: carriedStart(week, earlier.map((m) => m?.get(week.id))) };
-    const produced: Partial<Record<number, number>> = {};
-    if (actualProduction) {
-      for (const d of WEEK_ORDER.slice(0, pos)) {
-        const actual = actualProduction(p.id, addDays(planDate, position(d) - pos));
-        if (actual !== undefined) produced[d] = actual;
-      }
-    }
-    const s = suggest(p, weekday, lookaheadDays, { nextWeek: nextWeek?.get(p.id), produced });
+  for (const p of parsed.products) {
+    const inv = byId.get(p.id);
+    if (!inv) continue;
+    const orders = inv.forecast.days[0]?.orders ?? 0;
+    const production = inv.recommended;
     // Only products to produce go on the plan (like the factory's PlayPlan).
-    const quantity = quantityBasis === "orders" ? s.orders : s.cartons;
+    const quantity = quantityBasis === "orders" ? orders : production;
     if (quantity === 0) continue;
     const info = infoFor(p);
     if (!info.line) {
       problems.push({ kind: "unknown_product", product: `${p.name} (${p.id})` });
       continue;
     }
-    lines[info.line - 1].items.push({ id: p.id, product: p.name, ...s, quantity, info, explanation: explainSuggestion(s, lookaheadDays) });
+    const item: PlanItem = {
+      id: p.id,
+      product: p.name,
+      cartons: production,
+      stock: inv.onHand,
+      orders,
+      ordersAhead: Math.max(0, inv.forecast.total - orders),
+      plannerPlan: p.days[weekday]?.plan ?? 0,
+      quantity,
+      info,
+      explanation: inv.explanation,
+      reserve: inv.reserve,
+      available: inv.available,
+      position: inv.position,
+      incoming: inv.incoming,
+      netRequirement: inv.netRequirement,
+      rounded: production,
+      pallets: inv.batches,
+      palletSize: inv.params.batchSize.value ?? 1,
+      batchSource: inv.params.batchSize.source,
+      assumed: inv.params.batchSize.assumed,
+      target: inv.target,
+      safety: inv.params.safety.value ?? 0,
+      forecast: inv.forecast.total,
+      forecastEstimated: inv.forecast.estimated,
+      coverageDays: inv.forecast.days.length,
+      capped: inv.capped,
+    };
+    lines[info.line - 1].items.push(item);
   }
 
   return {
@@ -333,6 +350,35 @@ export function planForDate(
     quantityBasis,
     problems,
   };
+}
+
+/**
+ * The explanation of a plan item in the UI language. New items (with the shared-calculation fields) get the reserve and
+ * pallet-aware text; old stored runs fall back to the old text.
+ */
+export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en" | "sv" = "en"): string {
+  if (item.netRequirement === undefined || item.rounded === undefined) return explainSuggestion(item, lookaheadDays, lang);
+  return explain(
+    {
+      position: item.position ?? item.stock,
+      onHand: item.stock,
+      reserved: 0,
+      reserve: item.reserve ?? 0,
+      available: item.available,
+      incoming: item.incoming ?? 0,
+      coverageDays: item.coverageDays ?? lookaheadDays + 1,
+      forecast: item.forecast ?? item.orders + item.ordersAhead,
+      forecastConfirmed: (item.forecast ?? item.orders + item.ordersAhead) - (item.forecastEstimated ?? 0),
+      forecastEstimated: item.forecastEstimated ?? 0,
+      safety: item.safety ?? 0,
+      target: item.target ?? 0,
+      net: item.netRequirement,
+      recommended: item.rounded,
+      batchSize: item.palletSize ?? 1,
+      capped: item.capped ?? false,
+    },
+    lang,
+  );
 }
 
 /** The sheet for the week containing `date`, if the workbook has it. */

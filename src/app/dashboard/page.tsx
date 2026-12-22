@@ -119,7 +119,7 @@ export default async function DashboardPage() {
         <p className="muted small">{tr.dProjectionDesc(projection.days)}</p>
         <ProjectionChart
           data={projection}
-          labels={{ title: tr.dProjection, description: tr.dProjectionDesc(projection.days), projected: tr.dProjected, date: tr.dDate, target: tr.dTarget }}
+          labels={{ scrollTable: tr.scrollTable, title: tr.dProjection, description: tr.dProjectionDesc(projection.days), projected: tr.dProjected, date: tr.dDate, target: tr.dTarget }}
         />
       </section>
 
@@ -127,7 +127,7 @@ export default async function DashboardPage() {
 
       <section className="card" aria-labelledby="all">
         <h2 id="all">{tr.dAllProducts}</h2>
-        <ScrollRegion label={tr.dAllProducts}>
+        <ScrollRegion label={tr.dAllProducts} suffix={tr.scrollTable}>
           <table>
             <thead>
               <tr>

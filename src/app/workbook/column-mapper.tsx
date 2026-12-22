@@ -17,16 +17,23 @@ async function readCandidates(sheet: string): Promise<Candidate[]> {
   const { default: readXlsxFile } = await import("read-excel-file/browser");
   const sheets = await readXlsxFile(file);
   const rows = (sheets.find((s) => s.sheet === sheet) ?? sheets[0])?.data ?? [];
+  // Only the header row is offered (never the data cells below it): the row that holds the known headers,
+  // else the first row with the most text cells.
+  const KNOWN = [/^artikelnr/i, /^artikel$/i, /^inv\.?\s*jeeves/i];
+  const top = rows.slice(0, 12);
+  let headerIdx = top.findIndex((r) => r.some((c) => typeof c === "string" && KNOWN.some((k) => k.test(c.trim()))));
+  if (headerIdx < 0) {
+    const counts = top.map((r) => r.filter((c) => typeof c === "string" && c.trim()).length);
+    headerIdx = Math.max(0, counts.indexOf(Math.max(...counts)));
+  }
   const seen = new Set<string>();
   const out: Candidate[] = [];
-  for (const row of rows.slice(0, 12)) {
-    row.forEach((cell, col) => {
-      const text = typeof cell === "string" ? cell.trim() : "";
-      if (!text || text.length > 60 || seen.has(text.toLowerCase())) return;
-      seen.add(text.toLowerCase());
-      out.push({ label: text, value: col });
-    });
-  }
+  (top[headerIdx] ?? []).forEach((cell, col) => {
+    const text = typeof cell === "string" ? cell.trim() : "";
+    if (!text || text.length > 60 || seen.has(text.toLowerCase())) return;
+    seen.add(text.toLowerCase());
+    out.push({ label: text, value: col });
+  });
   return out.slice(0, 150);
 }
 
@@ -58,7 +65,7 @@ export function ColumnMapper({ missing, sheet, tr, busy, onApply }: { missing: s
           {fields.map((f) => (
             <label key={f}>
               {tr.wbMapFields[f]}
-              <select value={choice[f] ?? ""} onChange={(e) => setChoice({ ...choice, [f]: e.target.value })}>
+              <select aria-label={tr.wbMapFields[f]} value={choice[f] ?? ""} onChange={(e) => setChoice({ ...choice, [f]: e.target.value })}>
                 <option value="">{tr.wbMapChoose}</option>
                 {cands.map((c) => <option key={`${c.value}-${c.label}`} value={String(c.value)}>{c.label} ({tr.wbMapColumn.replace("{n}", String(Number(c.value) + 1))})</option>)}
               </select>

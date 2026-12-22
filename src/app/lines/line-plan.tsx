@@ -15,6 +15,8 @@ import { SideCard } from "../components/SideCard";
 import { Tabs } from "../components/Tabs";
 import { IconChevron } from "../components/icons";
 import { fmt } from "../format";
+import { sanitizeSettings } from "@/lib/settings-validation";
+import { IconEdit } from "../components/icons";
 import { useSettings } from "../settings-store";
 import type { PlanSource } from "../plan-session";
 
@@ -26,6 +28,9 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
   const [shift, setShift] = useState<ShiftName>("day");
   const [selected, setSelected] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [fpError, setFpError] = useState(false);
   const { plan } = src;
   const planDate = plan?.date ?? date ?? "";
 
@@ -68,6 +73,28 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
     setNote(tr.lnSequenceDone);
   }
 
+  function startEdit(i: PlanItem) {
+    setSelected(i.id);
+    setEditingId(i.id);
+    setDraft(i.overridden ? String(i.quantity ?? i.cartons) : "");
+    setFpError(false);
+  }
+  /** Save the planner's final quantity; an empty value removes the override. Same rules as the server (sanitizeSettings). */
+  function saveEdit(i: PlanItem) {
+    const text = draft.trim();
+    const others = (settings.finalQuantities ?? []).filter((f) => !(f.date === planDate && f.productId === i.id));
+    if (text === "") { setSettings({ ...settings, finalQuantities: others }); setEditingId(null); return; }
+    const n = /^\d+$/.test(text) ? Number(text) : NaN;
+    const next = { ...settings, finalQuantities: [...others, { date: planDate, productId: i.id, quantity: n }] };
+    if (!Number.isInteger(n) || sanitizeSettings(next).errors.length > 0) { setFpError(true); return; }
+    setSettings(next);
+    setEditingId(null);
+  }
+  function resetEdit(i: PlanItem) {
+    setSettings({ ...settings, finalQuantities: (settings.finalQuantities ?? []).filter((f) => !(f.date === planDate && f.productId === i.id)) });
+    setEditingId(null);
+  }
+
   const total = items.reduce((a, i) => a + (i.quantity ?? i.cartons), 0);
   const names = new Map(items.map((i) => [i.id, i.product]));
 
@@ -96,13 +123,14 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
                     </select>
                   </label>
                 )}
+                {items.length > 0 && <button type="button" className="secondary small-btn" disabled={src.busy} onClick={() => startEdit(items.find((x) => x.id === selected) ?? items[0])}><IconEdit size={14} />{tr.fpEdit}</button>}
                 {order.length > 1 && <button type="button" className="secondary small-btn" disabled={src.busy} onClick={sequence}>{tr.lnSequence}</button>}
               </div>
               {note && <p className="muted small" role="status">{note}</p>}
               {ls && (ls.over || ls.warning === "over_capacity") && <div className="alert warn" role="alert">{tr.shOverWarn.replace("{n}", fmt(ls.overBy ?? 0))}</div>}
 
               {items.length === 0 ? <p className="muted">{tr.lnNoItems}</p> : (
-                <DataTable caption={`${tr.lineNames[ls!.line]} – ${activeShift === "day" ? tr.shDay : tr.shEvening}`}>
+                <DataTable suffix={tr.scrollTable} caption={`${tr.lineNames[ls!.line]} – ${activeShift === "day" ? tr.shDay : tr.shEvening}`}>
                   <thead>
                     <tr>
                       <th scope="col">{tr.lnColProduct}</th>
@@ -126,11 +154,29 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
                           </th>
                           <td className={`num plain${(i.available ?? 0) < 0 ? " negative" : ""}`}>{i.available ?? i.stock}{(i.available ?? 0) < 0 && <span className="sr-only"> ({tr.pvNegative})</span>}</td>
                           <td className="num plain">{i.forecast ?? i.orders}</td>
-                          <td className="num plain">{i.rounded ?? i.cartons}</td>
-                          <td className="num">{i.quantity ?? i.cartons}</td>
+                          <td className="num plain">{i.suggested ?? i.rounded ?? i.cartons}</td>
+                          <td className="num final-cell">
+                            {editingId === i.id ? (
+                              <div className="final-edit">
+                                <input
+                                  type="text" inputMode="numeric" autoFocus value={draft}
+                                  aria-label={tr.fpLabel.replace("{product}", i.product)} aria-invalid={fpError ? true : undefined} aria-describedby={`fp-hint-${i.id}`}
+                                  onChange={(e) => { setDraft(e.target.value); setFpError(false); }}
+                                  onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEditingId(null); } else if (e.key === "Enter") { e.preventDefault(); saveEdit(i); } }}
+                                />
+                                <span className="final-actions">
+                                  <button type="button" className="small-btn" onClick={() => saveEdit(i)}>{tr.fpSave}</button>
+                                  <button type="button" className="secondary small-btn" onClick={() => resetEdit(i)}>{tr.fpReset}</button>
+                                  <button type="button" className="secondary small-btn" onClick={() => setEditingId(null)}>{tr.fpCancel}</button>
+                                </span>
+                                <span id={`fp-hint-${i.id}`} className={fpError ? "cell-msg" : "muted small"} role={fpError ? "alert" : undefined}>{fpError ? tr.fpInvalid : tr.fpHint}</span>
+                              </div>
+                            ) : (i.quantity ?? i.cartons)}
+                          </td>
                           <td className="decision">
-                            {i.addedFromSuggestion ? <Chip tone="neutral">{tr.lnDecAdded}</Chip> : (i.quantity ?? i.cartons) === 0 ? <Chip tone="neutral">{tr.lnDecCovered}</Chip> : i.assumed ? <Chip tone="orange" title={tr.dAssumedHelp}>{tr.lnDecReview}</Chip> : <Chip tone="green">{tr.lnDecSuggested}</Chip>}
+                            {i.overridden ? <><Chip tone="neutral">{tr.fpChanged}</Chip> {i.difference !== undefined && <span className="small muted">{tr.fpDifference.replace("{n}", `${i.difference > 0 ? "+" : ""}${i.difference}`)}</span>}</> : i.addedFromSuggestion ? <Chip tone="neutral">{tr.lnDecAdded}</Chip> : (i.quantity ?? i.cartons) === 0 ? <Chip tone="neutral">{tr.lnDecCovered}</Chip> : i.assumed ? <Chip tone="orange" title={tr.dAssumedHelp}>{tr.lnDecReview}</Chip> : <Chip tone="green">{tr.lnDecSuggested}</Chip>}
                             {twoShifts && <button type="button" className="secondary small-btn" disabled={src.busy} onClick={() => move(i, activeShift === "day" ? "evening" : "day")}>{activeShift === "day" ? tr.shMoveToEvening : tr.shMoveToDay}<span className="sr-only"> {i.product}</span></button>}
+                            <button type="button" className="secondary small-btn" disabled={src.busy} onClick={() => startEdit(i)}>{tr.fpEdit}<span className="sr-only"> {i.product}</span></button>
                             {i.addedFromSuggestion && <button type="button" className="secondary small-btn" disabled={src.busy} onClick={() => remove(i)}>{tr.shRemove}<span className="sr-only"> {i.product}</span></button>}
                           </td>
                           <td><button type="button" className="icon-btn" onClick={() => setSelected(i.id)} aria-label={`${tr.lnDetails}: ${i.product}`}><IconChevron /></button></td>
@@ -177,6 +223,7 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
                 ]}
                 summary={item.explanation}
                 finalSay={tr.lnFinalSay}
+                action={<button type="button" className="secondary" onClick={() => startEdit(item)}><IconEdit />{tr.fpEdit}</button>}
               />
             ) : (
               <SideCard title={tr.lnWhyNone}><p className="muted">{tr.lnSelectRow}</p></SideCard>

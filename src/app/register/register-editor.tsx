@@ -113,6 +113,7 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
         <DataGrid
           idPrefix="reg"
           caption={tr.regTitle}
+          suffix={tr.scrollTable}
           columns={columns}
           rows={gridRows}
           errors={errors}

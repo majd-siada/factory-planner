@@ -29,6 +29,7 @@ export function normalizeSettings(input: unknown): AppSettings {
     adjustments: Array.isArray(o.adjustments) ? o.adjustments : [],
     shiftMoves: Array.isArray(o.shiftMoves) ? o.shiftMoves : [],
     allergenOrderOverrides: Array.isArray(o.allergenOrderOverrides) ? o.allergenOrderOverrides : [],
+    finalQuantities: Array.isArray(o.finalQuantities) ? o.finalQuantities : [],
   };
 }
 

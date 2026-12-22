@@ -78,7 +78,7 @@ export function OverviewView({ tr, lang, trial, date, hasRun = true, sourceLabel
         <KpiTile tint="blue" icon={<IconBox />} label={tr.ovExcess} value={kpi?.excessDays.count ?? "–"} caption={kpi ? tr.ovExcessCap.replace("{n}", String(kpi.excessDays.count)) : undefined} />
         <KpiTile tint="green" icon={<IconCheck />} label={tr.ovPlannedVsNeed} value={kpi ? planned : "–"} unit={kpi ? `/ ${required} ${tr.cartons.toLowerCase()}` : undefined} tone="healthy" caption={kpi && required > 0 ? undefined : undefined} />
         <KpiTile tint="purple" icon={<IconTarget />} label={tr.ovNotProduced} value={kpi?.notProducedCartons.total ?? "–"} unit={tr.cartons.toLowerCase()} tone={(kpi?.notProducedCartons.total ?? 0) > 0 ? "risk" : "neutral"} caption={kpi ? tr.ovNotProducedCap : undefined} />
-        <KpiTile tint="green" icon={<IconKpi />} label={tr.ovAccuracy} value={kpi?.forecastAccuracy.wape == null ? "–" : `${Math.round(kpi.forecastAccuracy.wape * 10) / 10} %`} tone="healthy" caption={kpi ? tr.ovAccuracyCap : undefined} />
+        <KpiTile tint="green" icon={<IconKpi />} label={tr.ovAccuracyTitle} value={kpi?.forecastAccuracy.accuracyPct == null ? "–" : `${kpi.forecastAccuracy.accuracyPct}`} unit={kpi?.forecastAccuracy.accuracyPct == null ? undefined : "%"} tone="healthy" caption={kpi ? tr.ovAccuracyCap2 : undefined} />
       </div>
       {ready && !kpi && <p className="muted small" role="status">{kpiBusy ? tr.ovKpiLoading : tr.ovKpiNeedsFile}</p>}
 

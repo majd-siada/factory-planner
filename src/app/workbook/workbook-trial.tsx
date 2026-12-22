@@ -47,6 +47,7 @@ export function WorkbookTrial({ tr, lang }: { tr: TrialLabels; lang: Lang }) {
   const detail = plan?.problemsDetail ?? [];
   const missingColumns = [...new Set(detail.flatMap((p) => (p.kind === "header_missing" ? [p.column] : [])))];
   const missingSheet = (detail.find((p) => p.kind === "header_missing") as { sheet?: string } | undefined)?.sheet ?? plan?.sheet?.name ?? "";
+  const mappedFields = (() => { try { return Object.keys(JSON.parse(readStoredFields()?.columnMap ?? "{}")); } catch { return []; } })();
   const invalidValues = detail.filter((p) => p.kind === "invalid_number").length;
   const flags = (plan?.registerCheck?.unknown.length ?? 0) + (plan?.registerCheck?.incomplete.length ?? 0);
 
@@ -105,6 +106,7 @@ export function WorkbookTrial({ tr, lang }: { tr: TrialLabels; lang: Lang }) {
             {plan.sheet && <p>{plan.sheet.found ? tr.wbSheetFound.replace("{sheet}", plan.sheet.name) : tr.wbSheetMissingState.replace("{sheet}", plan.sheet.name)}</p>}
             {missingColumns.length > 0 && <p><strong>{tr.wbMissingColumnsList}</strong> {missingColumns.map((c) => `\u201d${c}\u201d`).join(", ")}</p>}
             <p className="muted small">{problems.length === 0 && !sheetMissing ? tr.wbColumnsOk : tr.wbMissingColumnsNote}</p>
+            {mappedFields.length > 0 && <p className="small">{tr.wbMapManual.replace("{fields}", mappedFields.map((f) => tr.wbMapFields[f] ?? f).join(", "))}</p>}
             {missingColumns.length > 0 && (
               <ColumnMapper
                 missing={missingColumns} sheet={missingSheet} tr={tr} busy={busy}

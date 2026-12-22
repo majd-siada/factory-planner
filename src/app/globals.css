@@ -322,3 +322,5 @@ td.decision { display: table-cell; min-width: 150px; } td.decision > * { margin:
 .lang-select select { border: 0; background: transparent; padding: 6px 4px; font-weight: 600; color: var(--ink); min-height: 36px; }
 .final-edit { display: grid; gap: 6px; justify-items: end; min-width: 190px; } .final-edit input { width: 8em; text-align: right; font-weight: 700; } .final-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .explain-panel > button { margin-top: 6px; }
+/* Date, time and file inputs focus an inner part in the browser: draw the ring on the whole control. */
+input[type="date"]:focus-within, input[type="time"]:focus-within, input[type="file"]:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }

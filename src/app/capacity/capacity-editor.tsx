@@ -23,7 +23,7 @@ import { AdjustmentsEditor } from "./adjustments-editor";
 
 export function CapacityEditor({ tr, lang, trial, date, hasRun = true }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string; hasRun?: boolean }) {
   const [settings, setSettings] = useSettings();
-  const src = usePlanSource({ trial, lang, date, tr });
+  const src = usePlanSource({ trial, lang, date, tr, enabled: hasRun });
   const { plan } = src;
   const planDate = plan?.date ?? date ?? "";
   const shifts: LineShifts[] = [...(plan?.shifts ?? [])].sort((a, b) => a.line - b.line);

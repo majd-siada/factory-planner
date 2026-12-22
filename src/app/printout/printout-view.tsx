@@ -11,8 +11,8 @@ import { IconDownload } from "../components/icons";
 import { downloadLivePdf, downloadTrialPdf, usePlanSource } from "../plan-session";
 import type { PlanFailure } from "../plan-types";
 
-export function PrintoutView({ tr, lang, trial, date }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string }) {
-  const src = usePlanSource({ trial, lang, date, tr });
+export function PrintoutView({ tr, lang, trial, date, hasRun = true }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string; hasRun?: boolean }) {
+  const src = usePlanSource({ trial, lang, date, tr, enabled: hasRun });
   const { plan } = src;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<PlanFailure | null>(null);

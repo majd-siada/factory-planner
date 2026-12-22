@@ -163,7 +163,7 @@ export interface PlanSource {
  * trial: the stored plan; remade automatically when the settings changed since it was made.
  * normal: asks POST /api/plan (stateless) for `date` with the browser's settings.
  */
-export function usePlanSource({ trial, lang, date, tr }: { trial: boolean; lang: string; date?: string; tr: TrialLabels }): PlanSource {
+export function usePlanSource({ trial, lang, date, tr, enabled = true }: { trial: boolean; lang: string; date?: string; tr: TrialLabels; enabled?: boolean }): PlanSource {
   const [settings] = useSettings();
   const settingsKey = JSON.stringify(settings);
   const stored = useStoredPlan();
@@ -191,9 +191,9 @@ export function usePlanSource({ trial, lang, date, tr }: { trial: boolean; lang:
 
   useEffect(() => {
     if (trial) { void hasStoredFile().then(setFileKnown); return; }
-    void replan();
+    if (enabled) void replan(); // normal mode without a stored run: no plan is shown (one source of truth with the workbook page)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trial, lang, date, settingsKey]);
+  }, [trial, lang, date, settingsKey, enabled]);
 
   // Trial: the settings changed after the plan was made -> make it again from the stored workbook.
   useEffect(() => {
@@ -203,5 +203,5 @@ export function usePlanSource({ trial, lang, date, tr }: { trial: boolean; lang:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trial, settingsKey, fileKnown, stored]);
 
-  return { plan: trial ? stored : livePlan, busy, error, empty: trial && !stored, replan };
+  return { plan: trial ? stored : enabled ? livePlan : null, busy, error, empty: (trial && !stored) || (!trial && !enabled), replan };
 }

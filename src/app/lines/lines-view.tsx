@@ -23,7 +23,7 @@ import { usePlanSource } from "../plan-session";
 const key = (i: PlanItem) => i.id;
 
 export function LinesView({ tr, lang, trial, date, hasRun = true }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string; hasRun?: boolean }) {
-  const src = usePlanSource({ trial, lang, date, tr });
+  const src = usePlanSource({ trial, lang, date, tr, enabled: hasRun });
   const [settings, setSettings] = useSettings();
   const [line, setLine] = useState<number>(1);
   const [shift, setShift] = useState<ShiftName>("day");
@@ -85,7 +85,7 @@ export function LinesView({ tr, lang, trial, date, hasRun = true }: { tr: TrialL
       />
       {src.error && <div className="alert error" role="alert">{src.error.message}</div>}
       {!plan ? (
-        <section className="card"><p className="muted">{src.empty ? tr.lnUploadFirst : tr.lnNoPlan}</p>{src.empty && <Link href="/workbook" className="btn">{tr.navWorkbook}</Link>}</section>
+        <section className="card"><p className="muted">{trial ? tr.lnUploadFirst : tr.lnNoPlan}</p><Link href="/workbook" className="btn">{tr.navWorkbook}</Link></section>
       ) : (
         <div className="split">
           <div className="split-main">
@@ -126,7 +126,7 @@ export function LinesView({ tr, lang, trial, date, hasRun = true }: { tr: TrialL
                   </thead>
                   {groups.map((g) => (
                     <tbody key={g.name}>
-                      <GroupRow colSpan={7} name={g.name === "–" ? tr.lnNoGroup : g.name} count={tr.lnProducts.replace("{n}", String(g.rows.length))} />
+                      <GroupRow colSpan={7} name={g.name === "–" ? tr.lnNoGroup : g.name} count={(g.rows.length === 1 ? tr.lnProduct : tr.lnProducts).replace("{n}", String(g.rows.length))} />
                       {g.rows.map((i) => (
                         <tr key={key(i)} className={selected === i.id ? "selected" : undefined}>
                           <th scope="row">

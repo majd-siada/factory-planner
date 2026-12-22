@@ -18,7 +18,7 @@ import { usePlanSource } from "../plan-session";
 const DAYS = 28;
 
 export function OverviewView({ tr, lang, trial, date, hasRun = true }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string; hasRun?: boolean }) {
-  const src = usePlanSource({ trial, lang, date, tr });
+  const src = usePlanSource({ trial, lang, date, tr, enabled: hasRun });
   const { plan } = src;
   const to = plan?.date ?? date ?? factoryNow().date;
   const from = addDays(to, -DAYS);

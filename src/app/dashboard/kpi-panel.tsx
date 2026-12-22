@@ -8,6 +8,8 @@ import { ScrollRegion } from "../components/ScrollRegion";
 import { LINE_IDS, type KpiResult, type LineId, type SettingsError } from "@/lib/settings-types";
 import { describeSettingsErrors } from "../settings-errors";
 import { readSettings } from "../settings-store";
+import { runLocal } from "../local/client";
+import { hasStoredFile } from "../plan-session";
 import { readTrialRegister } from "../register/trial-register";
 
 type Props = { tr: TrialLabels; lang: string; trial: boolean; defaultFrom: string; defaultTo: string };
@@ -23,19 +25,25 @@ export function KpiPanel({ tr, lang, trial, defaultFrom, defaultTo }: Props) {
 
   async function load(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const form = e.currentTarget;
-    const data = new FormData();
-    const file = (form.elements.namedItem("kpifile") as HTMLInputElement | null)?.files?.[0];
-    if (trial) {
-      if (!file) { setError(tr.kpiNoFile); return; }
-      data.set("file", file);
-      data.set("register", JSON.stringify(readTrialRegister()));
-    }
-    data.set("from", from); data.set("to", to); data.set("lang", lang);
-    if (line) data.set("line", String(line));
-    data.set("settings", JSON.stringify(readSettings()));
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setErrorSettings(false);
     try {
+      if (trial) {
+        // Trial: the key figures are calculated in the browser from the workbook stored there. Nothing is uploaded.
+        if (!(await hasStoredFile())) { setError(tr.kpiNoFile); setKpi(null); return; }
+        const r = await runLocal<KpiResult>("kpi", { fields: {}, register: readTrialRegister(), settings: readSettings(), lang: lang === "en" ? "en" : "sv", query: { from, to, ...(line ? { line } : {}) } });
+        if (r.ok) { setKpi(r.value); return; }
+        const errs = (r.errors ?? []) as { path?: string; code: string }[];
+        const isSettings = r.status === 422 && errs.some((x) => x.path);
+        setError(isSettings ? describeSettingsErrors(errs.filter((x) => x.path).map((x) => ({ path: x.path!, code: x.code as SettingsError["code"] })), tr) : tr.uploadErrors[r.error ?? "unreadable"] ?? tr.uploadErrors.unreadable);
+        setErrorSettings(isSettings);
+        setKpi(null);
+        return;
+      }
+      // Normal mode: the server reads its configured order source.
+      const data = new FormData();
+      data.set("from", from); data.set("to", to); data.set("lang", lang);
+      if (line) data.set("line", String(line));
+      data.set("settings", JSON.stringify(readSettings()));
       const res = await fetch("/api/kpi", { method: "POST", body: data });
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { errors?: { path?: string; id?: string; code: string }[] } | null;
@@ -58,7 +66,6 @@ export function KpiPanel({ tr, lang, trial, defaultFrom, defaultTo }: Props) {
       <h2 id="kpi">{tr.kpiTitle}</h2>
       <p className="muted small">{tr.kpiIntro}</p>
       <form onSubmit={load} className="adj-form">
-        {trial && <label>{tr.orderFileLabel}<input type="file" name="kpifile" accept=".xlsx" /></label>}
         <label>{tr.kpiFrom}<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} required /></label>
         <label>{tr.kpiTo}<input type="date" value={to} onChange={(e) => setTo(e.target.value)} required /></label>
         <label>
@@ -70,7 +77,7 @@ export function KpiPanel({ tr, lang, trial, defaultFrom, defaultTo }: Props) {
         </label>
         <button type="submit" disabled={busy} aria-busy={busy}>{busy ? tr.working : tr.kpiUpload}</button>
       </form>
-      {error && <div className="alert error" role="alert">{error}{errorSettings && <> <a href="/capacity">{tr.navCapacity}</a></>}</div>}
+      {error && <div className="alert error" role="alert">{error}{errorSettings && <> <a href="/capacity">{tr.navCapacity}</a></>}{!errorSettings && error === tr.kpiNoFile && <> <a href="/workbook">{tr.navWorkbook}</a></>}</div>}
       {kpi && <KpiResults kpi={kpi} tr={tr} />}
     </section>
   );

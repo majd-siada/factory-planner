@@ -3,7 +3,7 @@
 // Used by the daily run and the trial. All the new PlanResult fields are optional.
 import { weekdayOf } from "./dates";
 import { chooseGroups } from "./groups";
-import { findWeekSheet, planForDate, weekSheetNames, type Cell, type PlanItem, type PlanResult, type ProductRef, type QuantityBasis } from "./planning";
+import { findWeekSheet, planForDate, type PlanInventoryData, weekSheetNames, type Cell, type PlanItem, type PlanResult, type ProductRef, type QuantityBasis } from "./planning";
 import type { ProductInfo, Register } from "./products";
 import { compareRegister } from "./register-check";
 import type { GroupOverrides } from "./register-types";
@@ -16,9 +16,9 @@ export function planWithRegister(
   quantityBasis: QuantityBasis,
   register: Register,
   overrides: GroupOverrides = {},
-  actualProduction?: (productId: string, date: string) => number | undefined,
+  inventory?: PlanInventoryData,
 ): PlanResult {
-  const base = planForDate(sheets, planDate, infoFor, lookaheadDays, quantityBasis, actualProduction);
+  const base = planForDate(sheets, planDate, infoFor, lookaheadDays, quantityBasis, inventory);
   const found = findWeekSheet(sheets, planDate);
   const extras = { date: planDate, weekday: weekdayOf(planDate), sheet: { name: found?.name.trim() ?? weekSheetNames(planDate)[0], found: !!found } };
   if (!found) return { ...base, ...extras };

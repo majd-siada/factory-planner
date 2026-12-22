@@ -88,6 +88,13 @@ const sv = {
   dStatusNames: { ok: "OK", reorder: "Under mål", excess: "Överskott", shortage: "Brist" } as Record<string, string>,
   dParamNames: { safety: "säkerhetslager", reserve: "reserv", minLevel: "minnivå", maxLevel: "maxnivå", batchSize: "batchstorlek", leadTimeDays: "ledtid", capacity: "kapacitet", coverageDays: "täckningsdagar" } as Record<string, string>,
   colWhy: "Förklaring",
+  pvReserve: "Reserv",
+  pvAvailable: "Tillgängligt",
+  pvNet: "Nettobehov",
+  pvRounded: "Avrundat till pallar",
+  pvPalletsOf: "{pallets} pallar × {size}",
+  pvPalletOf: "{pallets} pall × {size}",
+  pvNegative: "negativt",
   planFor: "Produktionsplan för",
   week: "vecka",
   createNow: "Skapa plan nu",
@@ -176,6 +183,7 @@ const sv = {
       case "day_missing": return `Fliken \u201d${p.sheet}\u201d har ingen kolumn \u201dPlan ${SV_DAYS[p.day]}\u201d.`;
       case "invalid_number": return `Rad ${p.row}, ${p.product}, kolumn \u201d${p.column}\u201d: \u201d${p.value}\u201d är inte ett giltigt antal kartonger (räknas som 0).`;
       case "unknown_product": return `${p.product}: ingen linje vald. Välj linje under Produkter & linjer.`;
+      case "duplicate_product": return `Blad ${p.sheet}: ${p.product} finns på flera rader. Bara den första planeras.`;
       case "columns_dropped": return `Blad ${p.sheet}: kolumnerna ${p.columns.map((c) => `\u201d${c}\u201d`).join(", ")} efter \u201d${p.after}\u201d lästes inte som kunder. Kontrollera orderfilen.`;
     }
   },
@@ -263,6 +271,13 @@ const en: Dict = {
   dStatusNames: { ok: "OK", reorder: "Below target", excess: "Excess", shortage: "Shortage" } as Record<string, string>,
   dParamNames: { safety: "safety stock", reserve: "reserve", minLevel: "min level", maxLevel: "max level", batchSize: "batch size", leadTimeDays: "lead time", capacity: "capacity", coverageDays: "coverage days" } as Record<string, string>,
   colWhy: "Why",
+  pvReserve: "Reserve",
+  pvAvailable: "Available",
+  pvNet: "Net requirement",
+  pvRounded: "Rounded to pallets",
+  pvPalletsOf: "{pallets} pallets × {size}",
+  pvPalletOf: "{pallets} pallet × {size}",
+  pvNegative: "negative",
   planFor: "Production plan for",
   week: "week",
   createNow: "Create plan now",
@@ -351,6 +366,7 @@ const en: Dict = {
       case "day_missing": return `The sheet \u201c${p.sheet}\u201d has no \u201cPlan ${SV_DAYS[p.day]}\u201d column.`;
       case "invalid_number": return `Row ${p.row}, ${p.product}, column \u201c${p.column}\u201d: \u201c${p.value}\u201d is not a valid number of cartons (counted as 0).`;
       case "unknown_product": return `${p.product}: no line chosen. Pick a line under Products & lines.`;
+      case "duplicate_product": return `Sheet ${p.sheet}: ${p.product} is on more than one row. Only the first is planned.`;
       case "columns_dropped": return `Sheet ${p.sheet}: the columns ${p.columns.map((c) => `\u201c${c}\u201d`).join(", ")} after \u201c${p.after}\u201d were not read as customers. Check the order file.`;
     }
   },

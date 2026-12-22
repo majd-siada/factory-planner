@@ -121,7 +121,7 @@ describe("QA review fixes", () => {
     const params = { "1": { safety: 0, minLevel: null, maxLevel: null, batchSize: 144, leadTimeDays: null, capacity: 60, coverageDays: 2, reserve: null } };
     const i = computeInventory({ ...base, params, sheets: [sheet("652", [{ ...A2, inv: 0 }])] }).items[0];
     expect(i.recommended).toBe(60);
-    expect(i.batches).toBe(0);
+    expect(i.batches).toBe(1); // one pallet started, cut to 60 cartons by capacity: a whole number, and no "n x 144" text
     expect(i.explanation).not.toContain("x 144");
   });
 });

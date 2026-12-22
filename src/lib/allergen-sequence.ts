@@ -44,9 +44,11 @@ export function sequenceByAllergen(items: PlanItem[], allergenOf: (i: PlanItem) 
   const ordered = sets.flatMap((s) => s.members);
   const changes = countChanges(ordered.map((x) => x.key));
   const before = countChanges(indexed.map((x) => x.key));
-  const sv = lang === "sv";
-  const explanation = sv
-    ? `${changes} allergenbyte (var ${before}): produkter med samma allergenuppsättning körs efter varandra, den som tar slut först börjar.`
-    : `${changes} allergen change${changes === 1 ? "" : "s"} (was ${before}): products with the same allergen set run one after the other, the set that runs out first starts.`;
-  return { order: ordered.map((x) => x.item.id), changes, before, explanation: sv && changes !== 1 ? explanation.replace("allergenbyte", "allergenbyten") : explanation };
+  return { order: ordered.map((x) => x.item.id), changes, before, explanation: explainAllergen(changes, before, lang) };
+}
+
+/** "1 allergen change (was 2): ..." in the UI language. */
+export function explainAllergen(changes: number, before: number, lang: "en" | "sv" = "en"): string {
+  if (lang === "sv") return `${changes} allergenbyte${changes === 1 ? "" : "n"} (var ${before}): produkter med samma allergenuppsättning körs efter varandra, den som tar slut först börjar.`;
+  return `${changes} allergen change${changes === 1 ? "" : "s"} (was ${before}): products with the same allergen set run one after the other, the set that runs out first starts.`;
 }

@@ -93,6 +93,8 @@ export interface AllergenOrder {
   evening: string[];
   /** Allergen changes between consecutive products, per shift. */
   changes: { day: number; evening: number };
+  /** Allergen changes in the order before sequencing, per shift. */
+  before: { day: number; evening: number };
   /** Plain-language reason (sv/en by request language). */
   explanation: string;
 }
@@ -106,6 +108,12 @@ export interface LineShifts {
   usedPallets: { day: number; evening: number };
   /** Over capacity: the quantity is NEVER dropped; the warning says how much is over. */
   over: boolean;
+  /** Pallets that do not fit (0 when not over). */
+  overBy: number;
+  /** Pallets per shift x shifts; null = not entered. */
+  capacityPallets: number | null;
+  /** "over_capacity" | "capacity_not_entered" | null (line 5 Hinkar is outside capacity: null). */
+  warning: "over_capacity" | "capacity_not_entered" | null;
   /** Pallets still free (0 when over or when capacity is not entered). */
   spare: number;
   /** SUGGESTIONS to use spare capacity (never added silently). */

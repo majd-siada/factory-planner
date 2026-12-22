@@ -189,3 +189,15 @@ describe("production completion supersedes manual production", () => {
     expect((await svc.createMovement({ productId: "100104", date: "2026-12-22", kind: "production", quantity: 5 })).status).toBe(201);
   });
 });
+
+
+describe("register cartons per pallet drive the rounding", () => {
+  it("GET /api/inventory rounds up to whole pallets of the register's cartonCount (batchSize setting cleared)", async () => {
+    await svc.updateParams({ productId: "100101", batchSize: null });
+    db.saveRegister({ "100101": { name: "Hummus Original", cartonCount: 144 } });
+    const r = await svc.inventoryResponse("2026-12-22");
+    const item = (r.body as { items: { id: string; params: { batchSize: Record<string, unknown> }; recommended: number }[] }).items.find((i) => i.id === "100101")!;
+    expect(item.params.batchSize).toEqual({ value: 144, assumed: false, source: "register" });
+    expect(item.recommended % 144).toBe(0);
+  });
+});

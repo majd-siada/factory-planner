@@ -9,7 +9,8 @@ export interface RegisterRow {
   id: string; // article number, digits only
   /** Any text, digits allowed (e.g. "Hummus Original 275gx6"): non-empty after trim, at most 120 characters. */
   name: string;
-  /** Cartons per pallet (non-negative whole number). Informational for now: NOT used for batch rounding yet. */
+  /** Cartons per pallet (non-negative whole number). Production is rounded UP to whole pallets of this size, counted in cartons;
+   *  empty = the data-derived batch size is used and flagged assumed. An explicit product_params batchSize still wins. */
   cartonCount?: number;
   allergen?: string;
   /** Strategic reserve in cartons (non-negative). Stored in product_params.reserve: the dashboard and the register share it. */

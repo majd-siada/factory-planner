@@ -146,9 +146,9 @@ describe("deriveDefaults", () => {
     expect(d.maxLevel).toBeGreaterThan(0);
 
     const r = resolveParams({ ...EMPTY_PARAMS, batchSize: 100, safety: 0 }, d);
-    expect(r.batchSize).toEqual({ value: 100, assumed: false });
-    expect(r.safety).toEqual({ value: 0, assumed: false }); // an explicit 0 is a setting, not "unset"
-    expect(r.leadTimeDays).toEqual({ value: 0, assumed: true });
+    expect(r.batchSize).toMatchObject({ value: 100, assumed: false });
+    expect(r.safety).toMatchObject({ value: 0, assumed: false }); // an explicit 0 is a setting, not "unset"
+    expect(r.leadTimeDays).toMatchObject({ value: 0, assumed: true });
     expect(r.maxLevel.assumed).toBe(true);
   });
 
@@ -170,10 +170,10 @@ describe("deriveDefaults", () => {
 describe("explain", () => {
   const base = { position: 120, onHand: 120, reserved: 0, incoming: 0, coverageDays: 2, forecast: 480, forecastConfirmed: 480, forecastEstimated: 0, safety: 90, target: 570, net: 450, recommended: 576, batchSize: 144, capped: false };
   it("states the numbers behind a recommendation", () => {
-    expect(explain(base)).toBe("Stock 120; orders next 2 days 480; safety 90; target 570; required 450 -> rounded to 576 (4 x 144).");
+    expect(explain(base)).toBe("Stock 120; orders next 2 days 480; safety 90; target 570; required 450 -> rounded to 576 = 4 pallets x 144.");
   });
   it("speaks Swedish too", () => {
-    expect(explain(base, "sv")).toBe("Lager 120; order kommande 2 dagar 480; säkerhetslager 90; mål 570; behov 450 -> avrundat till 576 (4 x 144).");
+    expect(explain(base, "sv")).toBe("Lager 120; order kommande 2 dagar 480; säkerhetslager 90; mål 570; behov 450 -> avrundat till 576 = 4 pallar x 144.");
     expect(explain({ ...base, net: 0, recommended: 0 }, "sv")).toContain("inget att producera");
   });
   it("shows the reserve in the stock line, in both languages", () => {
@@ -188,6 +188,6 @@ describe("explain", () => {
     const s = explain({ ...base, reserved: 10, incoming: 30, position: 140, forecastConfirmed: 400, forecastEstimated: 80, recommended: 432, capped: true, coverageDays: 1 });
     expect(s).toContain("on hand 120, reserve 0, reserved 10, incoming 30");
     expect(s).toContain("orders next 1 day 480 (400 confirmed, 80 estimated from history)");
-    expect(s).toContain("capped by capacity to 432 (3 x 144)");
+    expect(s).toContain("capped by capacity to 432 = 3 pallets x 144");
   });
 });

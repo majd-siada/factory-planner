@@ -69,6 +69,8 @@ export interface InventoryInput {
   lineFor?: (id: string, name: string) => number | null;
   /** Past weeks used for data-derived defaults. */
   lang?: ExplainLang;
+  /** The register's cartons per pallet by article number. Production is rounded UP to whole pallets of this size. */
+  cartonCounts?: Record<string, number>;
   historyWeeks?: number;
   /** Past weeks averaged to estimate days that are not filled in yet. */
   averageWeeks?: number;
@@ -170,6 +172,10 @@ export function computeInventory(input: InventoryInput): InventoryResult {
     const past = offsets.filter((o) => o < 0 && resolved.has(o)).map((o) => resolved.get(o)!);
     const saved = input.params[id] ?? EMPTY_PARAMS;
     const params = resolveParams(saved, deriveDefaults(past, input.defaultCoverageDays));
+    // Rule: round up to whole pallets of the register's cartons per pallet. An explicit batchSize setting wins; with no
+    // cartonCount the data-derived batch size stays (flagged assumed).
+    const pallet = input.cartonCounts?.[id];
+    if (saved.batchSize === null && pallet !== undefined && Number.isInteger(pallet) && pallet > 0) params.batchSize = { value: pallet, assumed: false, source: "register" };
     const coverage = Math.max(1, params.coverageDays.value ?? input.defaultCoverageDays);
     const safety = params.safety.value ?? 0;
     const batchSize = params.batchSize.value ?? 1;

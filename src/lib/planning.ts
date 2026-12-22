@@ -90,6 +90,8 @@ export interface PlanItem {
   forecastEstimated?: number; // part of `forecast` estimated from history
   coverageDays?: number;
   capped?: boolean; // production was capped by capacity
+  /** Set to "orders" when `quantity` is the day's orders (setting) instead of the calculated production. */
+  quantityBasis?: QuantityBasis;
 }
 
 /** What the PlayPlan quantity is based on. */
@@ -298,10 +300,14 @@ export function planForDate(
   const byId = new Map(calc.items.map((i) => [i.id, i]));
 
   const lines = LINES.map((line) => ({ line, items: [] as PlanItem[] }));
+  const seen = new Set<string>(); // an article number twice on one sheet is planned once
   for (const p of parsed.products) {
     const inv = byId.get(p.id);
-    if (!inv) continue;
-    const orders = inv.forecast.days[0]?.orders ?? 0;
+    if (!inv || seen.has(p.id)) continue;
+    seen.add(p.id);
+    // The day's confirmed orders from the sheet (a history estimate for an unfilled day is not an order), whole cartons.
+    const day = inv.forecast.days[0];
+    const orders = day?.source === "confirmed" ? Math.ceil(day.orders) : 0;
     const production = inv.recommended;
     // Only products to produce go on the plan (like the factory's PlayPlan).
     const quantity = quantityBasis === "orders" ? orders : production;
@@ -317,11 +323,11 @@ export function planForDate(
       cartons: production,
       stock: inv.onHand,
       orders,
-      ordersAhead: Math.max(0, inv.forecast.total - orders),
+      ordersAhead: Math.max(0, Math.ceil(inv.forecast.total - orders)),
       plannerPlan: p.days[weekday]?.plan ?? 0,
       quantity,
       info,
-      explanation: inv.explanation,
+      explanation: inv.explanation, // replaced below for the orders basis
       reserve: inv.reserve,
       available: inv.available,
       position: inv.position,
@@ -338,7 +344,9 @@ export function planForDate(
       forecastEstimated: inv.forecast.estimated,
       coverageDays: inv.forecast.days.length,
       capped: inv.capped,
+      ...(quantityBasis === "orders" ? { quantityBasis } : {}),
     };
+    if (quantityBasis === "orders") item.explanation = explainPlanItem(item, lookaheadDays, "en");
     lines[info.line - 1].items.push(item);
   }
 
@@ -358,7 +366,10 @@ export function planForDate(
  */
 export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en" | "sv" = "en"): string {
   if (item.netRequirement === undefined || item.rounded === undefined) return explainSuggestion(item, lookaheadDays, lang);
-  return explain(
+  // With the "orders" basis the PlayPlan quantity is the day's orders, not the calculated production.
+  const ordersBasis = item.quantityBasis === "orders";
+  const basis = ordersBasis ? (lang === "sv" ? `På PlayPlan: dagens order ${item.quantity} (inställning). Beräknad produktion: ` : `On the PlayPlan: today's orders ${item.quantity} (setting). Calculated production: `) : "";
+  const text = explain(
     {
       position: item.position ?? item.stock,
       onHand: item.stock,
@@ -379,6 +390,9 @@ export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en
     },
     lang,
   );
+  if (!ordersBasis) return text;
+  // the row is on the plan because of the orders setting, so do not say there is nothing to produce
+  return basis + text.replace("Stock covers the target: nothing to produce.", "Stock covers the target; no production is calculated.").replace("Lagret täcker målet: inget att producera.", "Lagret täcker målet; ingen produktion beräknas.");
 }
 
 /** The sheet for the week containing `date`, if the workbook has it. */

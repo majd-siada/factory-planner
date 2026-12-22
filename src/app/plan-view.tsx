@@ -1,20 +1,7 @@
 // The plan tables. Plain component, used by the normal home page (server) and
 // by the trial upload page (browser).
-import type { Line, PlanItem as EngineItem } from "@/lib/planning";
+import type { Line, PlanItem } from "@/lib/planning";
 import { formatQuantity } from "@/lib/products";
-
-/** Numbers the engine adds per row. All optional: plans stored before they existed lack them. */
-export interface PlanItemExtras {
-  reserve?: number;
-  available?: number; // may be negative
-  netRequirement?: number;
-  rounded?: number; // cartons after pallet rounding
-  pallets?: number;
-  palletSize?: number;
-  batchSource?: "setting" | "register" | "default";
-  assumed?: boolean; // the pallet size is a default: show "assumed, confirm"
-}
-type PlanItem = EngineItem & PlanItemExtras;
 
 export interface PlanViewLabels {
   pvReserve: string; pvAvailable: string; pvNet: string; pvRounded: string; pvPalletsOf: string; pvNegative: string; dAssumed: string; dAssumedHelp: string;
@@ -41,8 +28,8 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
   ruleText: string;
   labels: PlanViewLabels;
 }) {
-  const all = lines.flatMap(({ items }) => items as PlanItem[]);
-  const has = (k: keyof PlanItemExtras) => all.some((i) => i[k] !== undefined);
+  const all = lines.flatMap(({ items }) => items);
+  const has = (k: keyof PlanItem) => all.some((i) => i[k] !== undefined);
   const withReserve = has("reserve"), withAvail = has("available"), withNet = has("netRequirement"), withRounded = has("rounded");
   const withWhy = lines.some(({ items }) => items.some((i) => i.explanation));
   return (
@@ -80,7 +67,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                   </tr>
                 </thead>
                 <tbody>
-                  {(items as PlanItem[]).map((i) => (
+                  {items.map((i) => (
                     <tr key={i.id}>
                       <td>{i.product} <span className="muted small">{i.id}</span></td>
                       <td className={`num plain${i.stock < 0 ? " negative" : ""}`}>{i.stock}</td>

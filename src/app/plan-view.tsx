@@ -84,7 +84,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                       {withRounded && (
                         <td className="num plain">
                           {i.rounded ?? "–"}
-                          {i.pallets !== undefined && i.palletSize !== undefined && (
+                          {i.pallets !== undefined && i.palletSize !== undefined && i.palletSize > 1 && (
                             <span className="small muted block">{(i.pallets === 1 ? tr.pvPalletOf : tr.pvPalletsOf).replace("{pallets}", String(i.pallets)).replace("{size}", String(i.palletSize))}</span>
                           )}
                           {i.assumed && <span className="badge assumed" title={tr.dAssumedHelp}>{tr.dAssumed}</span>}

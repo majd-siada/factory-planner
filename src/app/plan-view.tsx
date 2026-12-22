@@ -74,7 +74,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr, 
                 <tbody>
                   {items.map((i) => (
                     <tr key={i.id}>
-                      <td>{i.product} <span className="muted small">{i.id}</span>{(badges?.[i.id] ?? []).map((b) => <span key={b} className="badge adjustment">{b}</span>)}</td>
+                      <td>{i.product} <span className="muted small">{i.id}</span>{(badges?.[i.id] ?? i.adjustments ?? []).map((b) => <span key={b} className="badge adjustment">{b}</span>)}</td>
                       <td className={`num plain${i.stock < 0 ? " negative" : ""}`}>{i.stock}</td>
                       {withReserve && <td className="num plain">{i.reserve ?? "–"}</td>}
                       {withAvail && (

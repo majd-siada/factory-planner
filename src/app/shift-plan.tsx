@@ -33,11 +33,11 @@ export function ShiftPlan({ shifts, labels: tr, onMove, onReorder, badges, busy 
             <h2 id={`shifts-${ls.line}`}>{ls.line} – {tr.lineNames[ls.line]}</h2>
             {ls.line !== 5 && (
               <p className="small muted">
-                {ls.palletsPerShift === null ? <span className="badge assumed">{tr.capNotEntered}</span> : tr.shPalletsLine.replace("{used}", String(ls.usedPallets.day + ls.usedPallets.evening)).replace("{cap}", String(ls.palletsPerShift * ls.count))}
+                {ls.palletsPerShift === null || ls.warning === "capacity_not_entered" ? <span className="badge assumed">{tr.capNotEntered}</span> : tr.shPalletsLine.replace("{used}", String(ls.usedPallets.day + ls.usedPallets.evening)).replace("{cap}", String(ls.capacityPallets ?? (ls.palletsPerShift ?? 0) * ls.count))}
                 {ls.explanation && <> · {ls.explanation}</>}
               </p>
             )}
-            {ls.over && <div className="alert warn" role="alert">{tr.shOverWarn}</div>}
+            {(ls.over || ls.warning === "over_capacity") && <div className="alert warn" role="alert">{tr.shOverWarn.replace("{n}", String(ls.overBy ?? 0))}</div>}
             {sections.map(({ shift, title, items }) => {
               const order = shift === "day" ? ls.allergenOrder.day : ls.allergenOrder.evening;
               const changes = shift === "day" ? ls.allergenOrder.changes.day : ls.allergenOrder.changes.evening;

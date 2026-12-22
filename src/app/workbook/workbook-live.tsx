@@ -17,6 +17,9 @@ export function WorkbookLive({ tr }: { tr: ReturnType<typeof t>; lang: Lang }) {
   const run = latestPlanRun();
   const week = run ? isoWeek(run.planDate) : isoWeek(factoryNow().date);
   const problems = run?.result?.problems.map((p) => tr.problem(p)) ?? [];
+  const typed = run?.result?.problems ?? [];
+  const missingColumns = [...new Set(typed.flatMap((p) => (p.kind === "header_missing" ? [p.column] : [])))];
+  const invalidValues = typed.filter((p) => p.kind === "invalid_number").length;
   const flags = (run?.result?.registerCheck?.unknown.length ?? 0) + (run?.result?.registerCheck?.incomplete.length ?? 0);
   const ok = run?.status === "ok";
   return (
@@ -42,8 +45,15 @@ export function WorkbookLive({ tr }: { tr: ReturnType<typeof t>; lang: Lang }) {
       </section>
 
       <section className="card" aria-labelledby="wb2">
-        <div className="panel-title"><h2 id="wb2">2. {tr.wbSteps[1]}</h2>{run && <Chip tone={problems.length || run.status === "error" ? "orange" : "green"}>{problems.length || run.status === "error" ? tr.wbWarnings : tr.wbReady}</Chip>}</div>
+        <div className="panel-title"><h2 id="wb2">2. {tr.wbSteps[1]}</h2>{run && (
+          <span className="chips">
+            {missingColumns.length > 0 && <Chip tone="orange">{tr.wbStateMissing}</Chip>}
+            {invalidValues > 0 && <Chip tone="orange">{tr.wbStateInvalid}</Chip>}
+            {missingColumns.length === 0 && invalidValues === 0 && <Chip tone={problems.length || run.status === "error" ? "orange" : "green"}>{problems.length || run.status === "error" ? tr.wbWarnings : tr.wbReady}</Chip>}
+          </span>
+        )}</div>
         {run?.status === "error" && <div className="alert error" role="alert"><strong>{tr.runFailed}:</strong> {run.error}</div>}
+        {missingColumns.length > 0 && <p><strong>{tr.wbMissingColumnsList}</strong> {missingColumns.map((c) => `\u201d${c}\u201d`).join(", ")}</p>}
         {run && run.status === "ok" && <p className="muted small">{problems.length === 0 ? tr.wbColumnsOk : tr.wbMissingColumnsNote}</p>}
         {problems.length > 0 && (<><h3>{tr.wbProblemsTitle}</h3><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul></>)}
         {!run && <p className="muted">{tr.noPlanYet}</p>}

@@ -25,6 +25,7 @@ export function writeTrialRegister(rows: RegisterRow[]) {
 
 /** Products on the latest uploaded sheet, so the register page has a row for each (also those not yet saved). */
 export function rememberProducts(products: { id: string; name: string }[]) {
+  if (products.length === 0) return; // a sheet-less date must not wipe the product list
   try { localStorage.setItem(SEEN_KEY, JSON.stringify(products.slice(0, 2000))); } catch { /* ignore */ }
 }
 function readSeen(): RegisterRow[] {

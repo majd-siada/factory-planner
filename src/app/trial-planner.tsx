@@ -111,7 +111,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
         <div className="daydate">
           <label>
             {tr.dayPicker}
-            <input type="date" name="date" value={date} onChange={(e) => setDate(e.target.value)} aria-describedby="daypicker-hint" required />
+            <input type="date" name="date" value={date} onChange={(e) => setDate(e.target.value)} aria-describedby="daypicker-hint" />
           </label>
           <p className="weekday-readout">
             <span className="muted small">{tr.dayPickerWeekday}</span>{" "}

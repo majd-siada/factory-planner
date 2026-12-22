@@ -10,6 +10,8 @@ import type { PlanExtras } from "@/lib/register-types";
 import { PlanView } from "./plan-view";
 import { explainPlanItem } from "@/lib/planning";
 import { ShiftPlan } from "./shift-plan";
+import { describeSettingsErrors } from "./settings-errors";
+import type { SettingsError } from "@/lib/settings-types";
 import { readSettings, writeSettings } from "./settings-store";
 import { LAST_SHIFTS_KEY } from "./shift-keys";
 import type { PlanPpicExtras } from "@/lib/settings-types";
@@ -25,15 +27,6 @@ interface PlanResponse extends PlanExtras, PlanPpicExtras {
   problems: string[];
   ruleText: string;
   products: ProductRef[];
-}
-
-/** "capacity.lines.1.palletsPerShift" -> "Linje 1, Pallar per skift"; "adjustments.0.value" -> "Prognosjustering 1, Värde". */
-function describeSettingsPath(path: string, tr: TrialLabels): string {
-  const parts = path.split(".");
-  const field = (k: string) => ({ palletsPerShift: tr.capPallets, shifts: tr.capShifts, shiftOverrides: tr.capOverrides, value: tr.adjValue, from: tr.adjFrom, to: tr.adjTo, reason: tr.adjReason, mode: tr.adjMode, scope: tr.adjScope } as Record<string, string>)[k] ?? k;
-  if (parts[0] === "capacity" && parts[1] === "lines") return `${tr.capTitle}: ${tr.line} ${parts[2]}, ${field(parts[3] ?? "")}`;
-  if (parts[0] === "adjustments") return `${tr.adjTitle} ${Number(parts[1]) + 1}, ${field(parts[2] ?? "")}`;
-  return path;
 }
 
 function adjustmentBadges(plan: PlanPpicExtras): Record<string, string[]> {
@@ -67,7 +60,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
     if (format === "pdf" && shownForm.current) for (const [k, v] of shownForm.current) data.append(k, v);
     data.set("lang", lang);
     data.set("format", format);
-    data.set("settings", JSON.stringify(readSettings())); // capacity, adjustments, moves: kept in this browser, validated by the server
+    if (!(format === "pdf" && shownForm.current)) data.set("settings", JSON.stringify(readSettings())); // the PDF keeps the settings of the plan on screen. capacity, adjustments, moves: kept in this browser, validated by the server
     if (format === "json") data.set("register", JSON.stringify(readTrialRegister()));
     for (const [k, v] of Object.entries(extra ?? overrides)) if (v) data.set(k, v);
     const file = data.get("file");
@@ -88,8 +81,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
           const errs = body.errors as { id?: string; field?: string; path?: string; code: string }[];
           if (errs.some((e) => typeof e.path === "string")) {
             // Invalid SETTINGS (capacity, adjustments ...): they carry a path, not a register row.
-            const list = errs.slice(0, 5).map((e) => `${describeSettingsPath(e.path ?? "", tr)}: ${tr.setErrorCodes[e.code] ?? tr.setErrorCodes.invalid}`).join("; ");
-            setError(`${tr.setErrorsTitle} ${list}`);
+            setError(describeSettingsErrors(errs.map((e) => ({ path: e.path ?? "", code: e.code as SettingsError["code"] })), tr));
             setErrorLink("/capacity");
           } else {
             // The register kept in this browser has invalid cells: say which ones.

@@ -4,16 +4,18 @@
 // No calculation here: the summary and the suggestions come from the plan response.
 import { useEffect, useState } from "react";
 import type { TrialLabels } from "@/lib/i18n";
+import { sanitizeSettings } from "@/lib/settings-validation";
 import { LINE_IDS, type LineId, type LineShifts, type ShiftCount } from "@/lib/settings-types";
 import { SettingsIo } from "../settings-io";
 import { useSettings } from "../settings-store";
 import { AdjustmentsEditor } from "./adjustments-editor";
 import { LAST_SHIFTS_KEY } from "../shift-keys";
+import { fmt } from "../shift-plan";
 
-export function CapacityEditor({ tr, serverShifts }: { tr: TrialLabels; serverShifts?: LineShifts[] }) {
+export function CapacityEditor({ tr, lang, serverShifts, livePlanDate }: { tr: TrialLabels; lang?: string; serverShifts?: LineShifts[]; livePlanDate?: string }) {
   const [settings, setSettings] = useSettings();
   const [shifts, setShifts] = useState<LineShifts[] | null>(serverShifts ?? null);
-  const [planDate, setPlanDate] = useState<string>("");
+  const [planDate, setPlanDate] = useState<string>(livePlanDate ?? "");
   const [added, setAdded] = useState<string[]>([]);
   const [newDate, setNewDate] = useState<Partial<Record<LineId, string>>>({});
   const [palletDraft, setPalletDraft] = useState<Partial<Record<LineId, string>>>({});
@@ -25,9 +27,22 @@ export function CapacityEditor({ tr, serverShifts }: { tr: TrialLabels; serverSh
     if (raw.trim() === "") { setPalletError((e) => ({ ...e, [id]: false })); setLine(id, { palletsPerShift: null }); return; }
     const n = Number(raw.replace(",", "."));
     if (!Number.isFinite(n) || n <= 0) { setPalletError((e) => ({ ...e, [id]: true })); return; }
+    const probe = { ...settings, capacity: { lines: { ...settings.capacity.lines, [id]: { ...settings.capacity.lines[id], palletsPerShift: n } } } };
+    if (sanitizeSettings(probe).errors.length > 0) { setPalletError((e) => ({ ...e, [id]: true })); return; } // same rules as the server
     setPalletError((e) => ({ ...e, [id]: false }));
     setLine(id, { palletsPerShift: n });
   }
+
+  // Normal mode: the plan with this browser's settings (the stored run knows nothing about them).
+  const settingsKey = JSON.stringify(settings);
+  useEffect(() => {
+    if (!livePlanDate) return;
+    const ctrl = new AbortController();
+    fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date: livePlanDate, lang, settings: JSON.parse(settingsKey) }), signal: ctrl.signal })
+      .then(async (res) => { if (res.ok) { const plan = (await res.json()) as { shifts?: LineShifts[] }; if (plan.shifts) { setShifts(plan.shifts); setPlanDate(livePlanDate); } } })
+      .catch(() => { /* keep what is shown */ });
+    return () => ctrl.abort();
+  }, [livePlanDate, lang, settingsKey]);
 
   useEffect(() => {
     if (serverShifts) return;
@@ -131,7 +146,7 @@ export function CapacityEditor({ tr, serverShifts }: { tr: TrialLabels; serverSh
                     <div className={`alert ${sum.over ? "warn" : "ok"}`} role="status">
                       <h3>{tr.capSummary}</h3>
                       <p className="small">
-                        {tr.capDay}: {sum.usedPallets.day} · {tr.capEvening}: {sum.usedPallets.evening} · {tr.capSpare}: {sum.spare}
+                        {tr.capDay}: {fmt(sum.usedPallets.day)} · {tr.capEvening}: {fmt(sum.usedPallets.evening)} · {tr.capSpare}: {fmt(sum.spare)}
                         {sum.over && <> · <strong>{tr.capOver}</strong></>}
                       </p>
                       {sum.explanation && <p className="small">{sum.explanation}</p>}

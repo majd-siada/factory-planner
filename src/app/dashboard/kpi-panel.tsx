@@ -4,7 +4,8 @@
 // shows the answer. No figure is calculated here; each carries the server's explanation.
 import { useState } from "react";
 import type { TrialLabels } from "@/lib/i18n";
-import { LINE_IDS, type KpiResult, type LineId } from "@/lib/settings-types";
+import { LINE_IDS, type KpiResult, type LineId, type SettingsError } from "@/lib/settings-types";
+import { describeSettingsErrors } from "../settings-errors";
 import { readSettings } from "../settings-store";
 import { readTrialRegister } from "../register/trial-register";
 
@@ -17,6 +18,7 @@ export function KpiPanel({ tr, lang, trial, defaultFrom, defaultTo }: Props) {
   const [kpi, setKpi] = useState<KpiResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorSettings, setErrorSettings] = useState(false);
 
   async function load(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -34,7 +36,14 @@ export function KpiPanel({ tr, lang, trial, defaultFrom, defaultTo }: Props) {
     setBusy(true); setError(null);
     try {
       const res = await fetch("/api/kpi", { method: "POST", body: data });
-      if (!res.ok) { setError(tr.uploadErrors.unreadable); setKpi(null); return; }
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { errors?: { path?: string; id?: string; code: string }[] } | null;
+        const errs = body?.errors ?? [];
+        setError(res.status === 422 && errs.some((x) => x.path) ? describeSettingsErrors(errs.filter((x) => x.path).map((x) => ({ path: x.path!, code: x.code as SettingsError["code"] })), tr) : tr.uploadErrors.unreadable);
+        setErrorSettings(res.status === 422 && errs.some((x) => x.path));
+        setKpi(null);
+        return;
+      }
       setKpi((await res.json()) as KpiResult);
     } catch {
       setError(tr.uploadErrors.unreadable);
@@ -60,7 +69,7 @@ export function KpiPanel({ tr, lang, trial, defaultFrom, defaultTo }: Props) {
         </label>
         <button type="submit" disabled={busy} aria-busy={busy}>{busy ? tr.working : tr.kpiUpload}</button>
       </form>
-      {error && <div className="alert error" role="alert">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}{errorSettings && <> <a href="/capacity">{tr.navCapacity}</a></>}</div>}
       {kpi && <KpiResults kpi={kpi} tr={tr} />}
     </section>
   );

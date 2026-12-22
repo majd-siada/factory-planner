@@ -5,6 +5,8 @@ import { useState } from "react";
 import type { TrialLabels } from "@/lib/i18n";
 import { LINE_IDS, type Adjustment, type LineId } from "@/lib/settings-types";
 import { useSettings } from "../settings-store";
+import { sanitizeSettings } from "@/lib/settings-validation";
+import { describeSettingsErrors } from "../settings-errors";
 
 export function adjustmentLabel(a: Adjustment, tr: TrialLabels): string {
   const v = a.mode === "percent" ? `${a.value > 0 ? "+" : ""}${a.value}%` : `${a.value > 0 ? "+" : ""}${a.value} / ${tr.adjModeAbsolute.toLowerCase()}`;
@@ -22,6 +24,7 @@ export function AdjustmentsEditor({ tr }: { tr: TrialLabels }) {
   const [to, setTo] = useState("");
   const [reason, setReason] = useState("");
   const [invalid, setInvalid] = useState(false);
+  const [serverMsg, setServerMsg] = useState<string | null>(null);
 
   function add(e: React.FormEvent) {
     e.preventDefault();
@@ -36,7 +39,11 @@ export function AdjustmentsEditor({ tr }: { tr: TrialLabels }) {
       scope: scopeType === "product" ? { type: "product", id: productId.trim() } : { type: "line", line },
       mode, value: n, from, to, reason: reason.trim(),
     };
-    setSettings({ ...settings, adjustments: [...settings.adjustments, adj] });
+    const next = { ...settings, adjustments: [...settings.adjustments, adj] };
+    const { errors } = sanitizeSettings(next); // the server's rules (e.g. percent between -100 and 1000)
+    if (errors.length > 0) { setInvalid(false); setServerMsg(describeSettingsErrors(errors, tr)); return; }
+    setServerMsg(null);
+    setSettings(next);
     setInvalid(false);
     setValue(""); setReason("");
   }
@@ -91,6 +98,7 @@ export function AdjustmentsEditor({ tr }: { tr: TrialLabels }) {
         <label>{tr.adjReason}<input value={reason} maxLength={60} onChange={(e) => setReason(e.target.value)} /></label>
         <button type="submit">{tr.adjAdd}</button>
         {invalid && <p className="alert error" role="alert">{tr.adjInvalid}</p>}
+        {serverMsg && <p className="alert error" role="alert">{serverMsg}</p>}
       </form>
     </section>
   );

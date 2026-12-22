@@ -120,3 +120,13 @@ describe("final plan override", () => {
     });
   });
 });
+
+describe("forecastConfirmed on plan items", () => {
+  it("forecast = forecastConfirmed + forecastEstimated for every item", () => {
+    const r = run(cfg([]));
+    for (const i of r.lines.flatMap((l) => l.items)) {
+      expect(typeof i.forecastConfirmed).toBe("number");
+      expect(i.forecastConfirmed! + (i.forecastEstimated ?? 0)).toBeCloseTo(i.forecast ?? 0, 6);
+    }
+  });
+});

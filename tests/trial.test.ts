@@ -172,3 +172,15 @@ describe("plan date range", () => {
     expect((await planFromUpload(xlsx(), "2000-01-01", null, SUNDAY)).planDate).toBe("2000-01-01");
   });
 });
+
+describe("planFromUpload: columnMap", () => {
+  it("validates the map (SettingsInvalidError with path/code) and plans with a valid one", async () => {
+    const bad = await planFromUpload(xlsx(), "2026-12-22", null, SUNDAY, null, null, {}, null, JSON.stringify({ id: 999 })).catch((e) => e);
+    expect(bad.errors).toEqual([{ path: "columnMap.id", code: "range" }]);
+    const worse = await planFromUpload(xlsx(), "2026-12-22", null, SUNDAY, null, null, {}, null, "{oops").catch((e) => e);
+    expect(worse.errors).toEqual([{ path: "columnMap", code: "invalid" }]);
+    const ok = await planFromUpload(xlsx(), "2026-12-22", null, SUNDAY, null, null, {}, null, JSON.stringify({ id: "Artikelnr", name: "Artikel", stock: "Inv. Jeeves" }));
+    expect(ok.result!.problems).toEqual([]);
+    expect(ok.result!.products.length).toBeGreaterThan(5);
+  });
+});

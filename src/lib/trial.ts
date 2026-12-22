@@ -8,6 +8,7 @@ import { planWithRegister } from "./plan-extras";
 import type { GroupOverrides, RegisterError } from "./register-types";
 import { validateRegisterMap } from "./register-validation";
 import type { SettingsError } from "./settings-types";
+import { sanitizeColumnMap } from "./column-map";
 import { sanitizeSettings } from "./settings-validation";
 import { resolveInfo, sanitizeRegister } from "./products";
 
@@ -40,6 +41,7 @@ export async function planFromUpload(
   basisParam: string | null = null,
   groupOverrides: GroupOverrides = {},
   settingsJson: string | null = null,
+  columnMapJson: string | null = null,
 ): Promise<PlanRun> {
   if (!file || file.size === 0) throw new UploadError("no_file");
   if (file.size > MAX_UPLOAD_BYTES) throw new UploadError("too_large");
@@ -83,8 +85,17 @@ export async function planFromUpload(
   }
   const cleaned = sanitizeSettings(settingsInput);
   if (cleaned.errors.length > 0) throw new SettingsInvalidError(cleaned.errors);
+  // Manual column mapping (only where automatic header detection fails): validated and bounded.
+  let columnMapInput: unknown;
+  try {
+    columnMapInput = columnMapJson ? JSON.parse(columnMapJson) : undefined;
+  } catch {
+    throw new SettingsInvalidError([{ path: "columnMap", code: "invalid" }]);
+  }
+  const columns = sanitizeColumnMap(columnMapInput);
+  if (columns.errors.length > 0) throw new SettingsInvalidError(columns.errors);
   const basis = basisParam === "orders" ? "orders" : "suggestion";
-  const result = planWithRegister(sheets, planDate, (p) => resolveInfo(register, p.id, p.name), lookahead, basis, register, groupOverrides, { params: paramsFromRegister(register), cartonCounts: cartonCountsOf(register) }, cleaned.settings);
+  const result = planWithRegister(sheets, planDate, (p) => resolveInfo(register, p.id, p.name), lookahead, basis, register, groupOverrides, { params: paramsFromRegister(register), cartonCounts: cartonCountsOf(register), columnMap: columns.map }, cleaned.settings);
 
   return {
     id: 0,

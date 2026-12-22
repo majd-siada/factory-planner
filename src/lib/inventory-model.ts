@@ -8,6 +8,7 @@ import {
   EMPTY_PARAMS, type DemandDay, type ExplainLang, type Movement, type ProductParams, type ResolvedParams,
 } from "./inventory";
 import { applyAdjustments } from "./adjustments";
+import type { ColumnMap } from "./column-map";
 import type { Adjustment, AppliedAdjustment, LineId } from "./settings-types";
 import type { Register } from "./products";
 import { findWeekSheet, parseWeekSheet, startStockOf, type Cell, type ProductWeek } from "./planning";
@@ -76,6 +77,8 @@ export interface InventoryInput {
   lineFor?: (id: string, name: string) => number | null;
   /** Past weeks used for data-derived defaults. */
   lang?: ExplainLang;
+  /** Manual column mapping for sheets whose headers are not found automatically. */
+  columnMap?: ColumnMap;
   /** Manual forecast adjustments (from the browser's settings). Applied to the demand days, so every view agrees. */
   adjustments?: Adjustment[];
   /** The register's cartons per pallet by article number. Production is rounded UP to whole pallets of this size. */
@@ -85,10 +88,14 @@ export interface InventoryInput {
   averageWeeks?: number;
 }
 
-const parsedSheets = new WeakMap<Cell[][], ReturnType<typeof parseWeekSheet>>();
-function parseCached(name: string, rows: Cell[][]) {
-  let r = parsedSheets.get(rows);
-  if (!r) parsedSheets.set(rows, (r = parseWeekSheet(name, rows)));
+// The cache key is the rows AND the column map: the same rows parse differently with another manual mapping.
+const parsedSheets = new WeakMap<Cell[][], Map<string, ReturnType<typeof parseWeekSheet>>>();
+function parseCached(name: string, rows: Cell[][], columnMap?: ColumnMap) {
+  const key = columnMap ? JSON.stringify(columnMap) : "";
+  let byMap = parsedSheets.get(rows);
+  if (!byMap) parsedSheets.set(rows, (byMap = new Map()));
+  let r = byMap.get(key);
+  if (!r) byMap.set(key, (r = parseWeekSheet(name, rows, columnMap)));
   return r;
 }
 
@@ -113,7 +120,7 @@ export function computeInventory(input: InventoryInput): InventoryResult {
   for (const offset of offsets) {
     const sheet = findWeekSheet(input.sheets, weekMonday(offset));
     if (!sheet) continue;
-    const parsed = parseCached(sheet.name, sheet.rows);
+    const parsed = parseCached(sheet.name, sheet.rows, input.columnMap);
     if (offset === 0) problems.push(...parsed.problems.map((p) => `${sheet.name}: ${p.kind}`));
     // An article number on two rows: the FIRST row counts (the plan reports the duplicate and says so).
     const byId = new Map<string, ProductWeek>();

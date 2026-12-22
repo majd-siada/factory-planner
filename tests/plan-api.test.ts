@@ -72,3 +72,13 @@ describe("problemsDetail: the typed problems next to the text ones", () => {
     expect(Array.isArray(r.problemsDetail)).toBe(true);
   });
 });
+
+describe("columnMap on the plan request", () => {
+  it("POST /api/plan: a valid map is accepted (automatic detection wins on the sample), an invalid one is 422 {path, code}", async () => {
+    const ok = await post({ date: "2026-12-22", columnMap: { id: "Artikelnr", stock: 2 } });
+    expect(ok.status).toBe(200);
+    const bad = await post({ columnMap: { id: -1, colour: 3 } });
+    expect(bad.status).toBe(422);
+    expect(((await bad.json()) as { errors: { path: string; code: string }[] }).errors).toEqual(expect.arrayContaining([{ path: "columnMap.id", code: "range" }, { path: "columnMap.colour", code: "invalid" }]));
+  });
+});

@@ -208,7 +208,11 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
     }
     return index;
   };
-  const idCol = mapped("id", find((h) => h === "artikelnr"));
+  // Two "Artikelnr" columns (the real sheets: a text label first, the numeric article number second): the one holding the most numbers wins; a tie keeps the first.
+  const idCandidates = header.flatMap((c, i) => (lower(c) === "artikelnr" ? [i] : []));
+  const numericIds = (col: number) => rows.slice(headerIndex + 1).filter((r) => /^\d+$/.test(norm(r[col]))).length;
+  const autoId = idCandidates.length > 1 ? idCandidates.reduce((best, col) => (numericIds(col) > numericIds(best) ? col : best)) : (idCandidates[0] ?? -1);
+  const idCol = mapped("id", autoId);
   const nameCol = mapped("name", find((h) => h === "artikel"));
   const stockCol = mapped("stock", find((h) => /^inv\.?\s*jeeves/.test(h)));
   if (idCol === -1) return { products: [], problems: unmatched.has("id") ? problems : [{ kind: "header_missing", sheet: sheetName, column: "Artikelnr" }, ...problems] };

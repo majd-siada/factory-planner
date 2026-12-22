@@ -18,7 +18,8 @@ export interface LearnEvidence {
 }
 
 /** Why a learned value is not reliable. Codes, so the UI can translate them (see `explainLearned`). */
-export type LearnReason = "too_few_events" | "too_few_weeks" | "no_data" | "inactive";
+export type LearnReason = "too_few_events" | "too_few_weeks" | "no_data" | "no_pattern" | "inactive";
+// no_pattern: the production quantities show no pallet pattern (not multiples of one plausible size), so no size is suggested.
 
 export interface Learned<T> {
   /** null = nothing could be learned (see `reason`). */

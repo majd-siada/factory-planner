@@ -7,14 +7,15 @@ import { PlanView, type PlanViewLabels } from "./plan-view";
 
 export interface ShiftLabels extends PlanViewLabels {
   shDay: string; shEvening: string; shEmpty: string; shMoveToEvening: string; shMoveToDay: string; shOverWarn: string; shPalletsLine: string;
-  shAllergenOrder: string; shAllergenChanges: string; shMoveUp: string; shMoveDown: string; shSuggestion: string; capNotEntered: string; dAssumed: string; palletSizeEdit: string; palletSizeLabel: string;
+  shAllergenOrder: string; shAllergenChanges: string; shMoveUp: string; shMoveDown: string; shSuggestion: string; shRemove: string; capNotEntered: string; dAssumed: string; palletSizeEdit: string; palletSizeLabel: string;
 }
 
-export function ShiftPlan({ shifts, labels: tr, onMove, onReorder, badges, busy }: {
+export function ShiftPlan({ shifts, labels: tr, onMove, onReorder, onRemove, badges, busy }: {
   shifts: LineShifts[];
   labels: ShiftLabels;
   onMove?: (item: PlanItem, to: ShiftName) => void;
   onReorder?: (line: LineId, shift: ShiftName, order: string[]) => void;
+  onRemove?: (item: PlanItem) => void; // takes back a product that was added from a suggestion
   badges?: Record<string, string[]>;
   busy?: boolean;
 }) {
@@ -59,12 +60,21 @@ export function ShiftPlan({ shifts, labels: tr, onMove, onReorder, badges, busy 
                     titleOf={() => (ls.line === 5 ? tr.lineNames[5] : title)}
                     hideTitle={ls.line === 5}
                     badges={badges}
-                    rowAction={ls.count === 2 && onMove ? {
+                    rowAction={(ls.count === 2 && onMove) || onRemove ? {
                       header: "",
                       render: (item) => (
-                        <button type="button" className="secondary small-btn" disabled={busy} onClick={() => onMove(item, shift === "day" ? "evening" : "day")}>
-                          {shift === "day" ? tr.shMoveToEvening : tr.shMoveToDay}<span className="sr-only"> {item.product}</span>
-                        </button>
+                        <>
+                          {ls.count === 2 && onMove && (
+                            <button type="button" className="secondary small-btn" disabled={busy} onClick={() => onMove(item, shift === "day" ? "evening" : "day")}>
+                              {shift === "day" ? tr.shMoveToEvening : tr.shMoveToDay}<span className="sr-only"> {item.product}</span>
+                            </button>
+                          )}
+                          {item.addedFromSuggestion && onRemove && (
+                            <button type="button" className="secondary small-btn" disabled={busy} onClick={() => onRemove(item)}>
+                              {tr.shRemove}<span className="sr-only"> {item.product}</span>
+                            </button>
+                          )}
+                        </>
                       ),
                     } : undefined}
                   />

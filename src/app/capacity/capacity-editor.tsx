@@ -16,7 +16,6 @@ export function CapacityEditor({ tr, lang, serverShifts, livePlanDate }: { tr: T
   const [settings, setSettings] = useSettings();
   const [shifts, setShifts] = useState<LineShifts[] | null>(serverShifts ?? null);
   const [planDate, setPlanDate] = useState<string>(livePlanDate ?? "");
-  const [added, setAdded] = useState<string[]>([]);
   const [newDate, setNewDate] = useState<Partial<Record<LineId, string>>>({});
   const [palletDraft, setPalletDraft] = useState<Partial<Record<LineId, string>>>({});
   const [palletError, setPalletError] = useState<Partial<Record<LineId, boolean>>>({});
@@ -60,11 +59,10 @@ export function CapacityEditor({ tr, lang, serverShifts, livePlanDate }: { tr: T
     setSettings({ ...settings, capacity: { lines: { ...settings.capacity.lines, [id]: { ...settings.capacity.lines[id], ...patch } } } });
 
   /** Explicit user action: the suggested product is placed in the day shift of the plan's date (a shift move). */
-  function addFill(line: LineId, productId: string) {
+  function addFill(productId: string) {
     if (!planDate) return;
     const moves = settings.shiftMoves.filter((m) => !(m.date === planDate && m.productId === productId));
     setSettings({ ...settings, shiftMoves: [...moves, { date: planDate, productId, shift: "day" }] });
-    setAdded((a) => [...a, `${line}:${productId}`]);
   }
 
   return (
@@ -158,13 +156,13 @@ export function CapacityEditor({ tr, lang, serverShifts, livePlanDate }: { tr: T
                       <p className="muted small">{tr.capFillHelp}</p>
                       <ul className="plain-list">
                         {sum.fillSuggestions.map((p) => {
-                          const done = added.includes(`${id}:${p.id}`);
+                          const done = settings.shiftMoves.some((m) => m.date === planDate && m.productId === p.id);
                           return (
                             <li key={p.id}>
                               {p.product} <span className="muted small">{p.id}</span> – {p.quantity ?? p.cartons}
                               {p.palletSize !== undefined && <> · <a href={`/register#row-${p.id}`}>{tr.palletSizeLabel}: {p.palletSize}</a>{p.assumed && <> <span className="badge assumed">{tr.dAssumed}</span></>}</>}
                               <p className="small muted">{p.explanation}</p>
-                              <button type="button" disabled={done} onClick={() => addFill(id, p.id)}>{done ? tr.capFillAdded : tr.capFillAdd}</button>
+                              <button type="button" disabled={done} onClick={() => addFill(p.id)}>{done ? tr.capFillAdded : tr.capFillAdd}</button>
                             </li>
                           );
                         })}

@@ -200,6 +200,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
               busy={busy}
               badges={adjustmentBadges(plan)}
               onMove={(item, to) => { const d = plan.date ?? date; const cur = readSettings(); writeSettings({ ...cur, shiftMoves: [...cur.shiftMoves.filter((m) => !(m.date === d && m.productId === item.id)), { date: d, productId: item.id, shift: to }] }); void send("json"); }}
+              onRemove={(item) => { const d = plan.date ?? date; const cur = readSettings(); writeSettings({ ...cur, shiftMoves: cur.shiftMoves.filter((m) => !(m.date === d && m.productId === item.id)) }); void send("json"); }}
               onReorder={(line, shift, order) => { const d = plan.date ?? date; const cur = readSettings(); writeSettings({ ...cur, allergenOrderOverrides: [...cur.allergenOrderOverrides.filter((o) => !(o.date === d && o.line === line && o.shift === shift)), { date: d, line, shift, order }] }); void send("json"); }}
             />
           )}

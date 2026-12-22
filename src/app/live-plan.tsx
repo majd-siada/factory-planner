@@ -48,6 +48,7 @@ export function LivePlan({ tr, lang, date, initial }: { tr: TrialLabels; lang: s
         busy={busy}
         badges={badges}
         onMove={(item, to) => setSettings({ ...settings, shiftMoves: [...settings.shiftMoves.filter((m) => !(m.date === date && m.productId === item.id)), { date, productId: item.id, shift: to }] })}
+        onRemove={(item) => setSettings({ ...settings, shiftMoves: settings.shiftMoves.filter((m) => !(m.date === date && m.productId === item.id)) })}
         onReorder={(line, shift, order) => setSettings({ ...settings, allergenOrderOverrides: [...settings.allergenOrderOverrides.filter((o) => !(o.date === date && o.line === line && o.shift === shift)), { date, line, shift, order }] })}
       />
     </>

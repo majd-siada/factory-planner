@@ -70,13 +70,25 @@ export interface AllergenOrderOverride {
   /** Article numbers in the order the planner wants. */
   order: string[];
 }
+/** The planner's FINAL quantity for a product on a date (cartons, a non-negative WHOLE number). It replaces the engine's suggestion on the plan,
+ *  the shift split / capacity, the plan total, the PDF and the KPI "planned vs need"; the suggestion itself is never changed. Removing the entry
+ *  removes the override. At most one entry per date + product. */
+export interface FinalQuantity {
+  date: string;
+  productId: string;
+  quantity: number;
+}
 export interface AppSettings {
   capacity: CapacitySettings;
   adjustments: Adjustment[];
   shiftMoves: ShiftMove[];
   allergenOrderOverrides: AllergenOrderOverride[];
+  /** Final plan override. Optional so settings saved before it existed still load: missing = none (sanitizeSettings always fills it). */
+  finalQuantities?: FinalQuantity[];
 }
-export const DEFAULT_SETTINGS: AppSettings = { capacity: DEFAULT_CAPACITY, adjustments: [], shiftMoves: [], allergenOrderOverrides: [] };
+export const DEFAULT_SETTINGS: AppSettings = { capacity: DEFAULT_CAPACITY, adjustments: [], shiftMoves: [], allergenOrderOverrides: [], finalQuantities: [] };
+export const MAX_FINAL_QUANTITIES = 5000;
+export const MAX_FINAL_QUANTITY = 10_000_000;
 
 /** POST /api/settings/validate -> 200 { settings } | 422 { errors }. `path` like "capacity.lines.1.palletsPerShift" or "adjustments.2.value". */
 export type SettingsErrorCode = "invalid" | "required" | "negative" | "not_number" | "not_whole" | "bad_date" | "range" | "duplicate" | "too_many";
@@ -106,6 +118,8 @@ export interface LineShifts {
   day: PlanItem[];
   evening: PlanItem[];
   usedPallets: { day: number; evening: number };
+  /** Cartons planned per shift (the sum of the items' quantities). Capacity itself is in pallets: the carton size differs per product. */
+  usedCartons: { day: number; evening: number };
   /** Over capacity: the quantity is NEVER dropped; the warning says how much is over. */
   over: boolean;
   /** Pallets that do not fit (0 when not over). */
@@ -161,7 +175,7 @@ export interface KpiResult {
     explanation: string;
   };
   /** Same-weekday 4-week average vs actual orders. */
-  forecastAccuracy: { byWeek: ByKey; byLine: ByKey; wape: number | null; mape: number | null; explanation: string };
+  forecastAccuracy: { byWeek: ByKey; byLine: ByKey; wape: number | null; mape: number | null; /** 100 - wape, clamped to 0..100 (null when there is nothing to judge): "Forecast accuracy 91 %". */ accuracyPct: number | null; explanation: string };
   /** % of engine suggestions within ONE PALLET of the planner's Plan. */
   planMatchPct: { byWeek: ByKey; byLine: ByKey; overall: number | null; explanation: string };
 }

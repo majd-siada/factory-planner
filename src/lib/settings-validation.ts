@@ -2,7 +2,7 @@
 // forms) and the server (POST /api/settings/validate, plan and KPI requests). Pure. Nothing is invented: a missing
 // capacity stays null, missing parts are the defaults.
 import { isValidDate } from "./dates";
-import { DEFAULT_CAPACITY, DEFAULT_SETTINGS, LINE_IDS, type Adjustment, type AllergenOrderOverride, type AppSettings, type CapacitySettings, type LineCapacity, type LineId, type SettingsError, type SettingsErrorCode, type ShiftCount, type ShiftMove } from "./settings-types";
+import { MAX_FINAL_QUANTITIES, MAX_FINAL_QUANTITY, DEFAULT_CAPACITY, DEFAULT_SETTINGS, LINE_IDS, type Adjustment, type AllergenOrderOverride, type AppSettings, type CapacitySettings, type LineCapacity, type LineId, type SettingsError, type SettingsErrorCode, type ShiftCount, type ShiftMove } from "./settings-types";
 
 const MAX_ADJUSTMENTS = 500;
 const MAX_MOVES = 5000;
@@ -147,6 +147,35 @@ export function sanitizeSettings(input: unknown): { settings: AppSettings; error
         if (!Array.isArray(raw.order) || raw.order.length > MAX_ORDER_LEN || !raw.order.every((x) => typeof x === "string" && PRODUCT_ID.test(x))) (err(`allergenOrderOverrides.${i}.order`, "invalid"), (ok = false));
         if (ok) settings.allergenOrderOverrides.push({ date: raw.date as string, line: raw.line as LineId, shift: raw.shift as AllergenOrderOverride["shift"], order: [...new Set(raw.order as string[])] });
       });
+  }
+
+  // ---- final plan override (cartons, non-negative whole; one per date + product) ----
+  const finals = own(input, "finalQuantities");
+  if (finals !== undefined) {
+    if (!Array.isArray(finals)) err("finalQuantities", "invalid");
+    else if (finals.length > MAX_FINAL_QUANTITIES) err("finalQuantities", "too_many");
+    else {
+      const seen = new Set<string>();
+      finals.forEach((raw, i) => {
+        if (!isObj(raw)) return err(`finalQuantities.${i}`, "invalid");
+        let ok = true;
+        const bad = (k: string, c: SettingsErrorCode) => (err(`finalQuantities.${i}.${k}`, c), (ok = false));
+        const date = own(raw, "date");
+        const productId = own(raw, "productId");
+        const q = own(raw, "quantity");
+        if (!isValidDate(date)) bad("date", "bad_date");
+        if (typeof productId !== "string" || !PRODUCT_ID.test(productId)) bad("productId", "invalid");
+        if (typeof q !== "number" || !Number.isFinite(q)) bad("quantity", "not_number");
+        else if (q < 0) bad("quantity", "negative");
+        else if (!Number.isInteger(q)) bad("quantity", "not_whole");
+        else if (q > MAX_FINAL_QUANTITY) bad("quantity", "range");
+        if (!ok) return;
+        const key = `${date}|${productId}`;
+        if (seen.has(key)) return err(`finalQuantities.${i}`, "duplicate");
+        seen.add(key);
+        settings.finalQuantities!.push({ date: date as string, productId: productId as string, quantity: q as number });
+      });
+    }
   }
   return { settings, errors };
 }

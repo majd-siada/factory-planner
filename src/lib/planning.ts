@@ -16,6 +16,7 @@ import type { ProductInfo } from "./products";
 import { computeInventory } from "./inventory-model";
 import { explain, type Movement, type ProductParams } from "./inventory";
 import type { PlanExtras } from "./register-types";
+import type { PlanPpicExtras } from "./settings-types";
 
 export type Cell = string | number | boolean | Date | null | undefined;
 
@@ -99,7 +100,7 @@ export interface PlanItem {
 /** What the PlayPlan quantity is based on. */
 export type QuantityBasis = "suggestion" | "orders";
 
-export interface PlanResult extends PlanExtras {
+export interface PlanResult extends PlanExtras, PlanPpicExtras {
   lines: { line: Line; items: PlanItem[] }[];
   totalCartons: number;
   products: ProductRef[]; // every product on the sheet, in file order

@@ -104,7 +104,7 @@ export function splitShifts(items: PlanItem[], _line: LineId, shiftCount: ShiftC
 const n = (x: number) => String(Math.round(x * 10) / 10);
 
 /** Plain-language capacity line (sv/en). */
-export function capacityExplanation(r: ShiftSplit, lang: "en" | "sv" = "en"): string {
+export function capacityExplanation(r: Pick<ShiftSplit, "usedPallets" | "capacityPallets" | "over" | "overBy" | "spare"> & { perShift: number | null }, lang: "en" | "sv" = "en"): string {
   const sv = lang === "sv";
   if (r.perShift === null) return sv ? `Pallar ${n(r.usedPallets.day + r.usedPallets.evening)}; ange kapacitet (pallar per skift) för att se om det ryms.` : `Pallets ${n(r.usedPallets.day + r.usedPallets.evening)}; enter capacity (pallets per shift) to see whether it fits.`;
   const base = sv ? `Dag ${n(r.usedPallets.day)} av ${n(r.perShift)} pallar; kväll ${n(r.usedPallets.evening)} av ${n(r.capacityPallets! - r.perShift)}` : `Day ${n(r.usedPallets.day)} of ${n(r.perShift)} pallets; evening ${n(r.usedPallets.evening)} of ${n(r.capacityPallets! - r.perShift)}`;
@@ -131,19 +131,27 @@ export function fillSuggestions(candidates: PlanItem[], sparePallets: number, la
   const out: PlanItem[] = [];
   for (const i of ordered.slice(0, Math.max(0, Math.floor(sparePallets)))) {
     const size = i.palletSize!;
-    const why = i.shortageDate
-      ? sv ? `brist väntas ${i.shortageDate}` : `shortage expected ${i.shortageDate}`
-      : gap(i) > 0
-        ? sv ? `under målnivån (lager ${n(i.position ?? 0)}, mål ${n(i.target ?? 0)})` : `below target (stock ${n(i.position ?? 0)}, target ${n(i.target ?? 0)})`
-        : sv ? `extra lager (lager ${n(i.position ?? 0)}, mål ${n(i.target ?? 0)})` : `extra stock (stock ${n(i.position ?? 0)}, target ${n(i.target ?? 0)})`;
     out.push({
       ...i,
       quantity: size,
       cartons: size,
       rounded: size,
       pallets: 1,
-      explanation: sv ? `Förslag: gör 1 pall (${size} kartonger) av ${i.product}: ${why}.` : `Suggestion: make 1 pallet (${size} cartons) of ${i.product}: ${why}.`,
+      explanation: explainFill({ ...i, quantity: size }, lang),
     });
   }
   return out;
+}
+
+/** The reason for a fill suggestion (one whole pallet), in the UI language. Pure: needs only the item's own numbers. */
+export function explainFill(i: PlanItem, lang: "en" | "sv" = "en"): string {
+  const sv = lang === "sv";
+  const gap = (i.target ?? 0) - (i.position ?? 0);
+  const size = i.palletSize ?? i.quantity;
+  const why = i.shortageDate
+    ? sv ? `brist väntas ${i.shortageDate}` : `shortage expected ${i.shortageDate}`
+    : gap > 0
+      ? sv ? `under målnivån (lager ${n(i.position ?? 0)}, mål ${n(i.target ?? 0)})` : `below target (stock ${n(i.position ?? 0)}, target ${n(i.target ?? 0)})`
+      : sv ? `extra lager (lager ${n(i.position ?? 0)}, mål ${n(i.target ?? 0)})` : `extra stock (stock ${n(i.position ?? 0)}, target ${n(i.target ?? 0)})`;
+  return sv ? `Förslag: gör 1 pall (${size} kartonger) av ${i.product}: ${why}.` : `Suggestion: make 1 pallet (${size} cartons) of ${i.product}: ${why}.`;
 }

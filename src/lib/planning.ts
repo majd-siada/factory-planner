@@ -284,10 +284,22 @@ export function planForDate(
   quantityBasis: QuantityBasis = "suggestion",
   inventory: PlanInventoryData = {},
 ): PlanResult {
+  return planForDateDetailed(sheets, planDate, infoFor, lookaheadDays, quantityBasis, inventory).result;
+}
+
+/** planForDate plus the products that are NOT on the plan (quantity 0, with their calculation): the pool for fill suggestions. */
+export function planForDateDetailed(
+  sheets: { name: string; rows: Cell[][] }[],
+  planDate: string,
+  infoFor: (p: ProductRef) => ProductInfo,
+  lookaheadDays: number,
+  quantityBasis: QuantityBasis = "suggestion",
+  inventory: PlanInventoryData = {},
+): { result: PlanResult; candidates: PlanItem[] } {
   const sheetName = weekSheetNames(planDate)[0];
   const sheet = findWeekSheet(sheets, planDate);
   const empty = { lines: LINES.map((line) => ({ line, items: [] })), totalCartons: 0, products: [], lookaheadDays, quantityBasis };
-  if (!sheet) return { ...empty, problems: [{ kind: "sheet_missing", sheet: sheetName }] };
+  if (!sheet) return { result: { ...empty, problems: [{ kind: "sheet_missing", sheet: sheetName }] }, candidates: [] };
 
   const parsed = parseWeekSheet(sheet.name, sheet.rows);
   const problems = [...parsed.problems];
@@ -315,6 +327,7 @@ export function planForDate(
 
   const lines = LINES.map((line) => ({ line, items: [] as PlanItem[] }));
   const adjustmentsApplied: { adjustmentId: string; productId: string; label: string }[] = [];
+  const candidates: PlanItem[] = [];
   const seen = new Set<string>(); // an article number twice on one sheet is planned once
   for (const p of parsed.products) {
     const inv = byId.get(p.id);
@@ -331,48 +344,56 @@ export function planForDate(
     // Only products to produce go on the plan (like the factory's PlayPlan); Hinkar (line 5) is ALWAYS on it.
     const quantity = quantityBasis === "orders" ? orders : production;
     const info = infoFor(p);
-    if (quantity === 0 && info.line !== HINKAR_LINE) continue;
+    const makeItem = (qty: number): PlanItem => {
+      const item: PlanItem = {
+        id: p.id,
+        product: p.name,
+        cartons: production,
+        stock: inv.onHand,
+        orders,
+        ordersAhead: Math.max(0, Math.ceil(inv.forecast.total - orders)),
+        plannerPlan: p.days[weekday]?.plan ?? 0,
+        quantity: qty,
+        info,
+        explanation: inv.explanation, // replaced below for the orders basis
+        reserve: inv.reserve,
+        available: inv.available,
+        position: inv.position,
+        incoming: inv.incoming,
+        netRequirement: inv.netRequirement,
+        rounded: production,
+        pallets: inv.batches,
+        palletSize: inv.params.batchSize.value ?? 1,
+        batchSource: inv.params.batchSize.source,
+        assumed: inv.params.batchSize.assumed,
+        target: inv.target,
+        safety: inv.params.safety.value ?? 0,
+        forecast: inv.forecast.total,
+        forecastEstimated: inv.forecast.estimated,
+        coverageDays: inv.forecast.days.length,
+        capped: inv.capped,
+        shortageDate: inv.shortageDate,
+        ...(inv.adjustmentsApplied.length > 0 ? { adjustments: inv.adjustmentsApplied.map((a) => a.label) } : {}),
+        ...(quantityBasis === "orders" ? { quantityBasis } : {}),
+      };
+      if (quantityBasis === "orders") item.explanation = explainPlanItem(item, lookaheadDays, "en");
+      return item;
+    };
     if (!info.line) {
-      problems.push({ kind: "unknown_product", product: `${p.name} (${p.id})` });
+      if (quantity !== 0) problems.push({ kind: "unknown_product", product: `${p.name} (${p.id})` });
       continue;
     }
-    const item: PlanItem = {
-      id: p.id,
-      product: p.name,
-      cartons: production,
-      stock: inv.onHand,
-      orders,
-      ordersAhead: Math.max(0, Math.ceil(inv.forecast.total - orders)),
-      plannerPlan: p.days[weekday]?.plan ?? 0,
-      quantity,
-      info,
-      explanation: inv.explanation, // replaced below for the orders basis
-      reserve: inv.reserve,
-      available: inv.available,
-      position: inv.position,
-      incoming: inv.incoming,
-      netRequirement: inv.netRequirement,
-      rounded: production,
-      pallets: inv.batches,
-      palletSize: inv.params.batchSize.value ?? 1,
-      batchSource: inv.params.batchSize.source,
-      assumed: inv.params.batchSize.assumed,
-      target: inv.target,
-      safety: inv.params.safety.value ?? 0,
-      forecast: inv.forecast.total,
-      forecastEstimated: inv.forecast.estimated,
-      coverageDays: inv.forecast.days.length,
-      capped: inv.capped,
-      shortageDate: inv.shortageDate,
-      ...(inv.adjustmentsApplied.length > 0 ? { adjustments: inv.adjustmentsApplied.map((a) => a.label) } : {}),
-      ...(quantityBasis === "orders" ? { quantityBasis } : {}),
-    };
-    if (quantityBasis === "orders") item.explanation = explainPlanItem(item, lookaheadDays, "en");
+    // Only products to produce go on the plan (like the factory's PlayPlan); Hinkar (line 5) is ALWAYS on it.
+    if (quantity === 0 && info.line !== HINKAR_LINE) {
+      candidates.push(makeItem(0));
+      continue;
+    }
+    const item = makeItem(quantity);
     for (const a of inv.adjustmentsApplied) adjustmentsApplied.push({ adjustmentId: a.adjustmentId, productId: p.id, label: a.label });
     lines[info.line - 1].items.push(item);
   }
 
-  return {
+  const result: PlanResult = {
     lines,
     totalCartons: lines.reduce((sum, l) => sum + l.items.reduce((t, i) => t + i.quantity, 0), 0),
     products: parsed.products.map(({ id, name }) => ({ id, name })),
@@ -381,6 +402,7 @@ export function planForDate(
     problems,
     ...(adjustmentsApplied.length > 0 ? { adjustmentsApplied } : {}),
   };
+  return { result, candidates };
 }
 
 /**

@@ -5,7 +5,8 @@ import { isTrialMode } from "@/lib/mode";
 import { planPdf } from "@/lib/pdf";
 import type { GroupOverrides } from "@/lib/register-types";
 import { explainPlanItem, type PlanItem } from "@/lib/planning";
-import { planFromUpload, RegisterInvalidError, UploadError } from "@/lib/trial";
+import { localiseShifts } from "@/lib/plan-extras";
+import { planFromUpload, RegisterInvalidError, SettingsInvalidError, UploadError } from "@/lib/trial";
 
 export const dynamic = "force-dynamic";
 
@@ -29,8 +30,9 @@ export async function POST(request: Request) {
 
   let run;
   try {
-    run = await planFromUpload(file instanceof File ? file : null, String(form.get("date") ?? ""), String(form.get("lookahead") ?? ""), new Date(), String(form.get("register") ?? ""), String(form.get("basis") ?? ""), groupOverridesFrom(form));
+    run = await planFromUpload(file instanceof File ? file : null, String(form.get("date") ?? ""), String(form.get("lookahead") ?? ""), new Date(), String(form.get("register") ?? ""), String(form.get("basis") ?? ""), groupOverridesFrom(form), typeof form.get("settings") === "string" ? String(form.get("settings")) : null);
   } catch (err) {
+    if (err instanceof SettingsInvalidError) return Response.json({ errors: err.errors }, { status: 422 });
     if (err instanceof RegisterInvalidError) return Response.json({ errors: err.errors }, { status: 422 });
     if (err instanceof UploadError) return Response.json({ error: err.message }, { status: 400 });
     console.error("[trial] plan failed", err);
@@ -66,5 +68,7 @@ export async function POST(request: Request) {
     registerCheck: result.registerCheck,
     groups: result.groups,
     needsManualAdd: result.needsManualAdd?.map(localised),
+    shifts: result.shifts ? localiseShifts(result.shifts, lang).map((s) => ({ ...s, day: s.day.map(localised), evening: s.evening.map(localised), fillSuggestions: s.fillSuggestions })) : undefined,
+    adjustmentsApplied: result.adjustmentsApplied,
   });
 }

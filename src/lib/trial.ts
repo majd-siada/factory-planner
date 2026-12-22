@@ -7,6 +7,8 @@ import { cartonCountsOf, paramsFromRegister } from "./inventory-model";
 import { planWithRegister } from "./plan-extras";
 import type { GroupOverrides, RegisterError } from "./register-types";
 import { validateRegisterMap } from "./register-validation";
+import type { SettingsError } from "./settings-types";
+import { sanitizeSettings } from "./settings-validation";
 import { resolveInfo, sanitizeRegister } from "./products";
 
 import { MAX_UPLOAD_BYTES } from "./limits";
@@ -14,6 +16,13 @@ import { MAX_UPLOAD_BYTES } from "./limits";
 export { MAX_UPLOAD_BYTES };
 
 export class UploadError extends Error {}
+
+/** The settings sent with a plan request are invalid: answer 422 with the errors and plan nothing. */
+export class SettingsInvalidError extends Error {
+  constructor(public errors: SettingsError[]) {
+    super("settings_invalid");
+  }
+}
 
 /** The register sent with a plan request has invalid cells: answer 422 with the errors and plan nothing. */
 export class RegisterInvalidError extends Error {
@@ -30,6 +39,7 @@ export async function planFromUpload(
   registerJson: string | null = null,
   basisParam: string | null = null,
   groupOverrides: GroupOverrides = {},
+  settingsJson: string | null = null,
 ): Promise<PlanRun> {
   if (!file || file.size === 0) throw new UploadError("no_file");
   if (file.size > MAX_UPLOAD_BYTES) throw new UploadError("too_large");
@@ -64,8 +74,17 @@ export async function planFromUpload(
   const registerErrors = validateRegisterMap(registerInput); // the server re-validates what the browser sends
   if (registerErrors.length > 0) throw new RegisterInvalidError(registerErrors);
   const register = sanitizeRegister(registerInput);
+  // Settings (capacity, shifts, adjustments ...) live in the browser and are sent along; the server validates and never stores them.
+  let settingsInput: unknown;
+  try {
+    settingsInput = settingsJson ? JSON.parse(settingsJson) : undefined;
+  } catch {
+    throw new SettingsInvalidError([{ path: "", code: "invalid" }]);
+  }
+  const cleaned = sanitizeSettings(settingsInput);
+  if (cleaned.errors.length > 0) throw new SettingsInvalidError(cleaned.errors);
   const basis = basisParam === "orders" ? "orders" : "suggestion";
-  const result = planWithRegister(sheets, planDate, (p) => resolveInfo(register, p.id, p.name), lookahead, basis, register, groupOverrides, { params: paramsFromRegister(register), cartonCounts: cartonCountsOf(register) });
+  const result = planWithRegister(sheets, planDate, (p) => resolveInfo(register, p.id, p.name), lookahead, basis, register, groupOverrides, { params: paramsFromRegister(register), cartonCounts: cartonCountsOf(register) }, cleaned.settings);
 
   return {
     id: 0,

@@ -60,6 +60,7 @@ export function CapacityEditor({ tr, lang, trial, date, hasRun = true }: { tr: T
   const fills = shifts.flatMap((s) => s.fillSuggestions.map((p) => ({ line: s.line, p })));
   const overLines = shifts.filter((s) => s.over || s.warning === "over_capacity");
   const notEntered = shifts.filter((s) => s.warning === "capacity_not_entered" || s.palletsPerShift === null);
+  const dateLabel = planDate ? new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "sv-SE", { weekday: "long", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${planDate}T00:00:00Z`)) : "";
   const lineName = (l: number) => `${tr.line} ${l} – ${tr.lineNames[l]}`;
 
   const rows = shifts.flatMap((s) => {
@@ -73,25 +74,26 @@ export function CapacityEditor({ tr, lang, trial, date, hasRun = true }: { tr: T
     <>
       <PageHeader
         eyebrow={`${tr.shellEyebrow} / ${tr.weekWord} ${plan?.week ?? isoWeek(factoryNow().date)}`}
-        title={tr.capTitle}
-        subtitle={tr.capSubtitle}
-        status={plan ? <Chip tone={overLines.length ? "orange" : hasRun ? "green" : "neutral"}>{planDate} · {overLines.length ? tr.capOver : hasRun ? tr.statusPlanned : tr.statusDraft}</Chip> : <Chip>{tr.statusNone}</Chip>}
+        title={tr.capHeading}
+        subtitle={tr.capSubtitle2}
+        status={plan ? <Chip tone={overLines.length ? "orange" : hasRun ? "green" : "neutral"} dot>{dateLabel} · {overLines.length ? tr.capOver : hasRun ? tr.statusPlanned : tr.statusDraft}</Chip> : <Chip dot>{tr.statusNone}</Chip>}
       />
       {src.error && <div className="alert error" role="alert">{src.error.message}</div>}
 
       <div className="kpi-row">
-        <KpiTile icon={<IconBox />} label={tr.capKpiPlanned} value={fmt(planned)} unit={tr.capPalletsUnit} />
-        <KpiTile icon={<IconCapacity />} label={tr.capKpiRated} value={rated ? fmt(rated) : "–"} unit={rated ? tr.capPalletsUnit : undefined} caption={rated ? undefined : tr.capNotEntered} />
-        <KpiTile icon={<IconCheck />} label={tr.capKpiOpen} value={fmt(open)} unit={tr.capPalletsUnit} tone="healthy" />
-        <KpiTile icon={<IconAlert />} label={tr.capKpiOverload} value={fmt(overload)} unit={tr.capPalletsUnit} tone={overload > 0 ? "risk" : "neutral"} />
+        <KpiTile icon={<IconBox />} label={tr.capKpiPlanned} value={fmt(planned)} unit={tr.capPalletsUnit} caption={tr.capCapShifts.replace("{n}", String(rows.length))} />
+        <KpiTile icon={<IconCapacity />} label={tr.capKpiRated} value={rated ? fmt(rated) : "–"} unit={rated ? tr.capPalletsUnit : undefined} caption={rated ? tr.capCapLines.replace("{n}", String(limited.length)) : tr.capNotEntered} />
+        <KpiTile icon={<IconCheck />} label={tr.capKpiOpen} value={fmt(open)} unit={tr.capPalletsUnit} tone="healthy" caption={tr.capCapOpen} />
+        <KpiTile icon={<IconAlert />} label={tr.capKpiOverload} value={fmt(overload)} unit={tr.capPalletsUnit} tone={overload > 0 ? "risk" : "neutral"} caption={overload > 0 && overLines[0] ? tr.capCapOver.replace("{line}", tr.lineNames[overLines[0].line]) : undefined} />
       </div>
 
       <div className="split">
         <div className="split-main">
-          <section aria-labelledby="cap-load">
+          <section className="card" aria-labelledby="cap-load">
             <h2 id="cap-load">{tr.capTableTitle}</h2>
-            {!plan ? <div className="card"><p className="muted">{tr.capNoPlanNote}</p>{src.empty && <Link href="/workbook" className="btn">{tr.navWorkbook}</Link>}</div> : (
-              <ScrollRegion className="table-card table-scroll" label={tr.capTableTitle}>
+            <p className="muted small">{tr.capTableSub}</p>
+            {!plan ? <div><p className="muted">{tr.capNoPlanNote}</p>{src.empty && <Link href="/workbook" className="btn">{tr.navWorkbook}</Link>}</div> : (
+              <ScrollRegion label={tr.capTableTitle}>
                 <table className="dt">
                   <caption className="sr-only">{tr.capTableTitle}</caption>
                   <thead><tr><th scope="col">{tr.capColLine}</th><th scope="col">{tr.capColShift}</th><th scope="col" className="num">{tr.capColPlanned}</th><th scope="col" className="num">{tr.capColCapacity}</th><th scope="col">{tr.capColUtil}</th><th scope="col">{tr.capColStatus}</th></tr></thead>
@@ -104,7 +106,7 @@ export function CapacityEditor({ tr, lang, trial, date, hasRun = true }: { tr: T
                           <td>{shift === "day" ? tr.capDay : tr.capEvening}</td>
                           <td className="num plain">{fmt(used)}</td>
                           <td className="num plain">{cap === null ? "–" : fmt(cap)}</td>
-                          <td style={{ minWidth: 120 }}>{cap ? <div className={`bar${over ? " over" : ""}`} role="img" aria-label={`${Math.round(pct)} %`}><span style={{ width: `${pct}%` }} /></div> : <span className="muted small">{tr.capNotEntered}</span>}</td>
+                          <td style={{ minWidth: 150 }}>{cap ? <div className="util"><div className={`bar${over ? " over" : ""}`} aria-hidden="true"><span style={{ width: `${pct}%` }} /></div><span className={`util-pct${over ? " over" : ""}`}>{Math.round((used / cap) * 100)}%</span></div> : <span className="muted small">{tr.capNotEntered}</span>}</td>
                           <td>{cap === null ? <Chip>{tr.capNotEntered}</Chip> : over ? <Chip tone="orange">{tr.capOverChip.replace("{n}", fmt(used - cap))}</Chip> : <Chip tone="green">{tr.capSpareChip.replace("{n}", fmt(cap - used))}</Chip>}</td>
                         </tr>
                       );
@@ -113,6 +115,7 @@ export function CapacityEditor({ tr, lang, trial, date, hasRun = true }: { tr: T
                 </table>
               </ScrollRegion>
             )}
+            {plan && <p className="table-foot small muted">{(plan.adjustmentsApplied?.length ?? 0) > 0 ? tr.capFootAdj.replace("{n}", String(plan.adjustmentsApplied?.length)) : tr.capFootNoAdj}</p>}
           </section>
 
           <section className="card" aria-labelledby="cap-settings">
@@ -196,20 +199,31 @@ export function CapacityEditor({ tr, lang, trial, date, hasRun = true }: { tr: T
         </div>
 
         <aside className="split-side" aria-label={tr.capActionNeeded}>
-          <SideCard eyebrow={tr.capActionNeeded} tone={overLines.length || notEntered.length ? "warn" : "ok"}>
+          <SideCard eyebrow={tr.capActionNeeded} tone={overLines.length || notEntered.length ? "warn" : "ok"} chip>
             {overLines.length === 0 && notEntered.length === 0 ? <p>{tr.capActionNone}</p> : (
-              <ul>
-                {overLines.map((s) => <li key={`o${s.line}`}>{tr.capActionOver.replace("{line}", lineName(s.line)).replace("{n}", fmt(s.overBy ?? 0))}</li>)}
-                {notEntered.map((s) => <li key={`n${s.line}`}>{tr.capActionEnter.replace("{line}", lineName(s.line))}</li>)}
-              </ul>
+              <>
+                {overLines.slice(0, 1).map((s) => (
+                  <div key={`o${s.line}`}>
+                    <h2>{tr.capActionTitle.replace("{line}", tr.lineNames[s.line]).replace("{shift}", tr.capDay)}</h2>
+                    <p>{tr.capActionBody.replace("{n}", fmt(s.overBy ?? 0))}</p>
+                  </div>
+                ))}
+                {overLines.slice(1).map((s) => <p key={`o${s.line}`}>{tr.capActionOver.replace("{line}", lineName(s.line)).replace("{n}", fmt(s.overBy ?? 0))}</p>)}
+                {notEntered.length > 0 && <ul>{notEntered.map((s) => <li key={`n${s.line}`}>{tr.capActionEnter.replace("{line}", lineName(s.line))}</li>)}</ul>}
+                <Link href="/lines" className="arrow-link">{tr.capActionReview} →</Link>
+              </>
             )}
-            <Link href="/lines">{tr.capActionLink}</Link>
           </SideCard>
-          <SideCard eyebrow={tr.capOptionalRun}>
-            <p>{fills.length ? tr.capOptionalRunText.replace("{n}", String(fills.length)) : tr.capOptionalRunNone}</p>
-            {fills.length > 0 && <a href="#fill">{tr.capOptionalLink}</a>}
+          <SideCard eyebrow={tr.capOptionalRun} chip>
+            {fills[0] ? (
+              <>
+                <h2>{tr.lineNames[fills[0].line]} · {tr.capDay}</h2>
+                <p>{fills[0].p.explanation ?? tr.capOptionalRunText.replace("{n}", String(fills.length))}</p>
+                <a href="#fill" className="arrow-link">{tr.capOptionalReview} →</a>
+              </>
+            ) : <p>{tr.capOptionalRunNone}</p>}
           </SideCard>
-          <InfoNote>{tr.capNeverAuto}</InfoNote>
+          <p className="note-pill">{tr.capNeverAuto}</p>
         </aside>
       </div>
       <InfoNote>{tr.footCartons}</InfoNote>

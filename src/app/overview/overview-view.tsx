@@ -1,29 +1,30 @@
 "use client";
-// Overview: the five key figures, today's plan per line and what needs attention.
+// Production overview: production date + workbook card, the five key figures and the line plan.
 // Figures come from /api/kpi and the plan response; the only sums here are display totals.
 import Link from "next/link";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Lang, TrialLabels } from "@/lib/i18n";
 import { addDays, factoryNow, isoWeek } from "@/lib/dates";
-import { ScrollRegion } from "../components/ScrollRegion";
 import { Chip } from "../components/Chip";
 import { InfoNote } from "../components/InfoNote";
 import { KpiTile } from "../components/KpiTile";
 import { PageHeader } from "../components/PageHeader";
-import { SideCard } from "../components/SideCard";
-import { IconAlert, IconBox, IconCheck, IconKpi, IconTarget } from "../components/icons";
+import { IconAlert, IconBox, IconCalendar, IconCheck, IconFile, IconKpi, IconTarget } from "../components/icons";
 import { useKpis } from "../kpi-client";
-import { usePlanSource } from "../plan-session";
+import { LinePlan } from "../lines/line-plan";
+import { loadFile, usePlanSource } from "../plan-session";
 
 const DAYS = 28;
 
-export function OverviewView({ tr, lang, trial, date, hasRun = true }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string; hasRun?: boolean }) {
+export function OverviewView({ tr, lang, trial, date, hasRun = true, sourceLabel }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string; hasRun?: boolean; sourceLabel?: string | null }) {
   const src = usePlanSource({ trial, lang, date, tr, enabled: hasRun });
   const { plan } = src;
   const to = plan?.date ?? date ?? factoryNow().date;
   const from = addDays(to, -DAYS);
   const { kpi, busy: kpiBusy } = useKpis({ trial, lang, from, to, enabled: !!plan, tr });
   const week = plan?.week ?? isoWeek(factoryNow().date);
+  const [fileName, setFileName] = useState<string | null>(sourceLabel ?? null);
+  useEffect(() => { if (trial) void loadFile().then((f) => setFileName(f?.name ?? null)); }, [trial, plan]);
 
   const planned = useMemo(() => Object.values(kpi?.plannedVsRequired.byWeek ?? {}).reduce((a, w) => a + w.planned, 0), [kpi]);
   const required = useMemo(() => Object.values(kpi?.plannedVsRequired.byWeek ?? {}).reduce((a, w) => a + w.required, 0), [kpi]);
@@ -40,65 +41,51 @@ export function OverviewView({ tr, lang, trial, date, hasRun = true }: { tr: Tri
     ...(assumed ? [tr.ovAttAssumed.replace("{n}", String(assumed))] : []),
     ...(plan?.problems.length ? [tr.ovAttProblems.replace("{n}", String(plan.problems.length))] : []),
   ];
+  const dateLabel = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "sv-SE", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${to}T00:00:00Z`));
+  const ready = !!plan;
 
   return (
     <>
       <PageHeader
         eyebrow={`${tr.shellEyebrow} / ${tr.weekWord} ${week}`}
-        title={tr.ovTitle}
-        subtitle={tr.ovSubtitle}
-        status={plan ? <Chip tone={hasRun ? "green" : "neutral"}>{to} · {hasRun ? tr.statusPlanned : tr.statusDraft}</Chip> : <Chip>{tr.statusNone}</Chip>}
+        title={tr.ovHeading}
+        subtitle={tr.ovSubtitle2}
+        status={<Chip tone="neutral" dot>{ready && hasRun ? tr.statusPlanned : ready ? tr.statusDraft : tr.statusNone}</Chip>}
       />
       {src.error && <div className="alert error" role="alert">{src.error.message}</div>}
 
+      <section className="context-card" aria-label={tr.ovWorkbook}>
+        <div className="context-item">
+          <span className="kpi-icon"><IconCalendar /></span>
+          <div><p className="context-label">{tr.ovProdDate}</p><p className="context-value">{ready || date ? dateLabel : "–"}</p></div>
+        </div>
+        <div className="context-item grow">
+          <span className="kpi-icon"><IconFile /></span>
+          <div>
+            <p className="context-value">{fileName ?? tr.ovNoWorkbook}</p>
+            <p className="context-label">{ready ? tr.ovWorkbookImported : tr.ovPlanNone}</p>
+          </div>
+          {ready && <Chip tone="green">✓ {tr.ovImported}</Chip>}
+        </div>
+        <Link href="/workbook" className="btn secondary">{tr.ovReplace}</Link>
+      </section>
+
+      {attention.length > 0 && <div className="alert warn" role="status"><strong>{tr.ovAttention}:</strong> {attention.join(" · ")}</div>}
+
       <h2 className="sr-only">{tr.ovKpiPeriod.replace("{n}", String(DAYS))}</h2>
       <div className="kpi-row">
-        <KpiTile icon={<IconAlert />} label={tr.ovShortage} value={kpi?.shortages.count ?? "–"} tone={(kpi?.shortages.count ?? 0) > 0 ? "risk" : "neutral"} caption={kpi ? tr.ovShortageCap.replace("{n}", String(kpi.shortages.count)) : undefined} />
-        <KpiTile icon={<IconBox />} label={tr.ovExcess} value={kpi?.excessDays.count ?? "–"} caption={kpi ? tr.ovExcessCap.replace("{n}", String(kpi.excessDays.count)) : undefined} />
-        <KpiTile icon={<IconCheck />} label={tr.ovPlannedVsNeed} value={kpi ? planned : "–"} unit={tr.cartons.toLowerCase()} tone="healthy" caption={kpi ? tr.ovPlannedVsNeedCap.replace("{n}", String(required)) : undefined} />
-        <KpiTile icon={<IconTarget />} label={tr.ovNotProduced} value={kpi?.notProducedCartons.total ?? "–"} unit={tr.cartons.toLowerCase()} tone={(kpi?.notProducedCartons.total ?? 0) > 0 ? "risk" : "neutral"} caption={kpi ? tr.ovNotProducedCap : undefined} />
-        <KpiTile icon={<IconKpi />} label={tr.ovAccuracy} value={kpi?.forecastAccuracy.wape == null ? "–" : `${Math.round(kpi.forecastAccuracy.wape * 10) / 10} %`} caption={kpi ? tr.ovAccuracyCap : undefined} />
+        <KpiTile tint="orange" icon={<IconAlert />} label={tr.ovShortage} value={kpi?.shortages.count ?? "–"} tone={(kpi?.shortages.count ?? 0) > 0 ? "risk" : "neutral"} caption={kpi ? tr.ovShortageCap.replace("{n}", String(kpi.shortages.count)) : undefined} />
+        <KpiTile tint="blue" icon={<IconBox />} label={tr.ovExcess} value={kpi?.excessDays.count ?? "–"} caption={kpi ? tr.ovExcessCap.replace("{n}", String(kpi.excessDays.count)) : undefined} />
+        <KpiTile tint="green" icon={<IconCheck />} label={tr.ovPlannedVsNeed} value={kpi ? planned : "–"} unit={kpi ? `/ ${required} ${tr.cartons.toLowerCase()}` : undefined} tone="healthy" caption={kpi && required > 0 ? undefined : undefined} />
+        <KpiTile tint="purple" icon={<IconTarget />} label={tr.ovNotProduced} value={kpi?.notProducedCartons.total ?? "–"} unit={tr.cartons.toLowerCase()} tone={(kpi?.notProducedCartons.total ?? 0) > 0 ? "risk" : "neutral"} caption={kpi ? tr.ovNotProducedCap : undefined} />
+        <KpiTile tint="green" icon={<IconKpi />} label={tr.ovAccuracy} value={kpi?.forecastAccuracy.wape == null ? "–" : `${Math.round(kpi.forecastAccuracy.wape * 10) / 10} %`} tone="healthy" caption={kpi ? tr.ovAccuracyCap : undefined} />
       </div>
-      {!plan ? null : !kpi && <p className="muted small" role="status">{kpiBusy ? tr.ovKpiLoading : tr.ovKpiNeedsFile}</p>}
+      {ready && !kpi && <p className="muted small" role="status">{kpiBusy ? tr.ovKpiLoading : tr.ovKpiNeedsFile}</p>}
 
-      <div className="split">
-        <section className="card" aria-labelledby="ov-plan">
-          <div className="panel-title"><h2 id="ov-plan">{plan ? tr.ovPlanToday.replace("{date}", to) : tr.ovPlanToday.replace("{date}", "")}</h2><Link href="/lines" className="btn secondary small-btn">{tr.navLines}</Link></div>
-          {!plan ? (
-            <><p className="muted">{tr.ovPlanNone}</p><Link href="/workbook" className="btn">{tr.navWorkbook}</Link></>
-          ) : (
-            <ScrollRegion label={tr.ovPlanToday.replace("{date}", to)}>
-              <table className="dt">
-                <thead><tr><th scope="col">{tr.ovColLine}</th><th scope="col">{tr.ovColSetup}</th><th scope="col" className="num">{tr.ovColCartons}</th><th scope="col">{tr.ovColCapacity}</th></tr></thead>
-                <tbody>
-                  {[...shifts].sort((a, b) => a.line - b.line).map((s) => {
-                    const cartons = [...s.day, ...s.evening].reduce((a, i) => a + (i.quantity ?? i.cartons), 0);
-                    const g = plan.groups?.find((x) => x.line === s.line);
-                    return (
-                      <tr key={s.line} className={s.over ? "over-row" : undefined}>
-                        <th scope="row">{s.line} – {tr.lineNames[s.line]}</th>
-                        <td>{g?.chosen ? <Chip tone="teal">{g.chosen}</Chip> : <span className="muted">–</span>}</td>
-                        <td className="num">{cartons}</td>
-                        <td>
-                          {s.line === 5 && s.palletsPerShift === null ? <Chip>{tr.ovCapNotEntered}</Chip>
-                            : s.warning === "capacity_not_entered" || s.palletsPerShift === null ? <Chip tone="neutral">{tr.ovCapNotEntered}</Chip>
-                            : s.over ? <Chip tone="orange">{tr.ovCapOver.replace("{n}", String(Math.round((s.overBy ?? 0) * 10) / 10))}</Chip>
-                            : <Chip tone="green">{tr.ovCapSpare.replace("{n}", String(Math.round(s.spare * 10) / 10))}</Chip>}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </ScrollRegion>
-          )}
-        </section>
-        <aside className="split-side" style={{ position: "static" }} aria-label={tr.ovAttention}>
-          <SideCard eyebrow={tr.ovAttention} tone={attention.length ? "warn" : "ok"}>
-            {attention.length === 0 ? <p>{tr.ovAttentionNone}</p> : <ul>{attention.map((a) => <li key={a}>{a}</li>)}</ul>}
-          </SideCard>
-        </aside>
-      </div>
+      <section className="card plan-card" aria-labelledby="ov-line-plan">
+        <div className="panel-title"><div><h2 id="ov-line-plan">{tr.ovLinePlan}</h2><p className="muted small">{tr.ovLinePlanSub}</p></div></div>
+        <LinePlan tr={tr} src={src} date={date} />
+      </section>
       <InfoNote>{tr.footCartons}</InfoNote>
     </>
   );

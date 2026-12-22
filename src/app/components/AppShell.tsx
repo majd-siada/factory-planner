@@ -2,7 +2,8 @@
 // a top bar (breadcrumb, language, the one primary action) and the light content area.
 import Link from "next/link";
 import { setLanguage } from "../actions";
-import { LANGS, type Lang } from "@/lib/i18n";
+import type { Lang } from "@/lib/i18n";
+import { LangSelect } from "./LangSelect";
 import { Breadcrumb } from "./Breadcrumb";
 import { IconCapacity, IconDownload, IconKpi, IconLines, IconOverview, IconPrint, IconRegister, IconSettings, IconWorkbook } from "./icons";
 import { Nav, type NavGroup } from "./Nav";
@@ -50,13 +51,7 @@ export function AppShell({ lang, labels: l, trial, children }: { lang: Lang; lab
         <header className="topbar">
           <Breadcrumb rootLabel={l.workspace} groups={groups} />
           <div className="topbar-actions">
-            <form action={setLanguage} className="lang" aria-label={l.language}>
-              {LANGS.map((code) => (
-                <button key={code} name="lang" value={code} aria-pressed={code === lang} className={code === lang ? "active" : ""}>
-                  {code === "sv" ? "Svenska" : "English"}
-                </button>
-              ))}
-            </form>
+            <LangSelect lang={lang} action={setLanguage} label={l.language} />
             <Link href="/printout" className="btn primary"><IconDownload />{l.exportPdf}</Link>
           </div>
         </header>

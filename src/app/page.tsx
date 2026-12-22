@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const lang = await getLang();
   const trial = isTrialMode();
-  const date = trial ? undefined : latestPlanRun()?.planDate;
-  return <OverviewView tr={trialLabels(lang)} lang={lang} trial={trial} date={date} hasRun={trial || !!latestPlanRun()} />;
+  const run = trial ? null : latestPlanRun();
+  const date = run?.planDate;
+  return <OverviewView tr={trialLabels(lang)} lang={lang} trial={trial} date={date} hasRun={trial || !!run} sourceLabel={run?.sourceLabel} />;
 }

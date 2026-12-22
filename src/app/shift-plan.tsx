@@ -33,7 +33,7 @@ export function ShiftPlan({ shifts, labels: tr, onMove, onReorder, badges, busy 
             <h2 id={`shifts-${ls.line}`}>{ls.line} – {tr.lineNames[ls.line]}</h2>
             {ls.line !== 5 && (
               <p className="small muted">
-                {ls.palletsPerShift === null || ls.warning === "capacity_not_entered" ? <span className="badge assumed">{tr.capNotEntered}</span> : tr.shPalletsLine.replace("{used}", String(ls.usedPallets.day + ls.usedPallets.evening)).replace("{cap}", String(ls.capacityPallets ?? (ls.palletsPerShift ?? 0) * ls.count))}
+                {ls.palletsPerShift === null || ls.warning === "capacity_not_entered" ? <span className="badge assumed">{tr.capNotEntered}</span> : tr.shPalletsLine.replace("{used}", fmt(ls.usedPallets.day + ls.usedPallets.evening)).replace("{cap}", fmt(ls.capacityPallets ?? (ls.palletsPerShift ?? 0) * ls.count))}
                 {ls.explanation && <> · {ls.explanation}</>}
               </p>
             )}
@@ -43,7 +43,7 @@ export function ShiftPlan({ shifts, labels: tr, onMove, onReorder, badges, busy 
                 {(ls.assumedPallets ?? []).map((id, k) => <span key={id}>{k > 0 && ", "}<a href={`/register#row-${id}`}>{names.get(id) ?? id}<span className="sr-only"> – {tr.palletSizeEdit}</span></a></span>)}
               </p>
             )}
-            {(ls.over || ls.warning === "over_capacity") && <div className="alert warn" role="alert">{tr.shOverWarn.replace("{n}", String(ls.overBy ?? 0))}</div>}
+            {(ls.over || ls.warning === "over_capacity") && <div className="alert warn" role="alert">{tr.shOverWarn.replace("{n}", fmt(ls.overBy ?? 0))}</div>}
             {sections.map(({ shift, title, items }) => {
               const order = shift === "day" ? ls.allergenOrder.day : ls.allergenOrder.evening;
               const changes = shift === "day" ? ls.allergenOrder.changes.day : ls.allergenOrder.changes.evening;
@@ -96,6 +96,9 @@ export function ShiftPlan({ shifts, labels: tr, onMove, onReorder, badges, busy 
     </div>
   );
 }
+
+/** One decimal at most, so the screen never shows 2.3333333333333335. */
+export const fmt = (n: number) => String(Math.round(n * 10) / 10);
 
 function swap(list: string[], a: number, b: number): string[] {
   const next = [...list];

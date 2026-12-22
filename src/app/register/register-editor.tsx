@@ -49,7 +49,7 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
     width: f === "name" ? "14em" : undefined,
     readOnly: f === "id", // the article number is the row key and cannot be changed
     align: f === "reserve" || f === "cartonCount" ? "num" : undefined,
-    list: f === "group" ? groupNames : f === "line" ? ["1", "2", "3", "4"] : f === "unit" ? ["dfp", "kg"] : f === "marking" ? ["Konventionell", "EKO"] : undefined,
+    list: f === "group" ? groupNames : f === "line" ? ["1", "2", "3", "4", "5"] : f === "unit" ? ["dfp", "kg"] : f === "marking" ? ["Konventionell", "EKO"] : undefined,
   }));
 
   const gridRows: GridRow[] = rows.map((r) => ({

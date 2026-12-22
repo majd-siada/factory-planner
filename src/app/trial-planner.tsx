@@ -9,11 +9,15 @@ import { addDays, factoryNow, weekdayOf } from "@/lib/dates";
 import type { PlanExtras } from "@/lib/register-types";
 import { PlanView } from "./plan-view";
 import { explainPlanItem } from "@/lib/planning";
+import { ShiftPlan } from "./shift-plan";
+import { readSettings, writeSettings } from "./settings-store";
+import { LAST_SHIFTS_KEY } from "./shift-keys";
+import type { PlanPpicExtras } from "@/lib/settings-types";
 import { GroupPanel, NeedsManualAdd, RegisterCheckPanel } from "./plan-panels";
 import { readTrialRegister, rememberProducts } from "./register/trial-register";
 
 
-interface PlanResponse extends PlanExtras {
+interface PlanResponse extends PlanExtras, PlanPpicExtras {
   title: string;
   week: number;
   lines: { line: Line; items: PlanItem[] }[];
@@ -21,6 +25,12 @@ interface PlanResponse extends PlanExtras {
   problems: string[];
   ruleText: string;
   products: ProductRef[];
+}
+
+function adjustmentBadges(plan: PlanPpicExtras): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const a of plan.adjustmentsApplied ?? []) (out[a.productId] ??= []).push(a.label);
+  return out;
 }
 
 export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
@@ -47,6 +57,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
     if (format === "pdf" && shownForm.current) for (const [k, v] of shownForm.current) data.append(k, v);
     data.set("lang", lang);
     data.set("format", format);
+    data.set("settings", JSON.stringify(readSettings())); // capacity, adjustments, moves: kept in this browser, validated by the server
     if (format === "json") data.set("register", JSON.stringify(readTrialRegister()));
     for (const [k, v] of Object.entries(extra ?? overrides)) if (v) data.set(k, v);
     const file = data.get("file");
@@ -83,7 +94,8 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
         const next = (await res.json()) as PlanResponse;
         setPlan(next);
         shownForm.current = data;
-        rememberProducts(next.products); // so the register page has a row for every product on the sheet
+        rememberProducts(next.products);
+        try { sessionStorage.setItem(LAST_SHIFTS_KEY, JSON.stringify({ date: next.date ?? date, shifts: next.shifts ?? [] })); } catch { /* ignore */ } // so the register page has a row for every product on the sheet
       }
     } catch {
       setError(tr.uploadErrors.unreadable);
@@ -162,7 +174,23 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
               }}
             />
           )}
-          <PlanView lines={plan.lines.map((l) => ({ ...l, items: l.items.map((i) => ({ ...i, explanation: explainPlanItem(i, Number(shownForm.current?.get("lookahead") ?? 1), lang) })) }))} totalCartons={plan.totalCartons} problems={plan.problems} ruleText={plan.ruleText} labels={tr} />
+          <PlanView
+            lines={plan.shifts && plan.shifts.length > 0 ? [] : plan.lines.map((l) => ({ ...l, items: l.items.map((i) => ({ ...i, explanation: explainPlanItem(i, Number(shownForm.current?.get("lookahead") ?? 1), lang) })) }))}
+            totalCartons={plan.totalCartons}
+            problems={plan.problems}
+            ruleText={plan.ruleText}
+            labels={tr}
+          />
+          {plan.shifts && plan.shifts.length > 0 && (
+            <ShiftPlan
+              shifts={plan.shifts}
+              labels={tr}
+              busy={busy}
+              badges={adjustmentBadges(plan)}
+              onMove={(item, to) => { const d = plan.date ?? date; const cur = readSettings(); writeSettings({ ...cur, shiftMoves: [...cur.shiftMoves.filter((m) => !(m.date === d && m.productId === item.id)), { date: d, productId: item.id, shift: to }] }); void send("json"); }}
+              onReorder={(line, shift, order) => { const d = plan.date ?? date; const cur = readSettings(); writeSettings({ ...cur, allergenOrderOverrides: [...cur.allergenOrderOverrides.filter((o) => !(o.date === d && o.line === line && o.shift === shift)), { date: d, line, shift, order }] }); void send("json"); }}
+            />
+          )}
           {plan.needsManualAdd && <NeedsManualAdd items={plan.needsManualAdd} labels={tr} />}
         </section>
       )}

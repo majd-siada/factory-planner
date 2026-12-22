@@ -164,3 +164,15 @@ td.why { max-width: 360px; color: var(--muted); }
 .negative { color: var(--err-line); font-weight: 700; }
 .block { display: block; } td .badge.assumed { margin-top: 2px; }
 @media (max-width: 360px) { .logo span { font-size: 1rem; } .brandbar { padding-inline: 8px; } .navbar nav { gap: 12px; padding: 0 8px; } main { padding-inline: 12px; } }
+
+/* PPIC */
+.cap-fields { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin: 8px 0; }
+.cap-fields label, .adj-form label { display: grid; gap: 4px; font-size: 0.9rem; }
+.inline-label { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; }
+.adj-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; margin-top: 12px; }
+.badge.adjustment { background: var(--aqua-soft); color: var(--petrol-dark); border: 1px solid var(--petrol-light); border-radius: 999px; padding: 1px 8px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
+.shift-section { margin-top: 12px; }
+.shift-section h3 { margin: 8px 0 4px; }
+.order-list { list-style: decimal; padding-left: 24px; margin: 4px 0; }
+.order-list li { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+button.small-btn, .small-btn { padding: 3px 10px; font-size: 0.8rem; }

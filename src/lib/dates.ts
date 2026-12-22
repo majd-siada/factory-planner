@@ -24,9 +24,10 @@ function toUtc(date: string): Date {
   return new Date(`${date}T00:00:00Z`);
 }
 
-/** True for a real calendar date written YYYY-MM-DD (2026-02-30 is not). */
+/** True for a real calendar date written YYYY-MM-DD (2026-02-30 is not) in a sane range (years 2000-2100). */
 export function isValidDate(date: unknown): date is string {
   if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  if (date < "2000-01-01" || date > "2100-12-31") return false;
   const d = new Date(`${date}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === date;
 }

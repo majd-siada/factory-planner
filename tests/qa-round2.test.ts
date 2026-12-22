@@ -193,7 +193,7 @@ describe("batch rounding: whole pallets from cartons per pallet (cartonCount)", 
     db = await import("@/lib/db"); svc = await import("@/lib/inventory-service");
   };
 
-  it.fails("PENDING Back end (remove .fails when landed): need is rounded UP to whole pallets of cartonCount (e.g. need 4300, 144 per pallet -> 4320)", async () => {
+  it("need is rounded UP to whole pallets of cartonCount (e.g. need 4300, 144 per pallet -> 4320)", async () => {
     await setup();
     const base = await item();
     // force a requirement: reserve = on hand + 300 makes available negative
@@ -211,7 +211,7 @@ describe("batch rounding: whole pallets from cartons per pallet (cartonCount)", 
     expect(i.params.batchSize).toMatchObject({ value: 144, assumed: false });
     expect(i.explanation).toContain(String(i.recommended));
   });
-  it.fails("PENDING Back end (remove .fails when landed): exactly a whole number of pallets needs no extra pallet; zero need makes nothing", async () => {
+  it("exactly a whole number of pallets needs no extra pallet; zero need makes nothing", async () => {
     await setup();
     const base = await item();
     db.saveRegister({ "100101": { line: 1, cartonCount: 100 } });

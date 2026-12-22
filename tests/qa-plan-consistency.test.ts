@@ -216,3 +216,56 @@ describe("review findings, probed", () => {
     expect(explainPlanItem(old, undefined as unknown as number, "en")).not.toMatch(/NaN|undefined/);
   });
 });
+
+describe("duplicate article number on one sheet: planned once AND reported", () => {
+  const dup = (n: number) => sheet("652", Array.from({ length: n }, () => hummus(0, MON(100))));
+  const run = (n: number) => planForDate([dup(n)], "2026-12-21", infoFor, 0, "suggestion", {});
+  it("planned once: one item, quantity and total are those of ONE row", () => {
+    const plan = run(2);
+    expect(plan.lines.flatMap((l) => l.items)).toHaveLength(1);
+    expect(plan.totalCartons).toBe(100);
+  });
+  it("reported once as a duplicate_product problem naming the sheet and the product, even with three rows", () => {
+    for (const n of [2, 3]) {
+      const dups = run(n).problems.filter((p) => p.kind === "duplicate_product");
+      expect(dups, `rows ${n}`).toEqual([{ kind: "duplicate_product", sheet: "652", product: "Hummus (1)" }]);
+    }
+  });
+  it("a sheet without duplicates reports none", () => {
+    expect(run(1).problems.filter((p) => p.kind === "duplicate_product")).toEqual([]);
+  });
+  it("the problem has Swedish and English text with the sheet and the product, and 'only the first is planned'", async () => {
+    const { t } = await import("@/lib/i18n");
+    const p = run(2).problems.find((x) => x.kind === "duplicate_product")!;
+    const sv = t("sv").problem(p), en = t("en").problem(p);
+    for (const txt of [sv, en]) { expect(txt).toContain("652"); expect(txt).toContain("Hummus (1)"); expect(txt).not.toMatch(/undefined|\[object/); }
+    expect(sv).toMatch(/första/i);
+    expect(en).toMatch(/first/i);
+    expect(sv).not.toBe(en);
+  });
+  it.fails("BUG (remove .fails when fixed): the first row is the one that is planned, as the problem text says (computeInventory keeps the LAST row)", () => {
+    const s = [sheet("652", [[1, "Hummus", 0, MON(100)], [1, "Hummus", 0, MON(900)]] as Prod[])];
+    const plan = planForDate(s, "2026-12-21", infoFor, 0, "suggestion", {});
+    expect(plan.totalCartons).toBe(100);
+  });
+  it("the problem reaches the PDF without breaking it (sv and en)", async () => {
+    const { planPdf } = await import("@/lib/pdf");
+    const result = run(2);
+    for (const lang of ["sv", "en"] as const) {
+      const bytes = await planPdf({ id: 0, createdAt: "2026-12-21T08:00:00Z", planDate: "2026-12-21", trigger: "manual", status: "ok", error: null, sourceLabel: "x.xlsx", sourceVersion: null, result }, lang);
+      expect(Buffer.from(bytes).subarray(0, 5).toString()).toBe("%PDF-");
+    }
+  });
+  it("the trial route returns the localised problem text", async () => {
+    process.env.TRIAL_MODE = "1";
+    try {
+      const { readFileSync } = await import("node:fs");
+      const route = await import("@/app/api/trial/plan/route");
+      // sample workbook has no duplicates: the route must not invent any
+      const form = new FormData();
+      form.set("file", new File([readFileSync("data/sample-orders.xlsx")], "sample-orders.xlsx")); form.set("date", "2026-12-22"); form.set("lang", "en");
+      const body = (await (await route.POST(new Request("http://x/api/trial/plan", { method: "POST", body: form }))).json()) as { problems: string[] };
+      expect(body.problems.join(" ")).not.toMatch(/more than one row/);
+    } finally { delete process.env.TRIAL_MODE; }
+  });
+});

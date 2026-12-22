@@ -1,5 +1,5 @@
 // Trial mode: build a plan straight from an uploaded Excel file. Nothing is saved.
-import { factoryNow, nextDateOnWeekday, nextWorkingDay } from "./dates";
+import { defaultPlanDate, factoryNow, isValidDate } from "./dates";
 import type { PlanRun } from "./db";
 import { parseWorkbook } from "./order-source";
 import { DEFAULT_LOOKAHEAD_DAYS } from "./planning";
@@ -23,10 +23,9 @@ export class RegisterInvalidError extends Error {
 
 export async function planFromUpload(
   file: File | null,
-  weekdayParam: string | null,
+  dateParam: string | null,
   lookaheadParam: string | null = null,
   now = new Date(),
-  dateParam: string | null = null,
   registerJson: string | null = null,
   basisParam: string | null = null,
   groupOverrides: GroupOverrides = {},
@@ -36,13 +35,10 @@ export async function planFromUpload(
   if (!file.name.toLowerCase().endsWith(".xlsx")) throw new UploadError("not_xlsx");
 
   const today = factoryNow(now).date;
-  // A date (YYYY-MM-DD) wins, e.g. to test with an old file; else "0".."6" = the coming
-  // weekday (0 = Sunday); else the next working day.
-  const planDate = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && !Number.isNaN(Date.parse(dateParam))
-    ? dateParam
-    : weekdayParam && /^[0-6]$/.test(weekdayParam)
-      ? nextDateOnWeekday(today, Number(weekdayParam))
-      : nextWorkingDay(today);
+  // Date first: the planner picks the day. Blank = tomorrow. A date that is not a real calendar date is an error.
+  const wanted = dateParam?.trim() ?? "";
+  if (wanted !== "" && !isValidDate(wanted)) throw new UploadError("invalid_date");
+  const planDate = wanted !== "" ? wanted : defaultPlanDate(today);
 
   let sheets;
   try {

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { chooseGroups, groupNamesByLine } from "@/lib/groups";
 import { compareRegister } from "@/lib/register-check";
-import { factoryNow, suggestDate, weekdayOf } from "@/lib/dates";
+import { defaultPlanDate, factoryNow, weekdayOf } from "@/lib/dates";
 import { planWithRegister } from "@/lib/plan-extras";
 import { planFromUpload, RegisterInvalidError } from "@/lib/trial";
 import { parseWorkbook } from "@/lib/order-source";
@@ -171,43 +171,17 @@ describe("compareRegister (upload check)", () => {
   });
 });
 
-describe("day picker: weekday -> date", () => {
-  it("picking a weekday gives the first such day AFTER today", () => {
-    // 2026-12-21 is a Monday
-    expect(weekdayOf("2026-12-21")).toBe(1);
-    expect(suggestDate("2026-12-21", 2)).toBe("2026-12-22"); // Monday picks Tuesday = tomorrow
-    expect(suggestDate("2026-12-21", 1)).toBe("2026-12-28"); // picking today's weekday means next week, never today
-    expect(suggestDate("2026-12-21", 0)).toBe("2026-12-27"); // Sunday
-    expect(suggestDate("2026-12-21", 6)).toBe("2026-12-26"); // Saturday
-  });
-  it("crosses the week and year boundaries", () => {
-    expect(suggestDate("2026-12-31", 1)).toBe("2027-01-04");
-    expect(suggestDate("2026-12-31", 5)).toBe("2027-01-01");
-    expect(suggestDate("2027-12-31", 4)).toBe("2028-01-06");
-    expect(suggestDate("2028-02-28", 2)).toBe("2028-02-29"); // leap day
-    expect(suggestDate("2028-02-29", 3)).toBe("2028-03-01");
-  });
-  it("every weekday from every start lands 1..7 days later on the right weekday", () => {
-    let d = "2026-12-14";
-    for (let i = 0; i < 60; i++) {
-      for (let wd = 0; wd < 7; wd++) {
-        const s = suggestDate(d, wd);
-        const gap = (Date.parse(s) - Date.parse(d)) / 86400000;
-        expect(weekdayOf(s)).toBe(wd);
-        expect(gap).toBeGreaterThanOrEqual(1);
-        expect(gap).toBeLessThanOrEqual(7);
-      }
-      d = new Date(Date.parse(d) + 86400000).toISOString().slice(0, 10);
-    }
-  });
-  it("rejects invalid weekdays and dates", () => {
-    expect(() => suggestDate("2026-12-21", 7)).toThrow();
-    expect(() => suggestDate("2026-12-21", -1)).toThrow();
-    expect(() => suggestDate("21/12/2026", 1)).toThrow();
+describe("day picker: date first", () => {
+  it("defaultPlanDate is tomorrow, across week, month and year boundaries and leap days", () => {
+    expect(defaultPlanDate("2026-12-21")).toBe("2026-12-22");
+    expect(defaultPlanDate("2026-12-31")).toBe("2027-01-01");
+    expect(defaultPlanDate("2028-02-28")).toBe("2028-02-29");
+    expect(defaultPlanDate("2028-02-29")).toBe("2028-03-01");
+    expect(() => defaultPlanDate("21/12/2026")).toThrow();
   });
   it("uses Stockholm time: 23:30 UTC on 31 Dec is already 1 Jan in Sweden", () => {
     expect(factoryNow(new Date("2026-12-31T23:30:00Z")).date).toBe("2027-01-01");
-    expect(suggestDate(factoryNow(new Date("2026-12-31T23:30:00Z")).date, 5)).toBe("2027-01-08");
+    expect(defaultPlanDate(factoryNow(new Date("2026-12-31T23:30:00Z")).date)).toBe("2027-01-02");
     expect(factoryNow(new Date("2026-07-15T22:30:00Z")).date).toBe("2026-07-16"); // summer time (UTC+2)
     expect(factoryNow(new Date("2026-12-21T22:30:00Z")).date).toBe("2026-12-21"); // winter: 23:30 local
     expect(factoryNow(new Date("2026-12-21T23:30:00Z")).date).toBe("2026-12-22");
@@ -232,7 +206,7 @@ describe("trial upload: unknown product and empty required cell still produce th
   const file = () => new File([readFileSync("data/sample-orders.xlsx")], "sample-orders.xlsx");
   it("returns the plan with both warnings, not an error", async () => {
     const register = { "100101": { name: "Hummus Original", line: 1, group: "Medium/Large" /* allergen empty */ }, "999999": { name: "Not on sheet", line: 3, allergen: "x" } };
-    const run = await planFromUpload(file(), null, null, new Date("2026-12-21T09:00:00Z"), "2026-12-22", JSON.stringify(register));
+    const run = await planFromUpload(file(), "2026-12-22", null, new Date("2026-12-21T09:00:00Z"), JSON.stringify(register));
     expect(run.status).toBe("ok");
     const res = run.result!;
     expect(res.totalCartons).toBeGreaterThan(0);
@@ -242,20 +216,20 @@ describe("trial upload: unknown product and empty required cell still produce th
     expect(check.unknown.map((u) => u.id)).not.toContain("999999"); // register-only rows are not "unknown"
   });
   it("an invalid register is a 422-style error and plans nothing", async () => {
-    await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify({ "1": { name: "Bad 1", reserve: -1 } }))).rejects.toBeInstanceOf(RegisterInvalidError);
-    await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify({ "bad id!": { name: "x" } }))).rejects.toBeInstanceOf(RegisterInvalidError);
-    await expect(planFromUpload(file(), null, null, new Date(), "2026-12-22", JSON.stringify([1]))).rejects.toBeInstanceOf(RegisterInvalidError);
+    await expect(planFromUpload(file(), "2026-12-22", null, new Date(), JSON.stringify({ "1": { name: "Bad 1", reserve: -1 } }))).rejects.toBeInstanceOf(RegisterInvalidError);
+    await expect(planFromUpload(file(), "2026-12-22", null, new Date(), JSON.stringify({ "bad id!": { name: "x" } }))).rejects.toBeInstanceOf(RegisterInvalidError);
+    await expect(planFromUpload(file(), "2026-12-22", null, new Date(), JSON.stringify([1]))).rejects.toBeInstanceOf(RegisterInvalidError);
   });
   it("malformed register JSON falls back to an empty register (plan still made)", async () => {
-    const run = await planFromUpload(file(), null, null, new Date("2026-12-21T09:00:00Z"), "2026-12-22", "{not json");
+    const run = await planFromUpload(file(), "2026-12-22", null, new Date("2026-12-21T09:00:00Z"), "{not json");
     expect(run.status).toBe("ok");
   });
   it("group override from the trial request is applied", async () => {
     const register = { "100101": { name: "A", line: 1, group: "Medium/Large", allergen: "x" }, "100102": { name: "B", line: 1, group: "Small", allergen: "x" } };
-    const free = await planFromUpload(file(), null, null, new Date("2026-12-21T09:00:00Z"), "2026-12-22", JSON.stringify(register));
+    const free = await planFromUpload(file(), "2026-12-22", null, new Date("2026-12-21T09:00:00Z"), JSON.stringify(register));
     const chosen = free.result!.groups!.find((g) => g.line === 1)!.chosen;
     const other = chosen === "Small" ? "Medium/Large" : "Small";
-    const forced = await planFromUpload(file(), null, null, new Date("2026-12-21T09:00:00Z"), "2026-12-22", JSON.stringify(register), null, { 1: other });
+    const forced = await planFromUpload(file(), "2026-12-22", null, new Date("2026-12-21T09:00:00Z"), JSON.stringify(register), null, { 1: other });
     expect(forced.result!.groups!.find((g) => g.line === 1)).toMatchObject({ chosen: other, overridden: true });
   });
 });

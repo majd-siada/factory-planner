@@ -125,3 +125,32 @@ describe("QA review fixes", () => {
     expect(i.explanation).not.toContain("x 144");
   });
 });
+
+
+describe("strategic reserve reduces availability (round 2)", () => {
+  const base = { date: "2026-12-21", movements: [] as Movement[], params: {}, defaultCoverageDays: 1, horizonDays: 7 };
+  const reserveParams = (reserve: number | null) => ({ "1": { safety: 0, minLevel: null, maxLevel: null, batchSize: null, leadTimeDays: null, capacity: null, coverageDays: 1, reserve } });
+
+  it("worked example: reserve 1000, on hand 700, orders 4000 -> available -300, net requirement 4300", () => {
+    const i = computeInventory({ ...base, params: reserveParams(1000), sheets: [sheet("652", [{ id: 1, name: "Hummus A", inv: 700, orders: [4000, 0, 0, 0] }])] }).items[0];
+    expect(i).toMatchObject({ onHand: 700, reserve: 1000, reserved: 0, available: -300, position: -300, netRequirement: 4300, recommended: 4300 });
+    expect(i.params.reserve).toEqual({ value: 1000, assumed: false });
+    expect(i.explanation).toContain("reserve 1000");
+    expect(i.explanationParts).toMatchObject({ reserve: 1000, available: -300, position: -300 });
+    expect(i.series.stock[0]).toBe(-300 - 4000); // the projection starts from the available stock
+    expect(i.status).toBe("shortage");
+  });
+  it("incoming adds to the available stock; no reserve set = 0 (assumed)", () => {
+    const near: Movement[] = [{ productId: "1", date: "2026-12-21", kind: "receipt", quantity: 500 }];
+    const i = computeInventory({ ...base, movements: near, params: reserveParams(200), sheets: [sheet("652", [{ id: 1, name: "Hummus A", inv: 300, orders: [100, 0, 0, 0] }])] }).items[0];
+    expect(i).toMatchObject({ available: 100, incoming: 500, position: 600 });
+    const none = computeInventory({ ...base, sheets: [sheet("652", [{ id: 1, name: "Hummus A", inv: 300, orders: [100, 0, 0, 0] }])] }).items[0];
+    expect(none).toMatchObject({ reserve: 0, available: 300 });
+    expect(none.params.reserve).toMatchObject({ value: 0, assumed: true });
+  });
+  it("totals: available = onHand - reserve - reserved", () => {
+    const r = computeInventory({ ...base, params: reserveParams(1000), sheets: [sheet("652", [{ id: 1, name: "A", inv: 700, orders: [10, 0, 0, 0] }, { id: 2, name: "B", inv: 50, orders: [10, 0, 0, 0] }])] });
+    expect(r.totals).toMatchObject({ onHand: 750, reserve: 1000, reserved: 0, available: -1000 + 750 - 0 });
+    expect(r.totals.available).toBe(r.totals.onHand - r.totals.reserve - r.totals.reserved);
+  });
+});

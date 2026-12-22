@@ -8,8 +8,12 @@ import type { ProductWeek } from "@/lib/planning";
 
 describe("stockPosition", () => {
   it("is on hand - reserved + incoming", () => {
-    expect(stockPosition(120, 20, 50)).toEqual({ onHand: 120, reserved: 20, incoming: 50, position: 150 });
-    expect(stockPosition(120)).toMatchObject({ position: 120 });
+    expect(stockPosition(120, 20, 50)).toEqual({ onHand: 120, reserved: 20, reserve: 0, available: 100, incoming: 50, position: 150 });
+    expect(stockPosition(120)).toMatchObject({ position: 120, available: 120 });
+  });
+  it("the strategic reserve always reduces what is available (it can go negative)", () => {
+    expect(stockPosition(700, 0, 0, 1000)).toEqual({ onHand: 700, reserved: 0, reserve: 1000, available: -300, incoming: 0, position: -300 });
+    expect(stockPosition(700, 100, 50, 200)).toMatchObject({ available: 400, position: 450 });
   });
 });
 
@@ -172,12 +176,17 @@ describe("explain", () => {
     expect(explain(base, "sv")).toBe("Lager 120; order kommande 2 dagar 480; säkerhetslager 90; mål 570; behov 450 -> avrundat till 576 (4 x 144).");
     expect(explain({ ...base, net: 0, recommended: 0 }, "sv")).toContain("inget att producera");
   });
+  it("shows the reserve in the stock line, in both languages", () => {
+    const withReserve = { ...base, position: -300, onHand: 700, reserve: 1000, available: -300, net: 4300, recommended: 4300, batchSize: 1, forecast: 4000, forecastConfirmed: 4000, safety: 0, target: 4000 };
+    expect(explain(withReserve)).toBe("Stock -300 (on hand 700, reserve 1000, reserved 0, incoming 0); orders next 2 days 4000; safety 0; target 4000; required 4300.");
+    expect(explain(withReserve, "sv")).toContain("i lager 700, reserv 1000, reserverat 0, inkommande 0");
+  });
   it("says why nothing is needed", () => {
     expect(explain({ ...base, position: 900, onHand: 900, net: 0, recommended: 0 })).toBe("Stock 900; orders next 2 days 480; safety 90; target 570. Stock covers the target: nothing to produce.");
   });
   it("shows reserved/incoming, estimated demand and capacity caps", () => {
     const s = explain({ ...base, reserved: 10, incoming: 30, position: 140, forecastConfirmed: 400, forecastEstimated: 80, recommended: 432, capped: true, coverageDays: 1 });
-    expect(s).toContain("on hand 120, reserved 10, incoming 30");
+    expect(s).toContain("on hand 120, reserve 0, reserved 10, incoming 30");
     expect(s).toContain("orders next 1 day 480 (400 confirmed, 80 estimated from history)");
     expect(s).toContain("capped by capacity to 432 (3 x 144)");
   });

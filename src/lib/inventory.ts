@@ -2,7 +2,8 @@
 // no database), so they are easy to test. See tests/inventory.test.ts.
 //
 // For one product on one date:
-//   position = on hand - reserved + incoming
+//   available = on hand - strategic reserve - reserved   (can be negative)
+//   position  = available + incoming
 //   target   = forecast demand over the coverage period + safety stock
 //   net      = max(0, target - position)
 //   produce  = net rounded up to whole batches (pallets), capped by capacity
@@ -73,13 +74,18 @@ export function rollOnHand(input: {
 export interface StockPosition {
   onHand: number;
   reserved: number;
+  /** Strategic reserve: stock that is held back and always reduces what is available. */
+  reserve: number;
+  /** onHand - reserve - reserved. Negative when the reserve is larger than the stock. */
+  available: number;
   incoming: number;
   position: number;
 }
 
-/** position = on hand - reserved + incoming. */
-export function stockPosition(onHand: number, reserved = 0, incoming = 0): StockPosition {
-  return { onHand, reserved, incoming, position: onHand - reserved + incoming };
+/** available = on hand - reserve - reserved; position = available + incoming. */
+export function stockPosition(onHand: number, reserved = 0, incoming = 0, reserve = 0): StockPosition {
+  const available = onHand - reserve - reserved;
+  return { onHand, reserved, reserve, available, incoming, position: available + incoming };
 }
 
 export interface DemandDay {
@@ -211,7 +217,7 @@ export interface ProductParams {
   leadTimeDays: number | null;
   capacity: number | null; // cartons per day
   coverageDays: number | null;
-  /** Strategic reserve: stock that is held back and not for sale. Shown in the totals; not part of the target. */
+  /** Strategic reserve in cartons: always deducted from the available stock (available = on hand - reserve - reserved). */
   reserve: number | null;
 }
 export const PARAM_KEYS = ["safety", "minLevel", "maxLevel", "batchSize", "leadTimeDays", "capacity", "coverageDays", "reserve"] as const;
@@ -325,6 +331,10 @@ export interface ExplainParts {
   position: number;
   onHand: number;
   reserved: number;
+  /** Strategic reserve (default 0). */
+  reserve?: number;
+  /** onHand - reserve - reserved (default: position - incoming). */
+  available?: number;
   incoming: number;
   coverageDays: number;
   forecast: number;
@@ -343,7 +353,11 @@ export type ExplainLang = "en" | "sv";
 /** Plain-language reason for one item, with the numbers behind it (English or Swedish). */
 export function explain(p: ExplainParts, lang: ExplainLang = "en"): string {
   const sv = lang === "sv";
-  const stock = `${sv ? "Lager" : "Stock"} ${fmt(p.position)}` + (p.reserved || p.incoming ? (sv ? ` (i lager ${fmt(p.onHand)}, reserverat ${fmt(p.reserved)}, inkommande ${fmt(p.incoming)})` : ` (on hand ${fmt(p.onHand)}, reserved ${fmt(p.reserved)}, incoming ${fmt(p.incoming)})`) : "");
+  const stock = `${sv ? "Lager" : "Stock"} ${fmt(p.position)}` + (p.reserve || p.reserved || p.incoming
+    ? sv
+      ? ` (i lager ${fmt(p.onHand)}, reserv ${fmt(p.reserve ?? 0)}, reserverat ${fmt(p.reserved)}, inkommande ${fmt(p.incoming)})`
+      : ` (on hand ${fmt(p.onHand)}, reserve ${fmt(p.reserve ?? 0)}, reserved ${fmt(p.reserved)}, incoming ${fmt(p.incoming)})`
+    : "");
   const days = sv ? `${p.coverageDays} ${p.coverageDays === 1 ? "dag" : "dagar"}` : `${p.coverageDays} day${p.coverageDays === 1 ? "" : "s"}`;
   const demand = (sv ? `order kommande ${days} ${fmt(p.forecast)}` : `orders next ${days} ${fmt(p.forecast)}`) +
     (p.forecastEstimated > 0 ? (sv ? ` (${fmt(p.forecastConfirmed)} bekräftade, ${fmt(p.forecastEstimated)} uppskattade från historik)` : ` (${fmt(p.forecastConfirmed)} confirmed, ${fmt(p.forecastEstimated)} estimated from history)`) : "");

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { parseWeekSheet, type Cell } from "@/lib/planning";
+import { sanitizeSettings } from "@/lib/settings-validation";
 import { acceptLearned, explainLearned, learnFromSheets, mergeLearned, mondayOfSheetName, weekSheetsOf } from "@/lib/learn";
 import { DEFAULT_LEARN_SETTINGS, type LearnedStore } from "@/lib/learn-types";
 import type { Register } from "@/lib/products";
@@ -148,7 +150,6 @@ describe("explanations", () => {
 
 describe("settings: learned is stored, validated and bounded", () => {
   it("round trips through sanitizeSettings (export/import) with user and learned values; old settings without it load; errors have paths", async () => {
-    const { sanitizeSettings } = await import("@/lib/settings-validation");
     const { store } = mergeLearned(null, learn(), {}, { now: NOW });
     const accepted = acceptLearned(store, { kind: "product", id: "1", field: "palletSize" });
     const back = sanitizeSettings(JSON.parse(JSON.stringify({ learned: accepted })));
@@ -200,5 +201,42 @@ describe("typed values and register rows", () => {
     expect(rows).toHaveLength(9);
     expect(rows.find((r) => r.id === "1")).toEqual({ id: "1", name: "Hummus Alfa 275gx6", line: 1, spec: "275gx6", kgPerCarton: 1.65 });
     expect(learnedRegisterRows(store, { activeOnly: true }).map((r) => r.id)).not.toContain("6");
+  });
+});
+
+describe("real-file shape: text label first, numeric article number second; exact cartons, no pallet pattern", () => {
+  const HEAD = ["Artikelnr", "Artikelnr", "Artikel", "Ordersum.", "Inv. Jeeves", "Plan MÅN", "K1"];
+  const sheet = (name: string, rows: Cell[][]) => ({ name, rows: [[], [], HEAD, ...rows] });
+  it("the column with the numbers is the article number (digits only), the label does not fragment the ids", () => {
+    const a = sheet("652", [["Hummus Alfa v1 275gx6", 910001, "Hummus Alfa 275gx6", 0, 5, 0, 7]]);
+    const b = sheet("701", [["Hummus Alfa v2 275gx6", 910001, "Hummus Alfa 275gx6", 0, null, 0, 9]]); // the label changed
+    const r = learnFromSheets([a, b], {}, undefined, DEFAULT_LEARN_SETTINGS, NOW);
+    expect(r.products.map((p) => p.id)).toEqual(["910001"]);
+    expect(r.products[0].name).toBe("Hummus Alfa 275gx6");
+    expect(sanitizeSettings({ learned: mergeLearned(null, r, {}, { now: NOW }).store }).errors).toEqual([]);
+  });
+  it("a tie keeps the first column; the plan uses the same id column", () => {
+    expect(parseWeekSheet("652", [[], [], HEAD, ["1", "2", "X", 0, 5, 0, 7]]).products[0].id).toBe("1");
+    expect(parseWeekSheet("652", [[], [], HEAD, ["Label", 910001, "X", 0, 5, 0, 7], ["Label2", 910002, "Y", 0, 5, 0, 7]]).products.map((p) => p.id)).toEqual(["910001", "910002"]);
+  });
+  it("exact-carton production (no multiples): no pallet size is suggested, with reason no_pattern; a chance gcd (2, 6, 18, 162) is not a pattern", async () => {
+    const { plausiblePallet } = await import("@/lib/learn");
+    expect(plausiblePallet(2, [4, 6, 8, 10, 12])).toBe(false);
+    expect(plausiblePallet(18, [18, 54, 90, 36, 72, 108])).toBe(false); // all different: no repeat
+    expect(plausiblePallet(162, [162, 324, 486, 648])).toBe(false);
+    expect(plausiblePallet(144, [144, 144, 288, 144, 288, 432])).toBe(true);
+    let seed = 3;
+    const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+    const exact = sheetsFor([{ id: 1, name: "Hummus Exakt 275gx6", at: (w, wd) => ({ orders: 100, plan: wd === 1 ? 200 + Math.floor(rnd() * 900) : 0 }) }], { weeks: 60, helpers: false });
+    const r = learnFromSheets(exact, {}, undefined, DEFAULT_LEARN_SETTINGS, NOW);
+    expect(r.products[0].palletSize).toMatchObject({ value: null, reliable: false, reason: "no_pattern" });
+    expect(explainLearned(r.products[0].palletSize, "sv")).toContain("inget pallmönster");
+  });
+  it("capacity is given in pallets only when the line's pallet sizes are trusted; otherwise null (cartons stay)", () => {
+    const exact = sheetsFor([{ id: 1, name: "Hummus Exakt 275gx6", at: (w, wd) => ({ orders: 100, plan: wd === 1 || wd === 3 ? 500 + ((w * 37 + wd * 11) % 400) : 0 }) }], { weeks: 60, helpers: false });
+    const line1 = learnFromSheets(exact, {}, undefined, DEFAULT_LEARN_SETTINGS, NOW).lines.find((l) => l.line === 1)!;
+    expect(line1.palletsPerShift).toMatchObject({ value: null, reliable: false });
+    expect(line1.typicalPalletsPerShift).toBeUndefined();
+    expect(line1.typicalCartonsPerDay).toBeGreaterThan(0);
   });
 });

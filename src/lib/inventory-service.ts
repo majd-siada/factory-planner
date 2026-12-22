@@ -4,6 +4,7 @@ import { addDays, factoryNow } from "./dates";
 import { hasProductionCompletion, getAllParams, getParams, getRegister, getSettings, insertMovement, latestPlanRun, listMovements, replaceProductionCompletion, saveParams } from "./db";
 import type { Cell } from "./planning";
 import { MOVEMENT_KINDS, PARAM_KEYS, type ExplainLang, type MovementKind, type ParamKey, type ProductParams } from "./inventory";
+import type { Adjustment } from "./settings-types";
 import { cartonCountsOf, computeInventory, type InventoryResult } from "./inventory-model";
 import { getOrderSource } from "./order-source";
 import { own } from "./products";
@@ -46,7 +47,7 @@ async function readSheets() {
   return workbook.sheets;
 }
 
-export async function loadInventory(date: string, horizonDays: number, lang: ExplainLang = "en"): Promise<InventoryResult> {
+export async function loadInventory(date: string, horizonDays: number, lang: ExplainLang = "en", adjustments: Adjustment[] = []): Promise<InventoryResult> {
   const register = getRegister();
   const settings = getSettings();
   return computeInventory({
@@ -57,6 +58,7 @@ export async function loadInventory(date: string, horizonDays: number, lang: Exp
     defaultCoverageDays: settings.lookaheadDays + 1,
     horizonDays,
     lang,
+    adjustments,
     lineFor: (id) => own(register, id)?.line ?? null,
     cartonCounts: cartonCountsOf(register),
   });
@@ -64,11 +66,11 @@ export async function loadInventory(date: string, horizonDays: number, lang: Exp
 
 const today = () => factoryNow().date;
 
-export async function inventoryResponse(dateParam: string | null, langParam: string | null = null): Promise<ApiResult> {
+export async function inventoryResponse(dateParam: string | null, langParam: string | null = null, adjustments: Adjustment[] = []): Promise<ApiResult> {
   const date = dateParam ?? today();
   if (!isDate(date)) return bad("invalid_date");
   if (langParam !== null && langParam !== "sv" && langParam !== "en") return bad("invalid_lang");
-  const result = await loadInventory(date, 14, langParam ?? "en");
+  const result = await loadInventory(date, 14, langParam ?? "en", adjustments);
   const items = result.items.map(({ series: _series, ...item }) => item);
   return { status: 200, body: { date, items, totals: result.totals, problems: result.problems } };
 }

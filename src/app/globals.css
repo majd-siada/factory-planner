@@ -161,3 +161,4 @@ td.why { max-width: 360px; color: var(--muted); }
 .why-panel summary, .chart summary { display: inline-block; min-height: 24px; padding: 2px 0; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
 .weekday-readout { margin: 0; padding-bottom: 8px; }
+.negative { color: var(--err-line); font-weight: 700; }

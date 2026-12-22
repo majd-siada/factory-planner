@@ -23,7 +23,7 @@ export default async function DashboardPage() {
   const sum = (f: (i: InventoryItem) => number) => items.reduce((a, i) => a + f(i), 0);
   const totals = inventory.totals ?? {
     onHand: sum((i) => i.onHand), reserved: sum((i) => i.reserved), available: sum((i) => i.available), incoming: sum((i) => i.incoming),
-    safety: sum((i) => i.params.safety?.value ?? 0), reserve: sum((i) => i.params.reserve?.value ?? 0), forecast: sum((i) => i.forecast.total),
+    safety: sum((i) => i.params.safety?.value ?? 0), reserve: sum((i) => i.reserve), forecast: sum((i) => i.forecast.total),
     plannedProduction: sum((i) => i.plannedProduction ?? i.recommended), inProgress: sum((i) => i.inProgress ?? 0), recommended: sum((i) => i.recommended),
   };
 
@@ -44,7 +44,7 @@ export default async function DashboardPage() {
     <details className="why-panel">
       <summary>{tr.dWhy}<span className="sr-only"> {tr.dWhyFor} {item.name}</span></summary>
       <p className="small muted">
-        {tr.dBreakdown(item.onHand, item.params.reserve?.value ?? 0, item.reserved, item.available, item.incoming, item.position)}
+        {tr.dBreakdown(item.onHand, item.reserve, item.reserved, item.available, item.incoming, item.position)}
       </p>
       <p>{item.explanation}</p>
       {assumedOf(item).length > 0 && (
@@ -63,7 +63,7 @@ export default async function DashboardPage() {
           {rows.map((i) => (
             <li key={i.id}>
               <strong>{i.name}</strong> <span className="muted small">{i.id}</span>
-              <div className="small">{tr.dAvailable} {i.available} · {tr.dTarget} {i.target}</div>
+              <div className="small">{tr.dAvailable} <span className={i.available < 0 ? "negative" : undefined}>{i.available}{i.available < 0 ? ` (${tr.dNegative})` : ""}</span> · {tr.dTarget} {i.target}</div>
               <Why item={i} />
             </li>
           ))}
@@ -129,8 +129,8 @@ export default async function DashboardPage() {
                   <th scope="row">{i.name} <span className="muted small">{i.id}</span></th>
                   <td>{tr.dStatusNames[i.status] ?? i.status}</td>
                   <td className="num plain">{i.onHand}</td>
-                  <td className="num plain">{i.params.reserve?.value ?? 0} <Assumed item={i} param="reserve" /></td>
-                  <td className={`num plain${i.available < 0 ? " negative" : ""}`}>{i.available}</td>
+                  <td className="num plain">{i.reserve} <Assumed item={i} param="reserve" /></td>
+                  <td className={`num plain${i.available < 0 ? " negative" : ""}`}>{i.available}{i.available < 0 && <span className="sr-only"> ({tr.dNegative})</span>}</td>
                   <td className="num plain">{i.params.safety?.value ?? "–"} <Assumed item={i} param="safety" /></td>
                   <td className="num plain">{i.target}</td>
                   <td className="num plain">{i.forecast.total}</td>

@@ -31,7 +31,7 @@ const sv = {
   dayPicker: "Produktionsdatum",
   dayPickerWeekday: "Veckodag",
   dayPickerDate: "Datum",
-  dayPickerHint: "Välj datum (standard: i morgon). Veckodagen visas automatiskt.",
+  dayPickerHint: "Välj datum (tomt = i morgon). Veckodagen visas automatiskt.",
   sheetMissing: "Fliken \u201d{sheet}\u201d finns inte i filen. Planen bygger på lager och prognos, inte på dagens order.",
   checkTitle: "Kontroll mot produktregistret",
   checkUnknown: "Produkter som saknas i registret",
@@ -59,6 +59,7 @@ const sv = {
   dashLoadFailed: "Lageröversikten kunde inte laddas",
   dOnHand: "I lager",
   dAvailable: "Tillgängligt (efter reserv)",
+  dNegative: "negativt: reserven är större än lagret",
   dBreakdown: (onHand: number, reserve: number, reserved: number, available: number, incoming: number, position: number) => `Tillgängligt = i lager ${onHand} − reserv ${reserve} − reserverat ${reserved} = ${available}. Lagerposition = ${available} + inkommande ${incoming} = ${position}.`,
   dReserved: "Reserverat",
   dSafety: "Säkerhetslager",
@@ -165,6 +166,7 @@ const sv = {
     too_large: "Filen är för stor (max 4 MB).",
     not_xlsx: "Filen måste vara en Excel-fil (.xlsx).",
     unreadable: "Filen kunde inte läsas. Är det en giltig .xlsx-fil?",
+    invalid_date: "Ogiltigt datum. Välj ett datum eller lämna fältet tomt (då används i morgon).",
   } as Record<string, string>,
   problem: (p: Problem): string => {
     switch (p.kind) {
@@ -203,7 +205,7 @@ const en: Dict = {
   dayPicker: "Production date",
   dayPickerWeekday: "Weekday",
   dayPickerDate: "Date",
-  dayPickerHint: "Choose a date (default: tomorrow). The weekday is shown automatically.",
+  dayPickerHint: "Choose a date (empty = tomorrow). The weekday is shown automatically.",
   sheetMissing: "The sheet \u201c{sheet}\u201d is not in the file. The plan is based on stock and forecast, not on that day's orders.",
   checkTitle: "Check against the product register",
   checkUnknown: "Products missing from the register",
@@ -231,6 +233,7 @@ const en: Dict = {
   dashLoadFailed: "The stock overview could not be loaded",
   dOnHand: "On hand",
   dAvailable: "Available (after reserve)",
+  dNegative: "negative: the reserve is larger than the stock",
   dBreakdown: (onHand: number, reserve: number, reserved: number, available: number, incoming: number, position: number) => `Available = on hand ${onHand} − reserve ${reserve} − reserved ${reserved} = ${available}. Stock position = ${available} + incoming ${incoming} = ${position}.`,
   dReserved: "Reserved",
   dSafety: "Safety stock",
@@ -337,6 +340,7 @@ const en: Dict = {
     too_large: "The file is too large (max 4 MB).",
     not_xlsx: "The file must be an Excel file (.xlsx).",
     unreadable: "The file could not be read. Is it a valid .xlsx file?",
+    invalid_date: "Invalid date. Choose a date or leave it empty (tomorrow is used).",
   },
   problem: (p: Problem): string => {
     switch (p.kind) {

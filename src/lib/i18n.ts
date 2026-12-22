@@ -235,7 +235,7 @@ const sv = {
   ppSetup: "Omställning",
   ppSignaturePlanner: "Signatur-Planerare",
   ppDayPlan: "Dagplan",
-  ppEveningPlan: "Kväll plan",
+  ppEveningPlan: "Kvällsplan",
   ppAllergenOrder: "Allergenordning",
   ppAllergenChanges: "allergenbyten",
   ppOverCapacity: "Över kapacitet",

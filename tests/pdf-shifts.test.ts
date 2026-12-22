@@ -38,7 +38,7 @@ describe("PlayPlan PDF with shifts", () => {
     const pages = await pagesText(await planPdf(make(settings({})), "sv"));
     const all = pages.join("\n");
     const day = pages.findIndex((p) => p.includes("Dagplan"));
-    const evening = pages.findIndex((p) => p.includes("Kväll plan"));
+    const evening = pages.findIndex((p) => p.includes("Kvällsplan"));
     const hinkar = pages.findIndex((p) => p.includes("5 \u00b7 Hinkar"));
     expect(day).toBe(0);
     expect(evening).toBeGreaterThan(day);

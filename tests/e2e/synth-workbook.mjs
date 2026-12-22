@@ -13,9 +13,9 @@ function rng(seed) { let s = seed >>> 0; return () => ((s = (Math.imul(s, 166452
 /** Week sheet names "601".."652"-style: 41 consecutive weeks; plus extra non-week sheets. */
 export function weekNames(weeks) { return Array.from({ length: weeks }, (_, i) => String(612 + i)); }
 
-export function buildSheets({ weeks = 41, extraSheets = 4, products = 56, customers = 12, seed = 7 } = {}) {
+export function buildSheets({ nameHeader = "Artikel", weeks = 41, extraSheets = 4, products = 56, customers = 12, seed = 7 } = {}) {
   const r = rng(seed), bold = (v) => ({ value: v, fontWeight: "bold" });
-  const header = ["Artikelnr", "Artikel", "Inv. Jeeves"];
+  const header = ["Artikelnr", nameHeader, "Inv. Jeeves"];
   DAYS.forEach((d) => { header.push("Ordersum.", "Saldo", "Inv.", `Plan ${d}`); for (let c = 0; c < customers; c++) header.push(`Kund ${c + 1} Made-up AB`); });
   header.push("Order", "Order total", "Pris", "Summa");
   const sheets = weekNames(weeks).map((name, w) => {
@@ -41,11 +41,11 @@ export function buildSheets({ weeks = 41, extraSheets = 4, products = 56, custom
 }
 
 /** Writes a workbook; grows the number of customer columns until the file reaches ~targetBytes. */
-export async function makeWorkbook(file, targetMB = 6) {
+export async function makeWorkbook(file, targetMB = 6, extra = {}) {
   const target = targetMB * 1024 * 1024;
   let products = Math.round(targetMB * 25), size = 0; const customers = 40;
   for (let i = 0; i < 6; i++) {
-    await writeXlsxFile(buildSheets({ customers, products })).toFile(file);
+    await writeXlsxFile(buildSheets({ customers, products, ...extra })).toFile(file);
     size = statSync(file).size;
     if (Math.abs(size - target) / target < 0.08) break;
     products = Math.max(10, Math.round((products * target) / size));
@@ -54,6 +54,6 @@ export async function makeWorkbook(file, targetMB = 6) {
 }
 
 if (process.argv[1] && process.argv[1].endsWith("synth-workbook.mjs") && process.argv[2]) {
-  const t0 = Date.now(), r = await makeWorkbook(process.argv[2], Number(process.argv[3] ?? 6));
+  const t0 = Date.now(), r = await makeWorkbook(process.argv[2], Number(process.argv[3] ?? 6), process.argv[4] ? { nameHeader: process.argv[4] } : {});
   console.log(`${r.file}: ${(r.size / 1048576).toFixed(2)} MB, ${r.products} products/sheet, ${r.customers} customer cols/day, 45 sheets, ${Date.now() - t0} ms`);
 }

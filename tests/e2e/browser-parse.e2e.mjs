@@ -19,7 +19,7 @@ const probe = () => {
   const tick = (t) => { window.__frames.push(Math.round(t - last)); last = t; requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
   const snap = () => {
-    const els = [...document.querySelectorAll('[role="progressbar"], progress, [data-testid*="progress"], [aria-busy="true"]')];
+    const els = [...document.querySelectorAll('[role="progressbar"], [role="status"], progress, [data-testid*="progress"], [aria-busy="true"]')];
     const v = els.map((e) => `${e.getAttribute("aria-valuenow") ?? e.value ?? ""}|${(e.textContent || "").trim().slice(0, 40)}`).join(";");
     const s = window.__prog; if (v && s[s.length - 1]?.[1] !== v) s.push([Math.round(performance.now()), v]);
   };
@@ -49,7 +49,7 @@ async function importFile(s, file) {
   await page.goto(`${base}/workbook`); await page.waitForLoadState("networkidle");
   await page.locator('input[type="file"]').setInputFiles(file);
   const link = page.locator('a[href="/lines"].btn');
-  const alert = page.locator('[role="alert"]').first();
+  const alert = page.locator('.alert[role="alert"]').first();
   await link.or(alert).waitFor({ state: "visible", timeout: 180000 });
   if (!(await link.isVisible())) throw new Error("error instead of plan: " + (await alert.innerText()).slice(0, 120));
   return Date.now() - t0;
@@ -86,7 +86,7 @@ for (const lang of ["sv", "en"]) for (const [vp, viewport] of [["desktop", { wid
         timings[`${tag} ${route}`] = Date.now() - t1;
       }
       // PDF
-      const btn = s.page.getByRole("button", { name: /pdf/i }).or(s.page.getByRole("link", { name: /pdf/i })).first();
+      const btn = s.page.getByRole("button", { name: /pdf/i }).first();
       try {
         const [dl] = await Promise.all([s.page.waitForEvent("download", { timeout: 60000 }), btn.click()]);
         const buf = fs.readFileSync(await dl.path()); fs.writeFileSync(`${out}/${tag.replace("/", "-")}.pdf`, buf);
@@ -103,7 +103,7 @@ for (const lang of ["sv", "en"]) for (const [vp, viewport] of [["desktop", { wid
     await s.page.goto(`${base}/workbook`); await s.page.waitForLoadState("networkidle");
     await s.page.locator('input[type="file"]').setInputFiles(fOver);
     await s.page.waitForTimeout(2500);
-    const alert = (await s.page.locator('[role="alert"]').allInnerTexts()).join(" ");
+    const alert = (await s.page.locator('.alert[role="alert"]').allInnerTexts()).join(" ");
     const sizes = alert.match(/\d+([.,]\d+)?\s*MB/gi) ?? [];
     check(`${tag} >10 MB rejected with message`, sizes.length >= 2, `"${alert.slice(0, 140)}"`);
     check(`${tag} >10 MB: nothing sent`, s.reqs.length === 0, JSON.stringify(s.reqs));

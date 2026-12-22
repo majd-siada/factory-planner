@@ -97,6 +97,7 @@ export interface PlanItem {
   safety?: number;
   forecast?: number; // demand over the coverage period
   forecastEstimated?: number; // part of `forecast` estimated from history
+  forecastConfirmed?: number; // confirmed (order-based) part of `forecast`: forecast = forecastConfirmed + forecastEstimated
   coverageDays?: number;
   capped?: boolean; // production was capped by capacity
   /** First date the projected stock goes below zero if nothing more is made (null = none in the horizon). Used to order work by urgency. */
@@ -423,6 +424,7 @@ export function planForDateDetailed(
         target: inv.target,
         safety: inv.params.safety.value ?? 0,
         forecast: inv.forecast.total,
+        forecastConfirmed: inv.forecast.confirmed,
         forecastEstimated: inv.forecast.estimated,
         coverageDays: inv.forecast.days.length,
         capped: inv.capped,
@@ -480,7 +482,7 @@ export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en
       incoming: item.incoming ?? 0,
       coverageDays: item.coverageDays ?? lookaheadDays + 1,
       forecast: item.forecast ?? item.orders + item.ordersAhead,
-      forecastConfirmed: (item.forecast ?? item.orders + item.ordersAhead) - (item.forecastEstimated ?? 0),
+      forecastConfirmed: item.forecastConfirmed ?? (item.forecast ?? item.orders + item.ordersAhead) - (item.forecastEstimated ?? 0),
       forecastEstimated: item.forecastEstimated ?? 0,
       safety: item.safety ?? 0,
       target: item.target ?? 0,

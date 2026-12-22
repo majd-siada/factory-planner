@@ -29,35 +29,44 @@ describe("planFromUpload (trial)", () => {
   });
 
   it("plans a chosen weekday and look-ahead", async () => {
-    const run = await planFromUpload(xlsx(), "4", "0", SUNDAY);
+    const run = await planFromUpload(xlsx(), "2026-12-24", "0", SUNDAY);
     expect(run.planDate).toBe("2026-12-24");
     expect(run.result!.lookaheadDays).toBe(0);
   });
 
   it("a chosen date wins over the weekday (for testing old files)", async () => {
-    const run = await planFromUpload(xlsx(), "4", null, SUNDAY, "2026-12-15");
+    const run = await planFromUpload(xlsx(), "2026-12-15", null, SUNDAY);
     expect(run.planDate).toBe("2026-12-15");
     expect(run.result!.problems).toEqual([]); // week 51 ("651") exists in the sample
-    expect((await planFromUpload(xlsx(), null, null, SUNDAY, "nonsense")).planDate).toBe("2026-12-21");
   });
+
+  it("the date is the day: blank = tomorrow, a date that is not on the calendar is an error", async () => {
+    expect((await planFromUpload(xlsx(), "", null, SUNDAY)).planDate).toBe("2026-12-21");
+    expect((await planFromUpload(xlsx(), null, null, SUNDAY)).planDate).toBe("2026-12-21");
+    expect((await planFromUpload(xlsx(), " 2026-12-23 ", null, SUNDAY)).planDate).toBe("2026-12-23");
+    for (const bad of ["nonsense", "2026-02-30", "23/12/2026", "2026-13-01"]) {
+      await expect(planFromUpload(xlsx(), bad, null, SUNDAY)).rejects.toEqual(new UploadError("invalid_date"));
+    }
+  });
+
 
   it("uses the register sent from the browser, and the orders basis when chosen", async () => {
     const first = (await planFromUpload(xlsx(), null, null, SUNDAY)).result!.lines.flatMap((l) => l.items)[0];
     const register = JSON.stringify({ [first.id]: { line: 4, allergen: "Sesam", brand: "Test" } });
-    const run = await planFromUpload(xlsx(), null, null, SUNDAY, null, register, "orders");
+    const run = await planFromUpload(xlsx(), null, null, SUNDAY, register, "orders");
     const item = run.result!.lines[3].items.find((i) => i.id === first.id)!;
     expect(item.info).toMatchObject({ line: 4, allergen: "Sesam", brand: "Test" });
     expect(item.quantity).toBe(item.orders);
     expect(run.result!.quantityBasis).toBe("orders");
     // Broken JSON is ignored, not an error.
-    expect((await planFromUpload(xlsx(), null, null, SUNDAY, null, "{oops", null)).result!.problems).toEqual([]);
+    expect((await planFromUpload(xlsx(), null, null, SUNDAY, "{oops")).result!.problems).toEqual([]);
   });
 
   it("plans Saturday and Sunday too", async () => {
-    const sunday = await planFromUpload(xlsx(), "0", null, SUNDAY);
+    const sunday = await planFromUpload(xlsx(), "2026-12-27", null, SUNDAY);
     expect(sunday.planDate).toBe("2026-12-27");
     expect(sunday.result!.problems).toEqual([]);
-    expect((await planFromUpload(xlsx(), "6", null, SUNDAY)).planDate).toBe("2026-12-26");
+    expect((await planFromUpload(xlsx(), "2026-12-26", null, SUNDAY)).planDate).toBe("2026-12-26");
   });
 
   it.each([
@@ -89,7 +98,7 @@ describe("site password (proxy)", () => {
 
 describe("planFromUpload: register, groups and day facts", () => {
   it("adds date, weekday, sheet, register check and production groups", async () => {
-    const run = await planFromUpload(xlsx(), "4", null, SUNDAY);
+    const run = await planFromUpload(xlsx(), "2026-12-24", null, SUNDAY);
     const r = run.result!;
     expect(r.date).toBe("2026-12-24");
     expect(r.weekday).toBe(4);
@@ -102,32 +111,55 @@ describe("planFromUpload: register, groups and day facts", () => {
   });
 
   it("applies a group override from the planner", async () => {
-    const auto = (await planFromUpload(xlsx(), "4", null, SUNDAY)).result!;
+    const auto = (await planFromUpload(xlsx(), "2026-12-24", null, SUNDAY)).result!;
     const other = auto.groups![0].chosen === "Small" ? "Medium/Large" : "Small";
-    const run = await planFromUpload(xlsx(), "4", null, SUNDAY, null, null, null, { 1: other });
+    const run = await planFromUpload(xlsx(), "2026-12-24", null, SUNDAY, null, null, { 1: other });
     expect(run.result!.groups![0]).toMatchObject({ chosen: other, overridden: true });
     const manual = [...auto.needsManualAdd!, ...auto.lines.flatMap((l) => l.items)].filter((i) => i.info.line === 1 && i.info.group === other && !i.info.flexible);
     expect(run.result!.lines[0].items.filter((i) => i.info.group === other).map((i) => i.id).sort()).toEqual(manual.map((i) => i.id).sort());
   });
 
   it("reports a missing sheet with found:false", async () => {
-    const run = await planFromUpload(xlsx(), null, null, SUNDAY, "2027-03-02");
+    const run = await planFromUpload(xlsx(), "2027-03-02", null, SUNDAY);
     expect(run.result!.sheet?.found).toBe(false);
     expect(run.result!.date).toBe("2027-03-02");
   });
 
   it("re-validates the register the browser sends: invalid cells give RegisterInvalidError, nothing is planned", async () => {
     const register = JSON.stringify({ "100101": { line: 1, reserve: -3 }, "abc": { line: 1 }, "100102": { group: "S".repeat(80) } });
-    const err = await planFromUpload(xlsx(), null, null, SUNDAY, null, register).catch((e) => e);
+    const err = await planFromUpload(xlsx(), null, null, SUNDAY, register).catch((e) => e);
     expect(err).toBeInstanceOf(RegisterInvalidError);
     expect(err.errors).toHaveLength(2); // "abc" is fine: article numbers on the sheet may have letters
     expect(err.errors).toEqual(expect.arrayContaining([
       { id: "100101", field: "reserve", code: "negative" }, { id: "100102", field: "group", code: "invalid" },
     ]));
-    const bad = await planFromUpload(xlsx(), null, null, SUNDAY, null, JSON.stringify({ "bad id!": { line: 1 } })).catch((e) => e);
+    const bad = await planFromUpload(xlsx(), null, null, SUNDAY, JSON.stringify({ "bad id!": { line: 1 } })).catch((e) => e);
     expect(bad.errors).toEqual([{ id: "bad id!", field: "id", code: "invalid" }]);
     // a legacy register (no names, only line etc.) still works
-    const ok = await planFromUpload(xlsx(), null, null, SUNDAY, null, JSON.stringify({ "100101": { line: 1, allergen: "Sesam" } }));
+    const ok = await planFromUpload(xlsx(), null, null, SUNDAY, JSON.stringify({ "100101": { line: 1, allergen: "Sesam" } }));
     expect(ok.result!.registerCheck!.unknown.map((u) => u.id)).not.toContain("100101");
+  });
+});
+
+describe("POST /api/trial/plan: date-first", () => {
+  it("answers 400 invalid_date for a bad date and ignores a legacy weekday field", async () => {
+    process.env.TRIAL_MODE = "1";
+    try {
+      const { POST } = await import("@/app/api/trial/plan/route");
+      const post = (fields: Record<string, string>) => {
+        const form = new FormData();
+        form.set("file", xlsx());
+        for (const [k, v] of Object.entries(fields)) form.set(k, v);
+        return POST(new Request("http://x/api/trial/plan", { method: "POST", body: form }));
+      };
+      const bad = await post({ date: "2026-02-30" });
+      expect(bad.status).toBe(400);
+      expect(await bad.json()).toEqual({ error: "invalid_date" });
+      const ok = await post({ date: "2026-12-23", weekday: "5" }); // weekday is ignored
+      const body = (await ok.json()) as { date: string; weekday: number; sheet: { name: string; found: boolean } };
+      expect(body).toMatchObject({ date: "2026-12-23", weekday: 3, sheet: { name: "652", found: true } });
+    } finally {
+      delete process.env.TRIAL_MODE;
+    }
   });
 });

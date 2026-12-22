@@ -68,6 +68,23 @@ describe("PlayPlan PDF", () => {
   });
 });
 
+describe("assumed falafel group defaults", () => {
+  it.each([
+    ["Sevan Falafel Fryst Gråärta 2kgx2", "Large"],
+    ["Falafel Original 2kgx2", "Large"],
+    ["Falafel Original 200gx6", "Small"],
+    ["Falafel Fryst 2kgx4", "Small"],
+    ["Falafel Fryst 1kgx2", "Small"],
+    ["Falafel Original", "Small"],
+  ])("%s -> %s", (name, group) => expect(defaultsFromName(name).group).toBe(group));
+  it("only falafel gets a default on line 2", () => {
+    expect(defaultsFromName("Sevan Burgare Vego Fryst 18x90g").group).toBeUndefined();
+    expect(defaultsFromName("Sevan Vitlök Pressad Färsk 1kgx2")).toMatchObject({ line: 2 });
+    expect(defaultsFromName("Sevan Vitlök Pressad Färsk 1kgx2").group).toBeUndefined();
+    expect(defaultsFromName("Toum vitlökssås 200gx6").line).toBe(1);
+  });
+});
+
 describe("assumed hummus group defaults", () => {
   it.each([
     ["Sevan Hummus Original 150gx6", { group: "Small" }],
@@ -78,7 +95,7 @@ describe("assumed hummus group defaults", () => {
     ["Sevan Hummus Original 2,5kg", { group: "Medium/Large" }],
     ["Sevan Hummus Original 250gx6", {}], // between the two: planner decides
     ["Toum vitlökssås 200gx6", {}], // not hummus: stays line 1 without a group
-    ["Sevan Falafel Fryst 2kgx2", {}],
+    ["Sevan Falafel Fryst 2kgx2", { group: "Large" }], // falafel rule, see below
   ])("%s -> %j", (name, expected) => {
     const { group, flexible } = defaultsFromName(name);
     expect({ ...(group ? { group } : {}), ...(flexible ? { flexible } : {}) }).toEqual(expected);

@@ -29,7 +29,7 @@ export async function POST(request: Request) {
 
   let run;
   try {
-    run = await planFromUpload(file instanceof File ? file : null, String(form.get("weekday") ?? ""), String(form.get("lookahead") ?? ""), new Date(), String(form.get("date") ?? ""), String(form.get("register") ?? ""), String(form.get("basis") ?? ""), groupOverridesFrom(form));
+    run = await planFromUpload(file instanceof File ? file : null, String(form.get("date") ?? ""), String(form.get("lookahead") ?? ""), new Date(), String(form.get("register") ?? ""), String(form.get("basis") ?? ""), groupOverridesFrom(form));
   } catch (err) {
     if (err instanceof RegisterInvalidError) return Response.json({ errors: err.errors }, { status: 422 });
     if (err instanceof UploadError) return Response.json({ error: err.message }, { status: 400 });

@@ -17,7 +17,9 @@ export interface InventoryItem {
   line: number | null;
   onHand: number;
   reserved: number;
-  /** onHand - reserved */
+  /** Strategic reserve (params.reserve, 0 if unset): always deducted from the available stock. */
+  reserve: number;
+  /** onHand - reserve - reserved: can be negative. */
   available: number;
   incoming: number;
   position: number;
@@ -37,7 +39,7 @@ export interface InventoryItem {
   nextCycleDate: string | null;
   excessDate: string | null;
   explanation: string;
-  explanationParts: { position: number; forecast: number; safety: number; target: number; net: number; recommended: number; batchSize: number };
+  explanationParts: { position: number; reserve: number; available: number; forecast: number; safety: number; target: number; net: number; recommended: number; batchSize: number };
   /** One entry per day from `date` (see InventoryResult.dates). */
   series: { stock: number[]; withPlan: number[]; target: number[] };
 }
@@ -176,7 +178,8 @@ export function computeInventory(input: InventoryInput): InventoryResult {
     // Receipts count in the position only inside the coverage window; every receipt is also added to the projection on its own date.
     const receipts = dates.map((d) => moves.filter((m) => m.kind === "receipt" && m.date === d).reduce((sum, m) => sum + m.quantity, 0));
     const incoming = receipts.slice(0, Math.ceil(coverage)).reduce((sum, n) => sum + n, 0);
-    const pos = stockPosition(onHand, 0, incoming);
+    const reserve = params.reserve.value ?? 0;
+    const pos = stockPosition(onHand, 0, incoming, reserve); // available = onHand - reserve - reserved; position = available + incoming
 
     const average = weekdayAverages(past, averageWeeks);
     const series = demandSeries(date, horizonDays + Math.ceil(coverage), (d) => (filled.has(d) ? (ordersOn(d) ?? 0) : undefined), average);
@@ -188,7 +191,7 @@ export function computeInventory(input: InventoryInput): InventoryResult {
 
     const demand = series.map((d) => d.orders);
     const horizonDemand = demand.slice(0, horizonDays);
-    const base = onHand - pos.reserved;
+    const base = pos.available;
     const stock = projectEndStock(base, horizonDemand, receipts);
     const withPlan = projectEndStock(base, horizonDemand, dates.map((d, i) => planOn(d) + receipts[i]));
     const targets = targetSeries(demand, coverage, safety).slice(0, horizonDays);
@@ -204,7 +207,6 @@ export function computeInventory(input: InventoryInput): InventoryResult {
       name: now.name,
       line: input.lineFor?.(id, now.name) ?? null,
       ...pos,
-      available: onHand - pos.reserved,
       inProgress: 0,
       plannedProduction: dates.reduce((sum, d) => sum + planOn(d), 0),
       forecast,
@@ -219,11 +221,11 @@ export function computeInventory(input: InventoryInput): InventoryResult {
       nextCycleDate: nextCycleDate(dates, pos.position, recommended, horizonDemand, targets),
       excessDate,
       explanation: explain({
-        position: pos.position, onHand, reserved: 0, incoming, coverageDays: coverage, forecast: forecast.total,
+        position: pos.position, onHand, reserved: 0, reserve, available: pos.available, incoming, coverageDays: coverage, forecast: forecast.total,
         forecastConfirmed: forecast.confirmed, forecastEstimated: forecast.estimated, safety, target, net, recommended, batchSize,
         capped: recommended < rounded,
       }, input.lang ?? "en"),
-      explanationParts: { position: pos.position, forecast: forecast.total, safety, target, net, recommended, batchSize },
+      explanationParts: { position: pos.position, reserve, available: pos.available, forecast: forecast.total, safety, target, net, recommended, batchSize },
       series: { stock, withPlan, target: targets },
     });
   }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { capacityExplanation, fillSuggestions, palletsOf, shiftsFor, splitShifts } from "@/lib/capacity";
 import { allergenKey, sequenceByAllergen } from "@/lib/allergen-sequence";
 import { adjustmentLabel, applyAdjustments } from "@/lib/adjustments";
-import { HINKAR_LINE, isCapacityLine, isHinkarName } from "@/lib/lines";
+import { HINKAR_LINE, isHinkarName } from "@/lib/lines";
 import { defaultsFromName } from "@/lib/products";
 import { suggestLine, type PlanItem } from "@/lib/planning";
 import { DEFAULT_SETTINGS, type Adjustment, type AppSettings, type ShiftMove } from "@/lib/settings-types";
@@ -263,10 +263,7 @@ describe("line 5 Hinkar: detection, default line, and the removed 10 kg rule", (
     expect(isHinkarName(n)).toBe(false);
     expect(suggestLine(n)).not.toBe(5);
   });
-  it("line 5 is outside capacity and shifts; lines 1-4 are inside", () => {
-    expect(isCapacityLine(5)).toBe(false);
-    for (const l of [1, 2, 3, 4]) expect(isCapacityLine(l)).toBe(true);
-  });
+  it("line 5 is the Hinkar line", () => expect(HINKAR_LINE).toBe(5));
   it("a Hinkar product gets no production group", () => {
     expect(defaultsFromName("Hummus Hinkar 5kg").group).toBeUndefined();
   });

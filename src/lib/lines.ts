@@ -1,5 +1,5 @@
-// Production lines. Line 5 "Hinkar" (buckets) is standalone: no group, outside the hummus capacity/shifts/groups,
-// never in needsManualAdd, ALWAYS on the plan when it is on the workbook, in its own section at the bottom.
+// Production lines. Line 5 "Hinkar" (buckets) is standalone: no group, outside the hummus capacity/groups (it has its OWN
+// shifts and pallets per shift), never in needsManualAdd, ALWAYS on the plan when it is on the workbook, in its own section at the bottom.
 // Pure.
 
 /** The Hinkar line. */
@@ -13,6 +13,3 @@ export function isHinkarName(name: string): boolean {
 
 /** Lines that run in production groups (machine set-ups): only hummus (1) and falafel (2). */
 export const GROUPED_LINES: readonly number[] = [1, 2];
-
-/** Lines the capacity and shift split applies to: everything except Hinkar. */
-export const isCapacityLine = (line: number): boolean => line !== HINKAR_LINE;

@@ -4,7 +4,7 @@
 // Settings live in the BROWSER (localStorage + JSON export/import); the server never stores them.
 import type { PlanItem } from "./planning";
 
-/** Production lines. 5 = "Hinkar" (buckets): standalone, no group, outside hummus capacity/shifts. */
+/** Production lines. 5 = "Hinkar" (buckets): standalone, no group, outside the hummus capacity; it has its OWN shifts and pallets per shift. */
 export type LineId = 1 | 2 | 3 | 4 | 5;
 export const LINE_IDS: readonly LineId[] = [1, 2, 3, 4, 5];
 export type ShiftCount = 1 | 2;
@@ -23,7 +23,7 @@ export interface LineCapacity {
 export interface CapacitySettings {
   lines: Record<LineId, LineCapacity>;
 }
-/** Defaults: line 1 one shift, line 2 two shifts, lines 3 and 4 one shift, line 5 is not capacity-limited. No capacity numbers. */
+/** Defaults: line 1 one shift, line 2 two shifts, lines 3, 4 and 5 (Hinkar, its own row) one shift. No capacity numbers (null = not entered). */
 export const DEFAULT_CAPACITY: CapacitySettings = {
   lines: {
     1: { shifts: 1, palletsPerShift: null, shiftOverrides: {} },
@@ -112,7 +112,7 @@ export interface LineShifts {
   overBy: number;
   /** Pallets per shift x shifts; null = not entered. */
   capacityPallets: number | null;
-  /** "over_capacity" | "capacity_not_entered" | null (line 5 Hinkar is outside capacity: null). */
+  /** "over_capacity" | "capacity_not_entered" | null. Hinkar (5) has its own capacity like every line. */
   warning: "over_capacity" | "capacity_not_entered" | null;
   /** Pallets still free (0 when over or when capacity is not entered). */
   spare: number;

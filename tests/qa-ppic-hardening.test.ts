@@ -72,10 +72,13 @@ describe("KPI utilisation counts idle days when capacity is entered", () => {
     expect(none.byDate).toEqual([{ date: "2026-12-21", line: 1, pallets: 1, capacityPallets: null, pct: null }]);
     expect(none.byLine["1"].pct).toBeNull();
   });
-  it("Hinkar (line 5) never gets capacity or idle rows", () => {
+  it("Hinkar (line 5) has its OWN capacity: a row for every date of the range, idle days 0 pallets", () => {
     const h = sheet("652", [[3, "Hinkar Hummus 5kg", 0, [0, 0, 0, 0, 0, 0, 0], [50, 0, 0, 0, 0, 0, 0]]]);
     const s = settings((st) => { st.capacity.lines[5] = { shifts: 1, palletsPerShift: 10, shiftOverrides: {} }; });
-    expect(computeKpis([h], { "3": { cartonCount: 50 } }, s, q("2026-12-21", "2026-12-27")).utilisation.byDate.filter((r) => r.line === 5)).toEqual([{ date: "2026-12-21", line: 5, pallets: 1, capacityPallets: null, pct: null }]);
+    const h5 = computeKpis([h], { "3": { cartonCount: 50 } }, s, q("2026-12-21", "2026-12-27")).utilisation.byDate.filter((r) => r.line === 5);
+    expect(h5).toHaveLength(7);
+    expect(h5[0]).toEqual({ date: "2026-12-21", line: 5, pallets: 1, capacityPallets: 10, pct: 10 });
+    expect(h5.slice(1).every((r) => r.pallets === 0 && r.capacityPallets === 10 && r.pct === 0)).toBe(true);
   });
   it("a 400-day range with capacity entered stays fast and bounded (about 400 rows per line, not unbounded)", () => {
     const t = Date.now();

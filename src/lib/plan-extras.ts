@@ -26,10 +26,11 @@ export function buildShifts(lines: PlanResult["lines"], candidates: PlanItem[], 
   return LINE_IDS.map((line: LineId) => {
     const items = lines.find((l) => l.line === line)?.items ?? [];
     const capacity = settings.capacity.lines[line];
-    // Hinkar is standalone: outside capacity and shifts.
+    // Hinkar (line 5) has its OWN capacity and shifts (its own row in the capacity table); it stays outside the hummus capacity,
+    // groups and needsManualAdd, and over capacity never drops its quantity.
     const isHinkar = line === HINKAR_LINE;
-    const count = isHinkar ? 1 : shiftsFor(settings, line, date);
-    const split = splitShifts(items, line, count, isHinkar ? null : capacity.palletsPerShift, isHinkar ? [] : settings.shiftMoves, { date });
+    const count = shiftsFor(settings, line, date);
+    const split = splitShifts(items, line, count, capacity.palletsPerShift, settings.shiftMoves, { date });
 
     const order = (shift: ShiftName, list: PlanItem[]) => {
       const seq = sequenceByAllergen(list, (i) => i.info.allergen);
@@ -59,19 +60,19 @@ export function buildShifts(lines: PlanResult["lines"], candidates: PlanItem[], 
     return {
       line,
       count,
-      palletsPerShift: isHinkar ? null : capacity.palletsPerShift,
+      palletsPerShift: capacity.palletsPerShift,
       day: day.sorted,
       evening: evening.sorted,
       usedPallets: split.usedPallets,
       over: split.over,
       overBy: split.overBy,
       capacityPallets: split.capacityPallets,
-      warning: isHinkar ? null : split.warning,
+      warning: split.warning,
       spare: split.spare,
       fillSuggestions: fill,
       allergenOrder,
       assumedPallets: items.filter((i) => i.assumed).map((i) => i.id),
-      explanation: isHinkar ? undefined : capacityExplanation(split, "en"),
+      explanation: capacityExplanation(split, "en"),
     };
   });
 }
@@ -86,7 +87,7 @@ function allergenText(changes: { day: number; evening: number }, before: { day: 
 export function localiseShifts(shifts: LineShifts[], lang: "en" | "sv"): LineShifts[] {
   return shifts.map((s) => ({
     ...s,
-    explanation: s.line === HINKAR_LINE ? undefined : capacityExplanation({ usedPallets: s.usedPallets, capacityPallets: s.capacityPallets, over: s.over, overBy: s.overBy, spare: s.spare, perShift: s.palletsPerShift }, lang),
+    explanation: capacityExplanation({ usedPallets: s.usedPallets, capacityPallets: s.capacityPallets, over: s.over, overBy: s.overBy, spare: s.spare, perShift: s.palletsPerShift }, lang),
     fillSuggestions: s.fillSuggestions.map((i) => ({ ...i, explanation: explainFill(i, lang) })),
     allergenOrder: { ...s.allergenOrder, explanation: allergenText(s.allergenOrder.changes, s.allergenOrder.before, s.count, lang) },
   }));

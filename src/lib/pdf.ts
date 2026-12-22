@@ -218,7 +218,7 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
     // One row per product to make, grouped by line; order number restarts on each line.
     for (const { line, items } of sec.groups) {
       // Hinkar (line 5) is always listed, even with a quantity of 0; the other lines only list what is to be made.
-      const toMake = items.filter((i: PlanItem) => line === 5 || (i.quantity ?? i.cartons) > 0);
+      const toMake = items.filter((i: PlanItem) => line === 5 || i.overridden || (i.quantity ?? i.cartons) > 0);
       if (toMake.length > 0) {
         const chosen = result.groups?.find((g) => g.line === line)?.chosen ?? null; // lines 1 and 2 run one group (machine set-up) a day
         groupHeader(line === 5 ? `5 \u00b7 ${lineName(5)}` : chosen ? `${lineName(line)} \u00b7 ${chosen}` : lineName(line), toMake.length, chosen ?? "-");
@@ -238,7 +238,7 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
           info.marking ?? "",
           "",
           "",
-          "",
+          i.overridden ? `${tr.ppSuggested}: ${i.suggested ?? 0}` : "",
         ], { bold: true, box: true });
       });
     }

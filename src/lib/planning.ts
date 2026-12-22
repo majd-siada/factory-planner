@@ -11,6 +11,7 @@
 //     customer columns hold ordered cartons. The block ends at the next "Ordersum.".
 // Column positions change from week to week, so everything is found by header text.
 
+import { explainFinal } from "./final-quantities";
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
 import type { ColumnMap, ColumnMapField } from "./column-map";
@@ -463,6 +464,7 @@ export function planForDateDetailed(
  * pallet-aware text; old stored runs fall back to the old text.
  */
 export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en" | "sv" = "en"): string {
+  if (item.overridden) return `${explainFinal(item, lang)} ${explainPlanItem({ ...item, quantity: item.suggested ?? 0, overridden: false }, lookaheadDays, lang)}`;
   if (item.addedFromSuggestion) return explainFill(item, lang);
   if (item.netRequirement === undefined || item.rounded === undefined) return explainSuggestion(item, lookaheadDays, lang);
   // With the "orders" basis the PlayPlan quantity is the day's orders, not the calculated production.

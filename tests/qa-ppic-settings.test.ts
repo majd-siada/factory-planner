@@ -13,6 +13,7 @@ const good = (): AppSettings => ({
   ],
   shiftMoves: [{ date: "2026-12-22", productId: "100101", shift: "evening" }],
   allergenOrderOverrides: [{ date: "2026-12-22", line: 1, shift: "day", order: ["100102", "100101"] }],
+  finalQuantities: [],
 });
 
 describe("export / import round trip", () => {

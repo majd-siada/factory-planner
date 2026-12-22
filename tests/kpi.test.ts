@@ -104,3 +104,12 @@ describe("a standing backlog is not counted again each day", () => {
     expect(r.notProducedCartons.total).toBe(30);
   });
 });
+
+describe("forecastAccuracy.accuracyPct = 100 - wape, clamped", () => {
+  it("is 100 - WAPE for the made-up week (WAPE 33.3 -> 66.7) and null when there is nothing to judge", () => {
+    const r = kpis("2026-12-21", "2026-12-21");
+    expect(r.forecastAccuracy.wape).toBeCloseTo(33.3, 1);
+    expect(r.forecastAccuracy.accuracyPct).toBeCloseTo(66.7, 1);
+    expect(kpis("2026-12-14", "2026-12-14").forecastAccuracy.accuracyPct).toBeNull();
+  });
+});

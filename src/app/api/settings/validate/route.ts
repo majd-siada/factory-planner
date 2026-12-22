@@ -1,4 +1,4 @@
-import { isJsonRequest, readJsonBody } from "@/lib/inventory-service";
+import { isJsonRequest, readJsonBody } from "@/lib/http";
 import { sanitizeSettings } from "@/lib/settings-validation";
 
 export const dynamic = "force-dynamic";

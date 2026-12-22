@@ -32,25 +32,7 @@ export function isMovementDate(date: string, now: string = factoryNow().date): b
   return date >= addDays(now, -1100) && date <= addDays(now, 400);
 }
 
-/** Only JSON bodies are accepted. A cross-site HTML form cannot send application/json without a CORS preflight,
- *  so this keeps another website from posting to these routes with the browser's cached login. */
-export function isJsonRequest(request: Request): boolean {
-  return (request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json");
-}
-
-/** Reads a JSON request body, at most `max` bytes (413 above that). A body that is not valid JSON gives `null`. */
-export async function readJsonBody(request: Request, max = 1_000_000): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
-  const tooLarge = () => ({ ok: false as const, response: Response.json({ error: "too_large" }, { status: 413 }) });
-  const declared = Number(request.headers.get("content-length") ?? 0);
-  if (declared > max) return tooLarge();
-  const text = await request.text();
-  if (text.length > max) return tooLarge();
-  try {
-    return { ok: true, body: JSON.parse(text) };
-  } catch {
-    return { ok: true, body: null };
-  }
-}
+export { isJsonRequest, readJsonBody } from "./http";
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 

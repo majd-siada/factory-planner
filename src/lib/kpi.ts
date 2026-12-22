@@ -129,13 +129,13 @@ export function computeKpis(
   // Idle days count: a line with entered capacity has a row for EVERY date of the range (0 pallets when it did not run).
   const lineFilter = (l: LineId) => query.line === undefined || query.line === l;
   for (let date = fromDate; date <= toDate; date = addDays(date, 1)) {
-    for (const line of [1, 2, 3, 4] as LineId[]) {
+    for (const line of [1, 2, 3, 4, 5] as LineId[]) {
       if (lineFilter(line) && settings.capacity.lines[line].palletsPerShift !== null && !cells.has(`${date}|${line}`)) cells.set(`${date}|${line}`, { date, line, pallets: 0 });
     }
   }
   for (const c of [...cells.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.line - b.line))) {
     const perShift = settings.capacity.lines[c.line].palletsPerShift;
-    const capacityPallets = c.line === 5 || perShift === null ? null : perShift * shiftsFor(settings, c.line, c.date);
+    const capacityPallets = perShift === null ? null : perShift * shiftsFor(settings, c.line, c.date); // Hinkar (5) has its own capacity too
     const pallets = r1(c.pallets);
     util.byDate.push({ date: c.date, line: c.line, pallets, capacityPallets, pct: capacityPallets === null ? null : r1((pallets / capacityPallets) * 100) });
   }

@@ -106,10 +106,10 @@ describe("utilisation against the entered capacity", () => {
     const u = computeKpis([W651, W652], {}, settings((s) => { s.capacity.lines[1] = { shifts: 1, palletsPerShift: 200, shiftOverrides: {} }; }), q("2026-12-21", "2026-12-21")).utilisation;
     expect(u.byDate[0].pallets).toBe(100);
   });
-  it("Hinkar (line 5) is never capacity-limited, even if a capacity is entered for it", () => {
+  it("Hinkar (line 5) uses its own entered capacity", () => {
     const w = sheet("652", [[3, "Hinkar Hummus 5kg", 0, [0, 0, 0, 0, 0, 0, 0], [50, 0, 0, 0, 0, 0, 0]]]);
     const u = computeKpis([w], { "3": { cartonCount: 50 } }, settings((s) => { s.capacity.lines[5] = { shifts: 1, palletsPerShift: 10, shiftOverrides: {} }; }), q("2026-12-21", "2026-12-21")).utilisation;
-    expect(u.byDate).toEqual([{ date: "2026-12-21", line: 5, pallets: 1, capacityPallets: null, pct: null }]);
+    expect(u.byDate).toEqual([{ date: "2026-12-21", line: 5, pallets: 1, capacityPallets: 10, pct: 10 }]);
   });
 });
 

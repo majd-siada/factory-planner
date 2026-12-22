@@ -43,10 +43,10 @@ describe("Hinkar (line 5) in the plan", () => {
     const h = plan().lines[4].items[0];
     expect(h).toMatchObject({ palletSize: 50, rounded: 300, quantity: 300, plannerPlan: 250 });
   });
-  it("is outside capacity and shifts: one shift, no capacity, no warning, never over, no fill suggestions", () => {
+  it("has its OWN capacity and shifts; over capacity is flagged and nothing is dropped; no fill suggestions", () => {
     const r = plan(settings((s) => { s.capacity.lines[1] = { shifts: 2, palletsPerShift: 1, shiftOverrides: {} }; s.capacity.lines[5] = { shifts: 2, palletsPerShift: 1, shiftOverrides: {} }; }));
     const h = r.shifts![4];
-    expect(h).toMatchObject({ line: 5, count: 1, palletsPerShift: null, over: false, warning: null, spare: 0, evening: [] });
+    expect(h).toMatchObject({ line: 5, count: 2, palletsPerShift: 1, over: true, warning: "over_capacity", spare: 0 });
     expect(h.day.map((i) => i.id)).toEqual(["3"]);
     expect(h.fillSuggestions).toEqual([]);
   });
@@ -132,7 +132,7 @@ describe("shifts in the plan result", () => {
     const r = plan(settings((s) => { s.capacity.lines[1] = { shifts: 2, palletsPerShift: 5, shiftOverrides: {} }; }));
     const en = localiseShifts(r.shifts!, "en"), sv = localiseShifts(r.shifts!, "sv");
     expect(en[0].explanation).toMatch(/Day .* of 5 pallets/); expect(sv[0].explanation).toMatch(/Dag .* av 5 pallar/);
-    expect(en[4].explanation).toBeUndefined(); expect(sv[4].explanation).toBeUndefined();
+    expect(en[4].explanation).toContain("enter capacity"); expect(sv[4].explanation).toContain("ange kapacitet"); // Hinkar: its own capacity, not entered
     for (let i = 0; i < 5; i++) { expect(sv[i].usedPallets).toEqual(en[i].usedPallets); expect(sv[i].day.map((x: PlanItem) => x.id)).toEqual(en[i].day.map((x: PlanItem) => x.id)); }
     expect(sv[0].allergenOrder.explanation).toMatch(/allergenbyte/); expect(en[0].allergenOrder.explanation).toMatch(/allergen change/);
   });

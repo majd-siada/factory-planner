@@ -18,7 +18,7 @@ export async function runPlan(trigger: PlanRun["trigger"], now: Date = new Date(
     const infoFor = (p: { id: string; name: string }) => ({ ...resolveInfo(register, p.id, p.name), line: own(register, p.id)?.line });
     // The same inputs as the inventory view: recorded movements (production completions replace the planner's Plan),
     // product parameters (reserve, batch size ...) and the register's cartons per pallet.
-    const inventory = { movements: listMovements({ to: addDays(planDate, 30) }), params: getAllParams(), cartonCounts: cartonCountsOf(register) };
+    const inventory = { movements: listMovements({ from: addDays(planDate, -120), to: addDays(planDate, 30) }), params: getAllParams(), cartonCounts: cartonCountsOf(register) };
     const result = planWithRegister(workbook.sheets, planDate, infoFor, settings.lookaheadDays, settings.quantityBasis, register, getGroupOverrides(planDate), inventory);
     insertPlanRun({ ...base, status: "ok", error: null, sourceLabel: workbook.label, sourceVersion: workbook.version, result });
     console.info(`[plan] ${trigger} run for ${planDate}: ${result.totalCartons} cartons, ${result.problems.length} problem(s)`);

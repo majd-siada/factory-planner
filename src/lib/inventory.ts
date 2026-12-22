@@ -166,7 +166,7 @@ export interface Requirement {
   rounded: number;
   /** Production: `rounded`, capped by capacity in whole pallets. */
   production: number;
-  /** production / pallet size (whole pallets; equals production when the size is 1). */
+  /** Pallets started: production / pallet size rounded up (a whole number unless capacity cut it; check production % size). Size 1 = no pallet rounding: 1 if anything is produced. */
   pallets: number;
   capped: boolean;
 }
@@ -189,7 +189,8 @@ export function requirement(input: {
   const batch = input.batchSize ?? 1;
   const rounded = roundToBatch(net, batch);
   const production = capByCapacity(rounded, input.capacity ?? null, batch);
-  const pallets = Math.floor(production / Math.max(batch, 1)); // pallets x size = production (a size of 1 means no pallet rounding)
+  // Pallets started: a capacity cap below a whole pallet still counts as 1 (production % size !== 0 then); size 1 = no pallet rounding.
+  const pallets = batch > 1 ? Math.ceil(production / batch) : production > 0 ? 1 : 0;
   return { available: pos.available, position: pos.position, target, net, rounded, production, pallets, capped: production < rounded };
 }
 

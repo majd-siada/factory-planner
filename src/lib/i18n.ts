@@ -288,6 +288,7 @@ const sv = {
       case "invalid_number": return `Rad ${p.row}, ${p.product}, kolumn \u201d${p.column}\u201d: \u201d${p.value}\u201d är inte ett giltigt antal kartonger (räknas som 0).`;
       case "unknown_product": return `${p.product}: ingen linje vald. Välj linje under Produkter & linjer.`;
       case "duplicate_product": return `Blad ${p.sheet}: ${p.product} finns på flera rader. Bara den första planeras.`;
+      case "column_map_unmatched": return `Blad ${p.sheet}: kolumnen \u201d${p.value}\u201d (${{ id: "Artikelnr", name: "Artikel", stock: "Inv. Jeeves" }[p.field]}) finns inte. Kontrollera kolumnvalet.`;
       case "columns_dropped": return `Blad ${p.sheet}: kolumnerna ${p.columns.map((c) => `\u201d${c}\u201d`).join(", ")} efter \u201d${p.after}\u201d lästes inte som kunder. Kontrollera orderfilen.`;
     }
   },
@@ -575,6 +576,7 @@ const en: Dict = {
       case "invalid_number": return `Row ${p.row}, ${p.product}, column \u201c${p.column}\u201d: \u201c${p.value}\u201d is not a valid number of cartons (counted as 0).`;
       case "unknown_product": return `${p.product}: no line chosen. Pick a line under Products & lines.`;
       case "duplicate_product": return `Sheet ${p.sheet}: ${p.product} is on more than one row. Only the first is planned.`;
+      case "column_map_unmatched": return `Sheet ${p.sheet}: the column \u201c${p.value}\u201d (${{ id: "Artikelnr", name: "Artikel", stock: "Inv. Jeeves" }[p.field]}) does not exist. Check the column choice.`;
       case "columns_dropped": return `Sheet ${p.sheet}: the columns ${p.columns.map((c) => `\u201c${c}\u201d`).join(", ")} after \u201c${p.after}\u201d were not read as customers. Check the order file.`;
     }
   },

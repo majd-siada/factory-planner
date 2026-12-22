@@ -8,6 +8,7 @@ import { isTrialMode } from "@/lib/mode";
 import { planPdf } from "@/lib/pdf";
 import { pdfResponse, planResponseBody } from "@/lib/plan-response";
 import { computeServerPlan } from "@/lib/run-plan";
+import { sanitizeColumnMap } from "@/lib/column-map";
 import { sanitizeSettings } from "@/lib/settings-validation";
 
 export const dynamic = "force-dynamic";
@@ -27,11 +28,13 @@ export async function POST(request: Request) {
   if (b.basis !== undefined && b.basis !== "suggestion" && b.basis !== "orders") return Response.json({ error: "invalid_basis" }, { status: 400 });
   const cleaned = sanitizeSettings(b.settings);
   if (cleaned.errors.length > 0) return Response.json({ errors: cleaned.errors }, { status: 422 });
+  const columns = sanitizeColumnMap(b.columnMap);
+  if (columns.errors.length > 0) return Response.json({ errors: columns.errors }, { status: 422 });
   const pick = (v: unknown) => (typeof v === "string" && v.trim() !== "" && v.length <= 60 ? v.trim() : undefined);
   const overrides = { ...(pick(b.groupOverride1) ? { 1: pick(b.groupOverride1) } : {}), ...(pick(b.groupOverride2) ? { 2: pick(b.groupOverride2) } : {}) };
 
   try {
-    const run = await computeServerPlan({ planDate: date, settings: cleaned.settings, lookaheadDays: lookahead, quantityBasis: b.basis as "suggestion" | "orders" | undefined, ...(Object.keys(overrides).length > 0 ? { groupOverrides: overrides } : {}) });
+    const run = await computeServerPlan({ planDate: date, settings: cleaned.settings, columnMap: columns.map, lookaheadDays: lookahead, quantityBasis: b.basis as "suggestion" | "orders" | undefined, ...(Object.keys(overrides).length > 0 ? { groupOverrides: overrides } : {}) });
     if (b.format === "pdf" || new URL(request.url).searchParams.get("format") === "pdf") return pdfResponse(await planPdf(run, lang), run.planDate);
     return Response.json(planResponseBody(run, lang));
   } catch (err) {

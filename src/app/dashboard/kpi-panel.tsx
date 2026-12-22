@@ -104,6 +104,7 @@ function KpiResults({ kpi, tr }: { kpi: KpiResult; tr: TrialLabels }) {
         <div className="stat"><dt>{tr.kpiShortages}</dt><dd>{kpi.shortages.count}</dd></div>
         <div className="stat"><dt>{tr.kpiExcess}</dt><dd>{kpi.excessDays.count}</dd></div>
         <div className="stat"><dt>{tr.kpiNotProduced}</dt><dd>{kpi.notProducedCartons.total}</dd></div>
+        <div className="stat"><dt>{tr.ovAccuracyTitle}</dt><dd>{pct(kpi.forecastAccuracy.accuracyPct)}</dd></div>
         <div className="stat"><dt>{tr.kpiAccuracy}</dt><dd>{pct(kpi.forecastAccuracy.wape)}</dd></div>
         <div className="stat"><dt>{tr.kpiPlanMatch}</dt><dd>{pct(kpi.planMatchPct.overall)}</dd></div>
       </dl>
@@ -171,11 +172,11 @@ function KpiResults({ kpi, tr }: { kpi: KpiResult; tr: TrialLabels }) {
         </table>
       </ScrollRegion>
 
-      <h3>{tr.kpiAccuracy}</h3>
+      <h3>{tr.ovAccuracyTitle}</h3>
       <Why text={kpi.forecastAccuracy.explanation} tr={tr} />
       <div className="group-grid">
-        <ByTable title={tr.kpiByLine} data={byLine(kpi.forecastAccuracy.byLine)} tr={tr} fmt={(v) => `${v} %`} />
-        <ByTable title={tr.kpiByWeek} data={kpi.forecastAccuracy.byWeek} tr={tr} fmt={(v) => `${v} %`} />
+        <ByTable title={tr.kpiByLine} data={byLine(kpi.forecastAccuracy.accuracyPctByLine ?? {})} tr={tr} fmt={(v) => `${v} %`} />
+        <ByTable title={tr.kpiByWeek} data={kpi.forecastAccuracy.accuracyPctByWeek ?? {}} tr={tr} fmt={(v) => `${v} %`} />
       </div>
 
       <h3>{tr.kpiPlanMatch}</h3>

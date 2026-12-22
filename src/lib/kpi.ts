@@ -172,6 +172,7 @@ export function computeKpis(
     byLine: pct(acc.errL, acc.actL),
     wape: acc.actAll > 0 ? r1((acc.errAll / acc.actAll) * 100) : null,
     mape: acc.mapeN > 0 ? r1((acc.mapeSum / acc.mapeN) * 100) : null,
+    accuracyPct: acc.actAll > 0 ? r1(Math.min(100, Math.max(0, 100 - (acc.errAll / acc.actAll) * 100))) : null,
     explanation: sv ? "Prognosfel i % (WAPE): medelvärdet av samma veckodag de 4 föregående veckorna mot faktiska ordrar. Lägre är bättre." : "Forecast error in % (WAPE): the same weekday's average of the 4 weeks before against the actual orders. Lower is better.",
   };
 

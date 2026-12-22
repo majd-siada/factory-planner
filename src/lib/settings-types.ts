@@ -106,6 +106,8 @@ export interface LineShifts {
   day: PlanItem[];
   evening: PlanItem[];
   usedPallets: { day: number; evening: number };
+  /** Cartons planned per shift (the sum of the items' quantities). Capacity itself is in pallets: the carton size differs per product. */
+  usedCartons: { day: number; evening: number };
   /** Over capacity: the quantity is NEVER dropped; the warning says how much is over. */
   over: boolean;
   /** Pallets that do not fit (0 when not over). */
@@ -161,7 +163,7 @@ export interface KpiResult {
     explanation: string;
   };
   /** Same-weekday 4-week average vs actual orders. */
-  forecastAccuracy: { byWeek: ByKey; byLine: ByKey; wape: number | null; mape: number | null; explanation: string };
+  forecastAccuracy: { byWeek: ByKey; byLine: ByKey; wape: number | null; mape: number | null; /** 100 - wape, clamped to 0..100 (null when there is nothing to judge): "Forecast accuracy 91 %". */ accuracyPct: number | null; explanation: string };
   /** % of engine suggestions within ONE PALLET of the planner's Plan. */
   planMatchPct: { byWeek: ByKey; byLine: ByKey; overall: number | null; explanation: string };
 }

@@ -147,3 +147,12 @@ describe("Hinkar (line 5) own capacity and shifts", () => {
     expect(line(r, 5).fillSuggestions).toEqual([]);
   });
 });
+
+describe("usedCartons per shift", () => {
+  it("is the sum of the item quantities in each shift", () => {
+    const r = run(settingsWith({ palletsPerShift: 10 }));
+    const l1 = line(r, 1);
+    expect(l1.usedCartons).toEqual({ day: l1.day.reduce((s, i) => s + i.quantity, 0), evening: l1.evening.reduce((s, i) => s + i.quantity, 0) });
+    expect(l1.usedCartons.day + l1.usedCartons.evening).toBe(190);
+  });
+});

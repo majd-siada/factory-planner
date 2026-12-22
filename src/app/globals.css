@@ -338,7 +338,7 @@ input[type="date"]:focus-within, input[type="time"]:focus-within, input[type="fi
 .lh-value { font-size: 1.05rem; }
 .lh-assumed { color: var(--warn); font-size: .8rem; font-weight: 600; }
 .lh-reason { color: var(--warn); }
-.lh-inactive { opacity: .6; background: #f4f6f5; }
+.lh-inactive { background: #f4f6f5; box-shadow: inset 4px 0 0 var(--line-strong); font-style: italic; } /* greyed by background, border and italics: text keeps its full contrast */
 .lh-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; margin-right: 6px; }
 .lh-name { font-weight: 600; }
 .lh-settings { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }

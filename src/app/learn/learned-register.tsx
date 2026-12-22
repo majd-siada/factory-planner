@@ -14,7 +14,8 @@ import { LearnedValue, fill } from "./learned-parts";
 import { LearnSettingsCard } from "./learn-settings";
 
 type Filter = "all" | "new" | "inactive" | "unreliable";
-const unreliable = (p: LearnedProduct) => [p.line, p.palletSize, p.reserve, p.safety, p.maxLevel].some((l) => !l.reliable);
+// Unreliable = the line or the pallet size (what the plan depends on) is not reliable; the other values show their own reason per cell.
+const unreliable = (p: LearnedProduct) => p.active && [p.line, p.palletSize].some((l) => !l.reliable);
 
 export function LearnedRegister({ tr, lang }: { tr: TrialLabels; lang: Lang }) {
   const [settings] = useSettings();

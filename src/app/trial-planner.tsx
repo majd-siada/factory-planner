@@ -9,11 +9,17 @@ import { addDays, factoryNow, weekdayOf } from "@/lib/dates";
 import type { PlanExtras } from "@/lib/register-types";
 import { PlanView } from "./plan-view";
 import { explainPlanItem } from "@/lib/planning";
+import { ShiftPlan } from "./shift-plan";
+import { describeSettingsErrors } from "./settings-errors";
+import type { SettingsError } from "@/lib/settings-types";
+import { readSettings, writeSettings } from "./settings-store";
+import { LAST_SHIFTS_KEY } from "./shift-keys";
+import type { PlanPpicExtras } from "@/lib/settings-types";
 import { GroupPanel, NeedsManualAdd, RegisterCheckPanel } from "./plan-panels";
 import { readTrialRegister, rememberProducts } from "./register/trial-register";
 
 
-interface PlanResponse extends PlanExtras {
+interface PlanResponse extends PlanExtras, PlanPpicExtras {
   title: string;
   week: number;
   lines: { line: Line; items: PlanItem[] }[];
@@ -23,10 +29,17 @@ interface PlanResponse extends PlanExtras {
   products: ProductRef[];
 }
 
+function adjustmentBadges(plan: PlanPpicExtras): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const a of plan.adjustmentsApplied ?? []) (out[a.productId] ??= []).push(a.label);
+  return out;
+}
+
 export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorLink, setErrorLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Production date (default: tomorrow, Stockholm). The weekday is derived from it and shown read-only.
   const [date, setDate] = useState("");
@@ -47,6 +60,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
     if (format === "pdf" && shownForm.current) for (const [k, v] of shownForm.current) data.append(k, v);
     data.set("lang", lang);
     data.set("format", format);
+    if (!(format === "pdf" && shownForm.current)) data.set("settings", JSON.stringify(readSettings())); // the PDF keeps the settings of the plan on screen. capacity, adjustments, moves: kept in this browser, validated by the server
     if (format === "json") data.set("register", JSON.stringify(readTrialRegister()));
     for (const [k, v] of Object.entries(extra ?? overrides)) if (v) data.set(k, v);
     const file = data.get("file");
@@ -57,16 +71,25 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
     }
     setBusy(true);
     setError(null);
+    setErrorLink(null);
     try {
       const res = await fetch("/api/trial/plan", { method: "POST", body: data });
       if (!res.ok) {
         // 413 comes from Vercel itself (request too large), not as JSON from our code.
         const body = res.status === 413 ? { error: "too_large" } : await res.json().catch(() => ({ error: "unreadable" }));
         if (res.status === 422 && Array.isArray(body.errors) && body.errors.length > 0) {
-          // The register kept in this browser has invalid cells: say which ones.
-          const list = (body.errors as { id: string; field: string; code: string }[]).slice(0, 5)
-            .map((e) => `${e.id || "–"} · ${tr.regCols[e.field] ?? e.field}: ${tr.valErrors[e.code] ?? tr.valErrors.invalid}`).join("; ");
-          setError(`${tr.regPlanErrors} ${list} (${tr.navRegister})`);
+          const errs = body.errors as { id?: string; field?: string; path?: string; code: string }[];
+          if (errs.some((e) => typeof e.path === "string")) {
+            // Invalid SETTINGS (capacity, adjustments ...): they carry a path, not a register row.
+            setError(describeSettingsErrors(errs.map((e) => ({ path: e.path ?? "", code: e.code as SettingsError["code"] })), tr));
+            setErrorLink("/capacity");
+          } else {
+            // The register kept in this browser has invalid cells: say which ones.
+            const list = errs.slice(0, 5)
+              .map((e) => `${e.id || "–"} · ${tr.regCols[e.field ?? ""] ?? e.field ?? ""}: ${tr.valErrors[e.code] ?? tr.valErrors.invalid}`).join("; ");
+            setError(`${tr.regPlanErrors} ${list}`);
+            setErrorLink("/register");
+          }
         } else {
           setError(tr.uploadErrors[body.error] ?? tr.uploadErrors.unreadable);
         }
@@ -83,7 +106,8 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
         const next = (await res.json()) as PlanResponse;
         setPlan(next);
         shownForm.current = data;
-        rememberProducts(next.products); // so the register page has a row for every product on the sheet
+        rememberProducts(next.products);
+        try { sessionStorage.setItem(LAST_SHIFTS_KEY, JSON.stringify({ date: next.date ?? date, shifts: next.shifts ?? [] })); } catch { /* ignore */ } // so the register page has a row for every product on the sheet
       }
     } catch {
       setError(tr.uploadErrors.unreadable);
@@ -141,7 +165,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
       </form>
       <p className="muted small">{tr.trialLinesNote}</p>
 
-      {error && <div className="alert error" role="alert">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}{errorLink && <> <a href={errorLink}>{errorLink === "/capacity" ? tr.navCapacity : tr.navRegister}</a></>}</div>}
 
       {plan && (
         <section aria-live="polite">
@@ -162,7 +186,24 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
               }}
             />
           )}
-          <PlanView lines={plan.lines.map((l) => ({ ...l, items: l.items.map((i) => ({ ...i, explanation: explainPlanItem(i, Number(shownForm.current?.get("lookahead") ?? 1), lang) })) }))} totalCartons={plan.totalCartons} problems={plan.problems} ruleText={plan.ruleText} labels={tr} />
+          <PlanView
+            lines={plan.shifts && plan.shifts.length > 0 ? [] : plan.lines.map((l) => ({ ...l, items: l.items.map((i) => ({ ...i, explanation: explainPlanItem(i, Number(shownForm.current?.get("lookahead") ?? 1), lang) })) }))}
+            totalCartons={plan.totalCartons}
+            problems={plan.problems}
+            ruleText={plan.ruleText}
+            labels={tr}
+          />
+          {plan.shifts && plan.shifts.length > 0 && (
+            <ShiftPlan
+              shifts={plan.shifts}
+              labels={tr}
+              busy={busy}
+              badges={adjustmentBadges(plan)}
+              onMove={(item, to) => { const d = plan.date ?? date; const cur = readSettings(); writeSettings({ ...cur, shiftMoves: [...cur.shiftMoves.filter((m) => !(m.date === d && m.productId === item.id)), { date: d, productId: item.id, shift: to }] }); void send("json"); }}
+              onRemove={(item) => { const d = plan.date ?? date; const cur = readSettings(); writeSettings({ ...cur, shiftMoves: cur.shiftMoves.filter((m) => !(m.date === d && m.productId === item.id)) }); void send("json"); }}
+              onReorder={(line, shift, order) => { const d = plan.date ?? date; const cur = readSettings(); writeSettings({ ...cur, allergenOrderOverrides: [...cur.allergenOrderOverrides.filter((o) => !(o.date === d && o.line === line && o.shift === shift)), { date: d, line, shift, order }] }); void send("json"); }}
+            />
+          )}
           {plan.needsManualAdd && <NeedsManualAdd items={plan.needsManualAdd} labels={tr} />}
         </section>
       )}

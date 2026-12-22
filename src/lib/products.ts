@@ -65,14 +65,13 @@ function falafelGroup(name: string, line: Line | undefined, spec: string | undef
   return { group: m && Number(m[1].replace(",", ".")) === 2 && Number(m[2]) === 2 ? FALAFEL_LARGE : FALAFEL_SMALL };
 }
 
-/** ASSUMED defaults for hummus (line 1): up to 200 g = "Small", 275 g and up = "Medium/Large", 10 kg and up = flexible. */
+/** ASSUMED defaults for hummus (line 1): up to 200 g = "Small", 275 g and up (10 kg too) = "Medium/Large". No default "flexible". */
 export const HUMMUS_SMALL = "Small";
 export const HUMMUS_LARGE = "Medium/Large";
 function hummusGroup(name: string, line: Line | undefined, spec: string | undefined): { group?: string; flexible?: boolean } {
   if (line !== 1 || !/hummus/i.test(name) || !spec) return {};
   const g = unitGrams(spec);
   if (g === undefined) return {};
-  if (g >= 10000) return { flexible: true };
   if (g <= 200) return { group: HUMMUS_SMALL };
   if (g >= 275) return { group: HUMMUS_LARGE };
   return {};

@@ -92,6 +92,8 @@ export interface DemandDay {
   date: string;
   orders: number;
   source: "confirmed" | "history";
+  /** true if a manual forecast adjustment changed this day (see adjustments.ts). */
+  adjusted?: boolean;
 }
 
 export interface Forecast {
@@ -387,6 +389,8 @@ export interface ExplainParts {
   recommended: number;
   batchSize: number;
   capped: boolean;
+  /** Labels of the manual forecast adjustments that changed the forecast, e.g. "+20% promotion". */
+  adjustments?: string[];
 }
 
 export type ExplainLang = "en" | "sv";
@@ -402,7 +406,8 @@ export function explain(p: ExplainParts, lang: ExplainLang = "en"): string {
   const days = sv ? `${p.coverageDays} ${p.coverageDays === 1 ? "dag" : "dagar"}` : `${p.coverageDays} day${p.coverageDays === 1 ? "" : "s"}`;
   const demand = (sv ? `order kommande ${days} ${fmt(p.forecast)}` : `orders next ${days} ${fmt(p.forecast)}`) +
     (p.forecastEstimated > 0 ? (sv ? ` (${fmt(p.forecastConfirmed)} bekräftade, ${fmt(p.forecastEstimated)} uppskattade från historik)` : ` (${fmt(p.forecastConfirmed)} confirmed, ${fmt(p.forecastEstimated)} estimated from history)`) : "");
-  const head = `${stock}; ${demand}; ${sv ? "säkerhetslager" : "safety"} ${fmt(p.safety)}; ${sv ? "mål" : "target"} ${fmt(p.target)}`;
+  const adjusted = p.adjustments && p.adjustments.length > 0 ? ` (${sv ? "justerad" : "adjusted"} ${p.adjustments.join(", ")})` : "";
+  const head = `${stock}; ${demand}${adjusted}; ${sv ? "säkerhetslager" : "safety"} ${fmt(p.safety)}; ${sv ? "mål" : "target"} ${fmt(p.target)}`;
   if (p.net === 0) return sv ? `${head}. Lagret täcker målet: inget att producera.` : `${head}. Stock covers the target: nothing to produce.`;
   // "= 30 pallets x 144": whole pallets (batches) counted in cartons
   const pallets = p.batchSize > 1 && p.recommended % p.batchSize === 0 ? p.recommended / p.batchSize : null;

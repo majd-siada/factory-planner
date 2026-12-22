@@ -4,6 +4,7 @@ import { addDays, factoryNow } from "./dates";
 import { hasProductionCompletion, getAllParams, getParams, getRegister, getSettings, insertMovement, latestPlanRun, listMovements, replaceProductionCompletion, saveParams } from "./db";
 import type { Cell } from "./planning";
 import { MOVEMENT_KINDS, PARAM_KEYS, type ExplainLang, type MovementKind, type ParamKey, type ProductParams } from "./inventory";
+import type { Adjustment } from "./settings-types";
 import { cartonCountsOf, computeInventory, type InventoryResult } from "./inventory-model";
 import { getOrderSource } from "./order-source";
 import { own } from "./products";
@@ -32,25 +33,7 @@ export function isMovementDate(date: string, now: string = factoryNow().date): b
   return date >= addDays(now, -1100) && date <= addDays(now, 400);
 }
 
-/** Only JSON bodies are accepted. A cross-site HTML form cannot send application/json without a CORS preflight,
- *  so this keeps another website from posting to these routes with the browser's cached login. */
-export function isJsonRequest(request: Request): boolean {
-  return (request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json");
-}
-
-/** Reads a JSON request body, at most `max` bytes (413 above that). A body that is not valid JSON gives `null`. */
-export async function readJsonBody(request: Request, max = 1_000_000): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
-  const tooLarge = () => ({ ok: false as const, response: Response.json({ error: "too_large" }, { status: 413 }) });
-  const declared = Number(request.headers.get("content-length") ?? 0);
-  if (declared > max) return tooLarge();
-  const text = await request.text();
-  if (text.length > max) return tooLarge();
-  try {
-    return { ok: true, body: JSON.parse(text) };
-  } catch {
-    return { ok: true, body: null };
-  }
-}
+export { isJsonRequest, readJsonBody } from "./http";
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -64,7 +47,7 @@ async function readSheets() {
   return workbook.sheets;
 }
 
-export async function loadInventory(date: string, horizonDays: number, lang: ExplainLang = "en"): Promise<InventoryResult> {
+export async function loadInventory(date: string, horizonDays: number, lang: ExplainLang = "en", adjustments: Adjustment[] = []): Promise<InventoryResult> {
   const register = getRegister();
   const settings = getSettings();
   return computeInventory({
@@ -75,6 +58,7 @@ export async function loadInventory(date: string, horizonDays: number, lang: Exp
     defaultCoverageDays: settings.lookaheadDays + 1,
     horizonDays,
     lang,
+    adjustments,
     lineFor: (id) => own(register, id)?.line ?? null,
     cartonCounts: cartonCountsOf(register),
   });
@@ -82,11 +66,11 @@ export async function loadInventory(date: string, horizonDays: number, lang: Exp
 
 const today = () => factoryNow().date;
 
-export async function inventoryResponse(dateParam: string | null, langParam: string | null = null): Promise<ApiResult> {
+export async function inventoryResponse(dateParam: string | null, langParam: string | null = null, adjustments: Adjustment[] = []): Promise<ApiResult> {
   const date = dateParam ?? today();
   if (!isDate(date)) return bad("invalid_date");
   if (langParam !== null && langParam !== "sv" && langParam !== "en") return bad("invalid_lang");
-  const result = await loadInventory(date, 14, langParam ?? "en");
+  const result = await loadInventory(date, 14, langParam ?? "en", adjustments);
   const items = result.items.map(({ series: _series, ...item }) => item);
   return { status: 200, body: { date, items, totals: result.totals, problems: result.problems } };
 }

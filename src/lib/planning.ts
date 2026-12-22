@@ -14,16 +14,19 @@
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
 import { computeInventory } from "./inventory-model";
+import { explainFill } from "./capacity";
+import { HINKAR_LINE, isHinkarName } from "./lines";
 import { explain, type Movement, type ProductParams } from "./inventory";
 import type { PlanExtras } from "./register-types";
+import type { Adjustment, PlanPpicExtras } from "./settings-types";
 
 export type Cell = string | number | boolean | Date | null | undefined;
 
 /** Default: also cover the next day's orders (gives a buffer, and Finland/Norway orders cannot be packed and shipped the same day). */
 export const DEFAULT_LOOKAHEAD_DAYS = 1;
 
-export type Line = 1 | 2 | 3 | 4;
-export const LINES: Line[] = [1, 2, 3, 4];
+export type Line = 1 | 2 | 3 | 4 | 5; // 5 = Hinkar (see lines.ts)
+export const LINES: Line[] = [1, 2, 3, 4, 5];
 
 export type Problem =
   | { kind: "sheet_missing"; sheet: string }
@@ -92,14 +95,20 @@ export interface PlanItem {
   forecastEstimated?: number; // part of `forecast` estimated from history
   coverageDays?: number;
   capped?: boolean; // production was capped by capacity
+  /** First date the projected stock goes below zero if nothing more is made (null = none in the horizon). Used to order work by urgency. */
+  shortageDate?: string | null;
+  /** true = the planner explicitly added this product from the fill suggestions (a shiftMoves entry for it): one whole pallet. */
+  addedFromSuggestion?: boolean;
   /** Set to "orders" when `quantity` is the day's orders (setting) instead of the calculated production. */
   quantityBasis?: QuantityBasis;
+  /** Labels of the manual forecast adjustments that changed this product's forecast, e.g. "+20% promotion". */
+  adjustments?: string[];
 }
 
 /** What the PlayPlan quantity is based on. */
 export type QuantityBasis = "suggestion" | "orders";
 
-export interface PlanResult extends PlanExtras {
+export interface PlanResult extends PlanExtras, PlanPpicExtras {
   lines: { line: Line; items: PlanItem[] }[];
   totalCartons: number;
   products: ProductRef[]; // every product on the sheet, in file order
@@ -155,6 +164,9 @@ export function parseCartons(v: Cell): number | null {
  *  Whole-word matches only, so a customer called "Prisma" or "Totalt Mat" is still a customer. */
 const NON_CUSTOMER_HEADER = /^(order|ordersum(ma)?\.?|total(t)?|tot\.?|summa|sum|utpris|pris|pris\/?kg|prislista|kg|kg\/(kartong|dfp|st)|vikt|vikt\/(kartong|dfp)|saldo( \w+)?|inv\.?( \w+)?|plan( \w+)?|v[äa]rde|cd)$/i;
 
+/** Where the trailing block of price / sum / weight columns starts (right of the weekly "Order" total). Customers never come after it. */
+const TRAILING_BLOCK_START = /^(utpris|ny\s*pris|pris|summa|sum|kg|anm\w*)\b/i;
+
 export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: ProductWeek[]; problems: Problem[] } {
   const problems: Problem[] = [];
   const headerIndex = rows.findIndex((r) => r.some((c) => lower(c) === "artikelnr"));
@@ -191,7 +203,18 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: P
         }
         gap = 0;
         if (NON_CUSTOMER_HEADER.test(h2) || planHeaderDay(h2) !== null) {
-          const dropped = header.slice(i + 1).map(norm).filter((x) => x !== "" && !NON_CUSTOMER_HEADER.test(x) && planHeaderDay(x) === null);
+          // Only customer-looking columns BEFORE the trailing price / sum / weight block count: once a price-like header
+          // (Utpris, Ny pris ..., Summa, Kg, Anm...) starts, everything after it is that block (the real file has 8 such columns).
+          // A column also has to hold numbers, otherwise nothing was dropped.
+          const dropped: string[] = [];
+          for (let j = i + 1; j < header.length; j++) {
+            const hj = norm(header[j]);
+            if (hj === "") continue;
+            if (TRAILING_BLOCK_START.test(hj)) break;
+            if (NON_CUSTOMER_HEADER.test(hj) || planHeaderDay(hj) !== null) continue;
+            const hasNumbers = rows.slice(headerIndex + 1).some((r) => norm(r[idCol]) !== "" && (parseCartons(r[j]) ?? 0) > 0);
+            if (hasNumbers) dropped.push(hj);
+          }
           if (dropped.length > 0) problems.push({ kind: "columns_dropped", sheet: sheetName, after: h2, columns: dropped.slice(0, 8) });
           break;
         }
@@ -259,6 +282,8 @@ export interface PlanInventoryData {
   params?: Record<string, ProductParams>;
   /** The register's cartons per pallet by article number: production is rounded UP to whole pallets of this size. */
   cartonCounts?: Record<string, number>;
+  /** Manual forecast adjustments (the browser's settings): the same ones the inventory view uses. */
+  adjustments?: Adjustment[];
 }
 
 /**
@@ -276,10 +301,22 @@ export function planForDate(
   quantityBasis: QuantityBasis = "suggestion",
   inventory: PlanInventoryData = {},
 ): PlanResult {
+  return planForDateDetailed(sheets, planDate, infoFor, lookaheadDays, quantityBasis, inventory).result;
+}
+
+/** planForDate plus the products that are NOT on the plan (quantity 0, with their calculation): the pool for fill suggestions. */
+export function planForDateDetailed(
+  sheets: { name: string; rows: Cell[][] }[],
+  planDate: string,
+  infoFor: (p: ProductRef) => ProductInfo,
+  lookaheadDays: number,
+  quantityBasis: QuantityBasis = "suggestion",
+  inventory: PlanInventoryData = {},
+): { result: PlanResult; candidates: PlanItem[] } {
   const sheetName = weekSheetNames(planDate)[0];
   const sheet = findWeekSheet(sheets, planDate);
   const empty = { lines: LINES.map((line) => ({ line, items: [] })), totalCartons: 0, products: [], lookaheadDays, quantityBasis };
-  if (!sheet) return { ...empty, problems: [{ kind: "sheet_missing", sheet: sheetName }] };
+  if (!sheet) return { result: { ...empty, problems: [{ kind: "sheet_missing", sheet: sheetName }] }, candidates: [] };
 
   const parsed = parseWeekSheet(sheet.name, sheet.rows);
   const problems = [...parsed.problems];
@@ -289,6 +326,8 @@ export function planForDate(
     problems.push({ kind: "day_missing", sheet: sheet.name, day: weekday });
   }
 
+  const lineOf = new Map(parsed.products.map((p) => [p.id, infoFor(p).line ?? null]));
+  const infoByProduct = (id: string) => lineOf.get(id) ?? null;
   const calc = computeInventory({
     sheets,
     date: planDate,
@@ -297,11 +336,15 @@ export function planForDate(
     defaultCoverageDays: lookaheadDays + 1,
     horizonDays: 1,
     cartonCounts: inventory.cartonCounts,
+    adjustments: inventory.adjustments,
+    lineFor: (id) => infoByProduct(id),
     lang: "en",
   });
   const byId = new Map(calc.items.map((i) => [i.id, i]));
 
   const lines = LINES.map((line) => ({ line, items: [] as PlanItem[] }));
+  const adjustmentsApplied: { adjustmentId: string; productId: string; label: string }[] = [];
+  const candidates: PlanItem[] = [];
   const seen = new Set<string>(); // an article number twice on one sheet is planned once
   for (const p of parsed.products) {
     const inv = byId.get(p.id);
@@ -315,55 +358,68 @@ export function planForDate(
     const day = inv.forecast.days[0];
     const orders = day?.source === "confirmed" ? Math.ceil(day.orders) : 0;
     const production = inv.recommended;
-    // Only products to produce go on the plan (like the factory's PlayPlan).
+    // Only products to produce go on the plan (like the factory's PlayPlan); Hinkar (line 5) is ALWAYS on it.
     const quantity = quantityBasis === "orders" ? orders : production;
-    if (quantity === 0) continue;
     const info = infoFor(p);
+    const makeItem = (qty: number): PlanItem => {
+      const item: PlanItem = {
+        id: p.id,
+        product: p.name,
+        cartons: production,
+        stock: inv.onHand,
+        orders,
+        ordersAhead: Math.max(0, Math.ceil(inv.forecast.total - orders)),
+        plannerPlan: p.days[weekday]?.plan ?? 0,
+        quantity: qty,
+        info,
+        explanation: inv.explanation, // replaced below for the orders basis
+        reserve: inv.reserve,
+        available: inv.available,
+        position: inv.position,
+        incoming: inv.incoming,
+        netRequirement: inv.netRequirement,
+        rounded: production,
+        pallets: inv.batches,
+        palletSize: inv.params.batchSize.value ?? 1,
+        batchSource: inv.params.batchSize.source,
+        assumed: inv.params.batchSize.assumed,
+        target: inv.target,
+        safety: inv.params.safety.value ?? 0,
+        forecast: inv.forecast.total,
+        forecastEstimated: inv.forecast.estimated,
+        coverageDays: inv.forecast.days.length,
+        capped: inv.capped,
+        shortageDate: inv.shortageDate,
+        ...(inv.adjustmentsApplied.length > 0 ? { adjustments: inv.adjustmentsApplied.map((a) => a.label) } : {}),
+        ...(quantityBasis === "orders" ? { quantityBasis } : {}),
+      };
+      if (quantityBasis === "orders") item.explanation = explainPlanItem(item, lookaheadDays, "en");
+      return item;
+    };
     if (!info.line) {
-      problems.push({ kind: "unknown_product", product: `${p.name} (${p.id})` });
+      if (quantity !== 0) problems.push({ kind: "unknown_product", product: `${p.name} (${p.id})` });
       continue;
     }
-    const item: PlanItem = {
-      id: p.id,
-      product: p.name,
-      cartons: production,
-      stock: inv.onHand,
-      orders,
-      ordersAhead: Math.max(0, Math.ceil(inv.forecast.total - orders)),
-      plannerPlan: p.days[weekday]?.plan ?? 0,
-      quantity,
-      info,
-      explanation: inv.explanation, // replaced below for the orders basis
-      reserve: inv.reserve,
-      available: inv.available,
-      position: inv.position,
-      incoming: inv.incoming,
-      netRequirement: inv.netRequirement,
-      rounded: production,
-      pallets: inv.batches,
-      palletSize: inv.params.batchSize.value ?? 1,
-      batchSource: inv.params.batchSize.source,
-      assumed: inv.params.batchSize.assumed,
-      target: inv.target,
-      safety: inv.params.safety.value ?? 0,
-      forecast: inv.forecast.total,
-      forecastEstimated: inv.forecast.estimated,
-      coverageDays: inv.forecast.days.length,
-      capped: inv.capped,
-      ...(quantityBasis === "orders" ? { quantityBasis } : {}),
-    };
-    if (quantityBasis === "orders") item.explanation = explainPlanItem(item, lookaheadDays, "en");
+    // Only products to produce go on the plan (like the factory's PlayPlan); Hinkar (line 5) is ALWAYS on it.
+    if (quantity === 0 && info.line !== HINKAR_LINE) {
+      candidates.push(makeItem(0));
+      continue;
+    }
+    const item = makeItem(quantity);
+    for (const a of inv.adjustmentsApplied) adjustmentsApplied.push({ adjustmentId: a.adjustmentId, productId: p.id, label: a.label });
     lines[info.line - 1].items.push(item);
   }
 
-  return {
+  const result: PlanResult = {
     lines,
     totalCartons: lines.reduce((sum, l) => sum + l.items.reduce((t, i) => t + i.quantity, 0), 0),
     products: parsed.products.map(({ id, name }) => ({ id, name })),
     lookaheadDays,
     quantityBasis,
     problems,
+    ...(adjustmentsApplied.length > 0 ? { adjustmentsApplied } : {}),
   };
+  return { result, candidates };
 }
 
 /**
@@ -371,6 +427,7 @@ export function planForDate(
  * pallet-aware text; old stored runs fall back to the old text.
  */
 export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en" | "sv" = "en"): string {
+  if (item.addedFromSuggestion) return explainFill(item, lang);
   if (item.netRequirement === undefined || item.rounded === undefined) return explainSuggestion(item, lookaheadDays, lang);
   // With the "orders" basis the PlayPlan quantity is the day's orders, not the calculated production.
   const ordersBasis = item.quantityBasis === "orders";
@@ -393,6 +450,7 @@ export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en
       recommended: item.rounded,
       batchSize: item.palletSize ?? 1,
       capped: item.capped ?? false,
+      adjustments: item.adjustments,
     },
     lang,
   );
@@ -413,6 +471,7 @@ export function findWeekSheet<T extends { name: string }>(sheets: T[], date: str
  * except in the trial where nothing is saved.
  */
 export function suggestLine(product: string): Line | undefined {
+  if (isHinkarName(product)) return HINKAR_LINE; // buckets: standalone line 5, whatever the product is
   const p = product.toLowerCase();
   if (/(ompack|repack)/.test(p)) return 4;
   if (/(falafel|burgare|borgare|smet|ärtröra fryst)/.test(p)) return 2;

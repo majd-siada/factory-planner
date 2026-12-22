@@ -4,7 +4,7 @@ import type { Line, PlanItem } from "@/lib/planning";
 import { formatQuantity } from "@/lib/products";
 
 export interface PlanViewLabels {
-  pvReserve: string; pvPalletOf: string; pvAvailable: string; pvNet: string; pvRounded: string; pvPalletsOf: string; pvNegative: string; dAssumed: string; dAssumedHelp: string;
+  pvReserve: string; pvPalletOf: string; palletSizeEdit: string; pvAvailable: string; pvNet: string; pvRounded: string; pvPalletsOf: string; pvNegative: string; dAssumed: string; dAssumedHelp: string;
   line: string;
   lineNames: Record<number, string>;
   product: string;
@@ -21,12 +21,17 @@ export interface PlanViewLabels {
   colWhy?: string;
 }
 
-export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }: {
+export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr, titleOf, rowAction, badges, showTotal = true, hideTitle = false }: {
   lines: { line: Line; items: PlanItem[] }[];
   totalCartons: number;
   problems: string[];
   ruleText: string;
   labels: PlanViewLabels;
+  titleOf?: (line: Line) => string; // e.g. "Linje 1 – Hummus · Dagplan"
+  rowAction?: { header: string; render: (item: PlanItem) => React.ReactNode }; // e.g. move to the other shift
+  badges?: Record<string, string[]>; // article no -> badges such as "+20% promotion"
+  showTotal?: boolean;
+  hideTitle?: boolean; // the surrounding section already has the heading
 }) {
   const all = lines.flatMap(({ items }) => items);
   const has = (k: keyof PlanItem) => all.some((i) => i[k] !== undefined);
@@ -44,7 +49,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
       <div className="lines wide">
         {lines.map(({ line, items }) => (
           <section key={line} className="card" aria-labelledby={`line-${line}`}>
-            <h2 id={`line-${line}`}>{tr.line} {line} – {tr.lineNames[line]}</h2>
+            <h2 id={`line-${line}`} className={hideTitle ? "sr-only" : undefined}>{titleOf ? titleOf(line) : `${tr.line} ${line} – ${tr.lineNames[line]}`}</h2>
             {items.length === 0 ? (
               <p className="muted">{tr.nothingOnLine}</p>
             ) : (
@@ -64,12 +69,13 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                     <th scope="col" className="num">{tr.colPlanner}</th>
                     <th scope="col" className="num">{tr.colQuantity}</th>
                     {withWhy && <th scope="col">{tr.colWhy}</th>}
+                    {rowAction && <th scope="col">{rowAction.header}</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {items.map((i) => (
                     <tr key={i.id}>
-                      <td>{i.product} <span className="muted small">{i.id}</span></td>
+                      <td>{i.product} <span className="muted small">{i.id}</span>{(badges?.[i.id] ?? i.adjustments ?? []).map((b) => <span key={b} className="badge adjustment">{b}</span>)}</td>
                       <td className={`num plain${i.stock < 0 ? " negative" : ""}`}>{i.stock}</td>
                       {withReserve && <td className="num plain">{i.reserve ?? "–"}</td>}
                       {withAvail && (
@@ -85,7 +91,10 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                         <td className="num plain">
                           {i.rounded ?? "–"}
                           {i.pallets !== undefined && i.palletSize !== undefined && i.palletSize > 1 && i.rounded === i.pallets * i.palletSize && (
-                            <span className="small muted block">{(i.pallets === 1 ? tr.pvPalletOf : tr.pvPalletsOf).replace("{pallets}", String(i.pallets)).replace("{size}", String(i.palletSize))}</span>
+                            <a className="small muted block" href={`/register#row-${i.id}`} title={tr.palletSizeEdit}>
+                              {(i.pallets === 1 ? tr.pvPalletOf : tr.pvPalletsOf).replace("{pallets}", String(i.pallets)).replace("{size}", String(i.palletSize))}
+                              <span className="sr-only"> – {tr.palletSizeEdit}</span>
+                            </a>
                           )}
                           {i.assumed && <span className="badge assumed" title={tr.dAssumedHelp}>{tr.dAssumed}</span>}
                         </td>
@@ -95,6 +104,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                       {/* Plans saved before the register existed have no quantity/info. */}
                       <td className="num">{formatQuantity(i.quantity ?? i.cartons, i.info ?? {})}</td>
                       {withWhy && <td className="small why">{i.explanation ?? ""}</td>}
+                      {rowAction && <td>{rowAction.render(i)}</td>}
                     </tr>
                   ))}
                 </tbody>
@@ -104,7 +114,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
           </section>
         ))}
       </div>
-      <p className="total">{tr.total}: <strong>{totalCartons}</strong> {tr.cartons.toLowerCase()}</p>
+      {showTotal && <p className="total">{tr.total}: <strong>{totalCartons}</strong> {tr.cartons.toLowerCase()}</p>}
     </>
   );
 }

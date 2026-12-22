@@ -35,7 +35,7 @@ describe("id: digits only", () => {
 });
 
 describe("cartonCount: non-negative whole", () => {
-  it.each([[0, "ok"], [5, "ok"], ["5", "ok"], ["1 200", "ok"], ["2.0", "ok"], [2.5, "not_whole"], ["2,5", "not_whole"], [-1, "negative"], ["-3", "negative"], ["abc", "not_whole"], ["1e3", "not_whole"], [NaN, "not_whole"], [Infinity, "not_whole"], [true, "not_whole"], [10_000_001, "not_whole"]])("%j -> %s", (v, c) => expect(code("cartonCount", v)).toBe(c));
+  it.each([[0, "not_positive"], ["0", "not_positive"], ["0.0", "not_positive"], ["-0", "not_positive"], [5, "ok"], ["5", "ok"], ["1 200", "ok"], ["2.0", "ok"], [2.5, "not_whole"], ["2,5", "not_whole"], [-1, "not_positive"], ["-3", "not_positive"], ["abc", "not_whole"], ["1e3", "not_whole"], [NaN, "not_whole"], [Infinity, "not_whole"], [true, "not_whole"], [10_000_001, "not_whole"]])("%j -> %s", (v, c) => expect(code("cartonCount", v)).toBe(c));
   it("empty clears the cell (optional)", () => { expect(val("cartonCount", "")).toBeUndefined(); expect(val("cartonCount", null)).toBeUndefined(); });
   it("normalises the string to a number", () => expect(val("cartonCount", "144")).toBe(144));
   it("BUG (low): does not store negative zero", () => expect(Object.is(val("cartonCount", "-0"), -0)).toBe(false));
@@ -48,7 +48,7 @@ describe("reserve: non-negative number (decimals allowed)", () => {
 });
 
 describe("other cells", () => {
-  it("line accepts 1-4 only", () => { for (const v of [1, 2, 3, 4, "3"]) expect(code("line", v)).toBe("ok"); for (const v of [0, 5, 1.5, "x"]) expect(code("line", v)).toBe("invalid"); });
+  it("line accepts 1-5 only (5 = Hinkar)", () => { for (const v of [1, 2, 3, 4, 5, "3"]) expect(code("line", v)).toBe("ok"); for (const v of [0, 6, 1.5, "x"]) expect(code("line", v)).toBe("invalid"); });
   it("flexible accepts booleans", () => { expect(val("flexible", "true")).toBe(true); expect(val("flexible", false)).toBe(false); expect(code("flexible", "yes")).toBe("invalid"); });
   it("kgPerCarton must be positive", () => { expect(code("kgPerCarton", 1.65)).toBe("ok"); expect(code("kgPerCarton", 0)).not.toBe("ok"); expect(code("kgPerCarton", -1)).not.toBe("ok"); });
   it("group is free text, trimmed, max 60", () => { expect(val("group", " Small ")).toBe("Small"); expect(code("group", "x".repeat(61))).toBe("invalid"); });
@@ -65,7 +65,7 @@ describe("validateRows (API: PUT /api/register body)", () => {
     const r = validateRows([{ id: "1", name: "Fine2", cartonCount: -1 }, { id: "x", name: "Fine", reserve: "abc" }]);
     expect(r.rows).toEqual([]);
     expect(r.errors).toEqual(expect.arrayContaining([
-      { id: "1", field: "cartonCount", code: "negative" },
+      { id: "1", field: "cartonCount", code: "not_positive" },
       { id: "x", field: "id", code: "id_not_digits" }, { id: "x", field: "reserve", code: "not_number" },
     ]));
   });

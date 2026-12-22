@@ -10,5 +10,5 @@ export default async function HomePage() {
   const lang = await getLang();
   const trial = isTrialMode();
   const date = trial ? undefined : latestPlanRun()?.planDate;
-  return <OverviewView tr={trialLabels(lang)} lang={lang} trial={trial} date={date} />;
+  return <OverviewView tr={trialLabels(lang)} lang={lang} trial={trial} date={date} hasRun={trial || !!latestPlanRun()} />;
 }

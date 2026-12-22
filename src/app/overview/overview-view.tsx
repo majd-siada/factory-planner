@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import type { Lang, TrialLabels } from "@/lib/i18n";
 import { addDays, factoryNow, isoWeek } from "@/lib/dates";
+import { ScrollRegion } from "../components/ScrollRegion";
 import { Chip } from "../components/Chip";
 import { InfoNote } from "../components/InfoNote";
 import { KpiTile } from "../components/KpiTile";
@@ -16,7 +17,7 @@ import { usePlanSource } from "../plan-session";
 
 const DAYS = 28;
 
-export function OverviewView({ tr, lang, trial, date }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string }) {
+export function OverviewView({ tr, lang, trial, date, hasRun = true }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string; hasRun?: boolean }) {
   const src = usePlanSource({ trial, lang, date, tr });
   const { plan } = src;
   const to = plan?.date ?? date ?? factoryNow().date;
@@ -46,7 +47,7 @@ export function OverviewView({ tr, lang, trial, date }: { tr: TrialLabels; lang:
         eyebrow={`${tr.shellEyebrow} / ${tr.weekWord} ${week}`}
         title={tr.ovTitle}
         subtitle={tr.ovSubtitle}
-        status={plan ? <Chip tone="green">{to} · {tr.statusPlanned}</Chip> : <Chip>{tr.statusNone}</Chip>}
+        status={plan ? <Chip tone={hasRun ? "green" : "neutral"}>{to} · {hasRun ? tr.statusPlanned : tr.statusDraft}</Chip> : <Chip>{tr.statusNone}</Chip>}
       />
       {src.error && <div className="alert error" role="alert">{src.error.message}</div>}
 
@@ -66,7 +67,7 @@ export function OverviewView({ tr, lang, trial, date }: { tr: TrialLabels; lang:
           {!plan ? (
             <><p className="muted">{tr.ovPlanNone}</p><Link href="/workbook" className="btn">{tr.navWorkbook}</Link></>
           ) : (
-            <div className="table-scroll">
+            <ScrollRegion label={tr.ovPlanToday.replace("{date}", to)}>
               <table className="dt">
                 <thead><tr><th scope="col">{tr.ovColLine}</th><th scope="col">{tr.ovColSetup}</th><th scope="col" className="num">{tr.ovColCartons}</th><th scope="col">{tr.ovColCapacity}</th></tr></thead>
                 <tbody>
@@ -89,10 +90,10 @@ export function OverviewView({ tr, lang, trial, date }: { tr: TrialLabels; lang:
                   })}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
           )}
         </section>
-        <aside className="split-side" style={{ position: "static" }}>
+        <aside className="split-side" style={{ position: "static" }} aria-label={tr.ovAttention}>
           <SideCard eyebrow={tr.ovAttention} tone={attention.length ? "warn" : "ok"}>
             {attention.length === 0 ? <p>{tr.ovAttentionNone}</p> : <ul>{attention.map((a) => <li key={a}>{a}</li>)}</ul>}
           </SideCard>

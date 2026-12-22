@@ -16,13 +16,13 @@ import { SegmentedSwitch } from "../components/SegmentedSwitch";
 import { SideCard } from "../components/SideCard";
 import { Tabs } from "../components/Tabs";
 import { IconChevron } from "../components/icons";
-import { fmt } from "../shift-plan";
+import { fmt } from "../format";
 import { useSettings } from "../settings-store";
 import { usePlanSource } from "../plan-session";
 
 const key = (i: PlanItem) => i.id;
 
-export function LinesView({ tr, lang, trial, date }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string }) {
+export function LinesView({ tr, lang, trial, date, hasRun = true }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string; hasRun?: boolean }) {
   const src = usePlanSource({ trial, lang, date, tr });
   const [settings, setSettings] = useSettings();
   const [line, setLine] = useState<number>(1);
@@ -81,7 +81,7 @@ export function LinesView({ tr, lang, trial, date }: { tr: TrialLabels; lang: La
         eyebrow={`${tr.shellEyebrow}${week ? ` / ${tr.weekWord} ${week}` : ""}`}
         title={tr.lnTitle}
         subtitle={tr.lnSubtitle}
-        status={plan ? <Chip tone="green">{planDate} · {tr.statusPlanned}</Chip> : <Chip>{tr.statusNone}</Chip>}
+        status={plan ? <Chip tone={hasRun ? "green" : "neutral"}>{planDate} · {hasRun ? tr.statusPlanned : tr.statusDraft}</Chip> : <Chip>{tr.statusNone}</Chip>}
       />
       {src.error && <div className="alert error" role="alert">{src.error.message}</div>}
       {!plan ? (
@@ -126,7 +126,7 @@ export function LinesView({ tr, lang, trial, date }: { tr: TrialLabels; lang: La
                   </thead>
                   {groups.map((g) => (
                     <tbody key={g.name}>
-                      <GroupRow colSpan={7} name={g.name} count={tr.lnProducts.replace("{n}", String(g.rows.length))} />
+                      <GroupRow colSpan={7} name={g.name === "–" ? tr.lnNoGroup : g.name} count={tr.lnProducts.replace("{n}", String(g.rows.length))} />
                       {g.rows.map((i) => (
                         <tr key={key(i)} className={selected === i.id ? "selected" : undefined}>
                           <th scope="row">
@@ -170,7 +170,7 @@ export function LinesView({ tr, lang, trial, date }: { tr: TrialLabels; lang: La
             </Tabs>
           </div>
 
-          <aside className="split-side" aria-label={tr.lnWhy.replace("{n}", "")}>
+          <aside className="split-side" aria-label={tr.lnWhyNone}>
             {item ? (
               <ExplainPanel
                 title={tr.lnWhy.replace("{n}", String(item.quantity ?? item.cartons))}
@@ -189,7 +189,7 @@ export function LinesView({ tr, lang, trial, date }: { tr: TrialLabels; lang: La
                 finalSay={tr.lnFinalSay}
               />
             ) : (
-              <SideCard title={tr.lnWhy.replace("{n}", "N")}><p className="muted">{tr.lnSelectRow}</p></SideCard>
+              <SideCard title={tr.lnWhyNone}><p className="muted">{tr.lnSelectRow}</p></SideCard>
             )}
             {ls && ls.line !== 5 && (
               <SideCard title={tr.lnShiftCapacity}>

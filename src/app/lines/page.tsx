@@ -10,5 +10,5 @@ export default async function LinesPage() {
   const lang = await getLang();
   const trial = isTrialMode();
   const date = trial ? undefined : latestPlanRun()?.planDate;
-  return <LinesView tr={trialLabels(lang)} lang={lang} trial={trial} date={date} />;
+  return <LinesView tr={trialLabels(lang)} lang={lang} trial={trial} date={date} hasRun={trial || !!latestPlanRun()} />;
 }

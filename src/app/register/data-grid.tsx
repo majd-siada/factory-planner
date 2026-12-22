@@ -62,7 +62,7 @@ export function DataGrid({ columns, rows, errors, onChange, onCommit, caption, f
   }
 
   return (
-    <div className="table-scroll grid-wrap">
+    <div className="table-scroll grid-wrap" role="region" aria-label={caption} tabIndex={0}>
       <table ref={grid} className="register data-grid" role="grid" aria-label={caption}>
         <caption className="sr-only">{caption}</caption>
         <thead>

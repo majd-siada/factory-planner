@@ -6,7 +6,7 @@ export interface ExplainLine { label: string; value: string; sign?: "+" | "−" 
 export function ExplainPanel({ title, lines, summary, finalSay, action }: { title: string; lines: ExplainLine[]; summary?: string; finalSay: string; action?: ReactNode }) {
   return (
     <section className="explain-panel" aria-label={title}>
-      <h3>{title}</h3>
+      <h2>{title}</h2>
       <dl className="explain-lines">
         {lines.map((l, i) => (
           <div key={i} className={l.sign === "=" ? "explain-line total" : "explain-line"}>

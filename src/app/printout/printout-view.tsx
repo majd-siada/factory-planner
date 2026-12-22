@@ -58,7 +58,7 @@ export function PrintoutView({ tr, lang, trial, date }: { tr: TrialLabels; lang:
             );
           })}
         </section>
-        <aside className="split-side" style={{ position: "static" }}>
+        <aside className="split-side" style={{ position: "static" }} aria-label={tr.poContents}>
           <SideCard eyebrow={tr.poContents}>
             <ul>{tr.poItems.map((x) => <li key={x}>{x}</li>)}</ul>
           </SideCard>

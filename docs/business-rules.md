@@ -94,3 +94,17 @@ Contract (browser-only settings, like the rest of `AppSettings`; they travel in 
 - PDF: prints the final quantity; an overridden row has "förslag: Y" / "suggestion: Y" in the comments column.
 - KPI `plannedVsRequired` and `utilisation`: the final quantity is the planned quantity of that product-day (the other KPIs are workbook-only).
 - Implementation: `src/lib/final-quantities.ts` (pure `applyFinalQuantities`), wired in `planWithRegister` before the shift split.
+
+## Browser-side parse and plan (shared engine)
+
+The real workbook (about 6 MB) is bigger than Vercel's 4.5 MB request limit, so the browser parses it and plans itself (browser limit `MAX_BROWSER_UPLOAD_BYTES` = 10 MB in `src/lib/limits.ts`; the server keeps `MAX_UPLOAD_BYTES` = 4 MB for uploads it still accepts).
+
+- `src/lib/plan-engine.ts` (pure, browser-safe): `buildPlanResponse(input)` -> the plan JSON, `buildKpiResponse(input)` -> the KPI JSON, `computePlanRun(input)` -> the raw run, `buildPlanPdf(input)` in `src/lib/pdf.ts` -> PDF bytes. Input = parsed `sheets` (`{name, rows}[]`, the shape `parseWorkbook` returns) + the browser's `settings`, `register` (RegisterRow[] or map), `columnMap`, `date`, `lang`, `lookahead`, `basis`, `groupOverride1/2`.
+- Errors: `RequestError(code)` (400: `invalid_date`, `invalid_range`, `invalid_line`), `SettingsInvalidError` / `RegisterInvalidError` (422, `{errors}`), the same bodies the routes answer with.
+- The routes (`/api/trial/plan`, `/api/kpi`) parse the upload on the server and call the same functions; `/api/plan` (normal mode, server order source and database) ends in the same `planResponseBody`.
+- No module reachable from `plan-engine.ts` or `pdf.ts` may import `node:*`, `fs`, `better-sqlite3`, `next/*` or the spreadsheet parser (`tests/plan-engine.test.ts` walks the import graph and fails otherwise; type-only imports are fine).
+
+### Week sheets in the real workbook
+
+- A week sheet needs a week-code NAME (digit + ISO week 01-53, e.g. 517, 653, 701, or 2-digit year + week, e.g. 2653) AND the header row (Artikelnr + Artikel + a "Plan <day>" column, found by content on any of the first 50 rows; the header is row 3 in the real file; the first "Artikelnr" column is the article number). `isWeekSheet` / `findWeekSheet` in `planning.ts`. Template ("Mall") and helper sheets ("Kampanj 275g", "Plan långtid", "bemanning", "Blad1" ...) are ignored silently: no problem, no sheet_missing. A week-named sheet without a header is still found, so the plan reports header_missing for it.
+- ISO week 53: 2026-12-28..2027-01-03 is week 53 of 2026 (sheet 653); 2027-01-04 is week 1 of 2027 (sheet 701). Stock carry-over, the look-ahead and the 4-week same-weekday history cross the boundary (tests/week-sheets.test.ts).

@@ -27,7 +27,7 @@ describe("parseKpiQuery", () => {
     [{ from: "2026-02-30", to: "2026-03-01" }, "invalid_date"],
     [{ from: "2026-12-14" }, "invalid_date"],
     [{ from: "2026-12-14", to: "2026-12-01" }, "invalid_range"],
-    [{ from: "2026-01-01", to: "2028-01-01" }, "invalid_range"],
+    [{ from: "2026-01-01", to: "2028-04-01" }, "invalid_range"],
     [{ from: "2026-12-14", to: "2026-12-20", line: "6" }, "invalid_line"],
   ])("rejects %j", (o, error) => expect(q(o as Record<string, string>)).toEqual({ ok: false, error }));
 });
@@ -104,5 +104,15 @@ describe("cross-site multipart posts are refused", () => {
     expect((await withHeaders({ "sec-fetch-site": "none" })).status).toBe(200);
     expect((await withHeaders({ origin: "http://x", host: "x" })).status).toBe(200);
     expect((await withHeaders({})).status).toBe(200);
+  });
+});
+
+describe("KPI period cap", () => {
+  it("covers the whole real workbook (about 630 days) and a two-year window; beyond 800 days is invalid_range", () => {
+    const q = (from: string, to: string) => parseKpiQuery((k) => ({ from, to }[k as "from" | "to"] ?? null));
+    expect(q("2025-04-21", "2027-01-10")).toMatchObject({ ok: true }); // 630 days
+    expect(q("2026-01-01", "2028-01-01")).toMatchObject({ ok: true }); // 730 days
+    expect(q("2026-01-01", "2028-03-10")).toMatchObject({ ok: true }); // 799 days
+    expect(q("2026-01-01", "2028-03-22")).toEqual({ ok: false, error: "invalid_range" }); // 811 days
   });
 });

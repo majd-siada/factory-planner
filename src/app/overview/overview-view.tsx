@@ -10,9 +10,11 @@ import { InfoNote } from "../components/InfoNote";
 import { KpiTile } from "../components/KpiTile";
 import { PageHeader } from "../components/PageHeader";
 import { IconAlert, IconBox, IconCalendar, IconCheck, IconFile, IconKpi, IconTarget } from "../components/icons";
+import { fmt } from "../format";
 import { useKpis } from "../kpi-client";
 import { LinePlan } from "../lines/line-plan";
-import { loadFile, usePlanSource } from "../plan-session";
+import { workbookInfo } from "../local/idb";
+import { usePlanSource } from "../plan-session";
 
 const DAYS = 28;
 
@@ -24,7 +26,7 @@ export function OverviewView({ tr, lang, trial, date, hasRun = true, sourceLabel
   const { kpi, busy: kpiBusy } = useKpis({ trial, lang, from, to, enabled: !!plan, tr });
   const week = plan?.week ?? isoWeek(factoryNow().date);
   const [fileName, setFileName] = useState<string | null>(sourceLabel ?? null);
-  useEffect(() => { if (trial) void loadFile().then((f) => setFileName(f?.name ?? null)); }, [trial, plan]);
+  useEffect(() => { if (trial) void workbookInfo().then((f) => setFileName(f?.name ?? null)); }, [trial, plan]);
 
   const planned = useMemo(() => Object.values(kpi?.plannedVsRequired.byWeek ?? {}).reduce((a, w) => a + w.planned, 0), [kpi]);
   const required = useMemo(() => Object.values(kpi?.plannedVsRequired.byWeek ?? {}).reduce((a, w) => a + w.required, 0), [kpi]);
@@ -76,8 +78,8 @@ export function OverviewView({ tr, lang, trial, date, hasRun = true, sourceLabel
       <div className="kpi-row">
         <KpiTile tint="orange" icon={<IconAlert />} label={tr.ovShortage} value={kpi?.shortages.count ?? "–"} tone={(kpi?.shortages.count ?? 0) > 0 ? "risk" : "neutral"} caption={kpi ? tr.ovShortageCap.replace("{n}", String(kpi.shortages.count)) : undefined} />
         <KpiTile tint="blue" icon={<IconBox />} label={tr.ovExcess} value={kpi?.excessDays.count ?? "–"} caption={kpi ? tr.ovExcessCap.replace("{n}", String(kpi.excessDays.count)) : undefined} />
-        <KpiTile tint="green" icon={<IconCheck />} label={tr.ovPlannedVsNeed} value={kpi ? planned : "–"} unit={kpi ? `/ ${required} ${tr.cartons.toLowerCase()}` : undefined} tone="healthy" caption={kpi && required > 0 ? undefined : undefined} />
-        <KpiTile tint="purple" icon={<IconTarget />} label={tr.ovNotProduced} value={kpi?.notProducedCartons.total ?? "–"} unit={tr.cartons.toLowerCase()} tone={(kpi?.notProducedCartons.total ?? 0) > 0 ? "risk" : "neutral"} caption={kpi ? tr.ovNotProducedCap : undefined} />
+        <KpiTile tint="green" icon={<IconCheck />} label={tr.ovPlannedVsNeed} value={kpi ? fmt(planned) : "–"} unit={kpi ? `/ ${fmt(required)} ${tr.cartons.toLowerCase()}` : undefined} tone="healthy" caption={kpi && required > 0 ? undefined : undefined} />
+        <KpiTile tint="purple" icon={<IconTarget />} label={tr.ovNotProduced} value={kpi ? fmt(kpi.notProducedCartons.total) : "–"} unit={tr.cartons.toLowerCase()} tone={(kpi?.notProducedCartons.total ?? 0) > 0 ? "risk" : "neutral"} caption={kpi ? tr.ovNotProducedCap : undefined} />
         <KpiTile tint="green" icon={<IconKpi />} label={tr.ovAccuracyTitle} value={kpi?.forecastAccuracy.accuracyPct == null ? "–" : `${kpi.forecastAccuracy.accuracyPct}`} unit={kpi?.forecastAccuracy.accuracyPct == null ? undefined : "%"} tone="healthy" caption={kpi ? tr.ovAccuracyCap2 : undefined} />
       </div>
       {ready && !kpi && <p className="muted small" role="status">{kpiBusy ? tr.ovKpiLoading : tr.ovKpiNeedsFile}</p>}

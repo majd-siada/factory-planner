@@ -4,7 +4,7 @@
 // the choice is sent as `columnMap` (per field, used only where automatic detection found nothing).
 import { useEffect, useState } from "react";
 import type { TrialLabels } from "@/lib/i18n";
-import { loadFile } from "../plan-session";
+import { headRowsLocal } from "../local/client";
 
 type Field = "id" | "name" | "stock";
 const FIELD_OF: Record<string, Field> = { Artikelnr: "id", Artikel: "name", "Inv. Jeeves": "stock" };
@@ -12,11 +12,7 @@ export interface Candidate { label: string; value: string | number }
 
 /** Header-looking cells of the first rows of one sheet: text cells, with their 0-based column index. */
 async function readCandidates(sheet: string): Promise<Candidate[]> {
-  const file = await loadFile();
-  if (!file) return [];
-  const { default: readXlsxFile } = await import("read-excel-file/browser");
-  const sheets = await readXlsxFile(file);
-  const rows = (sheets.find((s) => s.sheet === sheet) ?? sheets[0])?.data ?? [];
+  const rows = (await headRowsLocal(sheet)) as unknown[][];
   // Only the header row is offered (never the data cells below it): the row that holds the known headers,
   // else the first row with the most text cells.
   const KNOWN = [/^artikelnr/i, /^artikel$/i, /^inv\.?\s*jeeves/i];

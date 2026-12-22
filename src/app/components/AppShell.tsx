@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { setLanguage } from "../actions";
 import type { Lang } from "@/lib/i18n";
+import { ProgressStatus } from "./ProgressStatus";
 import { LangSelect } from "./LangSelect";
 import { Breadcrumb } from "./Breadcrumb";
 import { IconCapacity, IconDownload, IconKpi, IconLines, IconOverview, IconPrint, IconRegister, IconSettings, IconWorkbook } from "./icons";
@@ -12,6 +13,7 @@ export interface ShellLabels {
   appName: string; subtitle: string; workspace: string; preferences: string; skip: string; exportPdf: string;
   navOverview: string; navWorkbook: string; navLines: string; navCapacity: string; navPrintout: string; navRegister: string; navDashboard: string; navSettings: string;
   workspaceCard: string; workspaceMode: string; language: string;
+  progress: { reading: string; planning: string; kpi: string; pdf: string };
 }
 
 export function AppShell({ lang, labels: l, trial, children }: { lang: Lang; labels: ShellLabels; trial: boolean; children: React.ReactNode }) {
@@ -55,7 +57,7 @@ export function AppShell({ lang, labels: l, trial, children }: { lang: Lang; lab
             <Link href="/printout" className="btn primary"><IconDownload />{l.exportPdf}</Link>
           </div>
         </header>
-        <main id="content" tabIndex={-1}>{children}</main>
+        <main id="content" tabIndex={-1}><ProgressStatus labels={l.progress} />{children}</main>
       </div>
     </div>
   );

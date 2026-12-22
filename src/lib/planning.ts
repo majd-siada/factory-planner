@@ -178,7 +178,7 @@ export function parseCartons(v: Cell): number | null {
 
 /** Headers right of the last day block that are not customers: weekly totals, prices, kg figures.
  *  Whole-word matches only, so a customer called "Prisma" or "Totalt Mat" is still a customer. */
-const NON_CUSTOMER_HEADER = /^(order|ordersum(ma)?\.?|total(t)?|tot\.?|summa|sum|utpris|pris|pris\/?kg|prislista|kg|kg\/(kartong|dfp|st)|vikt|vikt\/(kartong|dfp)|saldo( \w+)?|inv\.?( \w+)?|plan( \w+)?|v[äa]rde|cd)$/i;
+const NON_CUSTOMER_HEADER = /^(order|order\s*total(t)?\.?|total(t)?\s*order|ordersum(ma)?\.?|total(t)?|tot\.?|summa|sum|utpris|pris|pris\/?kg|prislista|kg|kg\/(kartong|dfp|st)|vikt|vikt\/(kartong|dfp)|saldo( \w+)?|inv\.?( \w+)?|plan( \w+)?|v[äa]rde|cd)$/i;
 
 /** Where the trailing block of price / sum / weight columns starts (right of the weekly "Order" total). Customers never come after it. */
 const TRAILING_BLOCK_START = /^(utpris|ny\s*pris|pris|summa|sum|kg|anm\w*)\b/i;
@@ -499,10 +499,22 @@ export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en
   return basis + text.replace("Stock covers the target: nothing to produce.", "Stock covers the target; no production is calculated.").replace("Lagret täcker målet: inget att producera.", "Lagret täcker målet; ingen produktion beräknas.");
 }
 
-/** The sheet for the week containing `date`, if the workbook has it. */
-export function findWeekSheet<T extends { name: string }>(sheets: T[], date: string): T | undefined {
+/** A week sheet's name: a digit + the ISO week 01-53 ("653", 2026 week 53; "701", 2027 week 1) or a 2-digit year + the week ("2653"). */
+export const isWeekSheetName = (name: string): boolean => /^(\d|\d{2})(0[1-9]|[1-4]\d|5[0-3])$/.test(name.trim());
+
+/** A week sheet = a week-code NAME and the header row (Artikelnr + Artikel, with at least one "Plan <day>" column).
+ *  Template ("Mall") and helper sheets ("Kampanj 275g", "bemanning", "Blad1" ...) are not week sheets and are ignored silently. */
+export function isWeekSheet(sheet: { name: string; rows: Cell[][] }): boolean {
+  if (!isWeekSheetName(sheet.name)) return false;
+  return sheet.rows.slice(0, 50).some((r) => r.some((c) => lower(c) === "artikelnr") && r.some((c) => lower(c) === "artikel") && r.some((c) => planHeaderDay(c) !== null));
+}
+
+/** The sheet for the week containing `date`, if the workbook has it. Of several sheets with the week's name the one with the header row wins;
+ *  a week-named sheet without a header is still returned (the plan then reports header_missing for it, not sheet_missing). */
+export function findWeekSheet<T extends { name: string; rows?: Cell[][] }>(sheets: T[], date: string): T | undefined {
   const names = weekSheetNames(date);
-  return sheets.find((s) => names.includes(s.name.trim()));
+  const named = sheets.filter((s) => names.includes(s.name.trim()));
+  return named.find((s) => s.rows !== undefined && isWeekSheet(s as { name: string; rows: Cell[][] })) ?? named[0];
 }
 
 /**

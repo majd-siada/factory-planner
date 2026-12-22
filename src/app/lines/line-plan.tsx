@@ -152,9 +152,9 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
                             <span className="muted small block">{i.id}</span>
                             {(i.adjustments ?? []).map((b) => <span key={b} className="badge adjustment">{b}</span>)}
                           </th>
-                          <td className={`num plain${(i.available ?? 0) < 0 ? " negative" : ""}`}>{i.available ?? i.stock}{(i.available ?? 0) < 0 && <span className="sr-only"> ({tr.pvNegative})</span>}</td>
-                          <td className="num plain">{i.forecast ?? i.orders}</td>
-                          <td className="num plain">{i.suggested ?? i.rounded ?? i.cartons}</td>
+                          <td className={`num plain${(i.available ?? 0) < 0 ? " negative" : ""}`}>{fmt(i.available ?? i.stock)}{(i.available ?? 0) < 0 && <span className="sr-only"> ({tr.pvNegative})</span>}</td>
+                          <td className="num plain">{fmt(i.forecast ?? i.orders)}</td>
+                          <td className="num plain">{fmt(i.suggested ?? i.rounded ?? i.cartons)}</td>
                           <td className="num final-cell">
                             {editingId === i.id ? (
                               <div className="final-edit">
@@ -171,7 +171,7 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
                                 </span>
                                 <span id={`fp-hint-${i.id}`} className={fpError ? "cell-msg" : "muted small"} role={fpError ? "alert" : undefined}>{fpError ? tr.fpInvalid : tr.fpHint}</span>
                               </div>
-                            ) : (i.quantity ?? i.cartons)}
+                            ) : fmt(i.quantity ?? i.cartons)}
                           </td>
                           <td className="decision">
                             {i.overridden ? <><Chip tone="neutral">{tr.fpChanged}</Chip> {i.difference !== undefined && <span className="small muted">{tr.fpDifference.replace("{n}", `${i.difference > 0 ? "+" : ""}${i.difference}`)}</span>}</> : i.addedFromSuggestion ? <Chip tone="neutral">{tr.lnDecAdded}</Chip> : (i.quantity ?? i.cartons) === 0 ? <Chip tone="neutral">{tr.lnDecCovered}</Chip> : i.assumed ? <Chip tone="orange" title={tr.dAssumedHelp}>{tr.lnDecReview}</Chip> : <Chip tone="green">{tr.lnDecSuggested}</Chip>}
@@ -184,7 +184,7 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
                       ))}
                     </tbody>
                   ))}
-                  <tfoot><tr><th scope="row" colSpan={4}>{tr.lnShiftTotal}</th><td className="num">{total}</td><td colSpan={2}>{tr.cartons.toLowerCase()}</td></tr></tfoot>
+                  <tfoot><tr><th scope="row" colSpan={4}>{tr.lnShiftTotal}</th><td className="num">{fmt(total)}</td><td colSpan={2}>{tr.cartons.toLowerCase()}</td></tr></tfoot>
                 </DataTable>
               )}
 
@@ -209,19 +209,19 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
           <aside className="split-side" aria-label={tr.lnWhyNone}>
             {item ? (
               <ExplainPanel
-                title={tr.lnWhy.replace("{n}", String(item.quantity ?? item.cartons))}
+                title={tr.lnWhy.replace("{n}", fmt(item.quantity ?? item.cartons))}
                 lines={[
-                  { label: tr.lnOnHand, value: String(item.stock) },
-                  ...(item.reserve !== undefined ? [{ label: tr.lnReserve, value: String(item.reserve), sign: "−" as const }] : []),
-                  ...(item.incoming ? [{ label: tr.lnIncoming, value: String(item.incoming), sign: "+" as const }] : []),
-                  ...(item.position !== undefined ? [{ label: tr.lnPosition, value: String(item.position), sign: "=" as const }] : []),
-                  ...(item.forecastConfirmed !== undefined ? [{ label: tr.lnConfirmed, value: String(item.forecastConfirmed) }] : []),
-                  ...(item.forecastEstimated ? [{ label: tr.lnEstimated, value: String(item.forecastEstimated), sign: "+" as const }] : []),
-                  ...(item.forecast !== undefined ? [{ label: tr.lnForecast, value: String(item.forecast), sign: item.forecastConfirmed !== undefined ? ("=" as const) : undefined }] : []),
-                  ...(item.safety !== undefined ? [{ label: tr.lnSafety, value: String(item.safety), sign: "+" as const }] : []),
-                  ...(item.target !== undefined ? [{ label: tr.lnTarget, value: String(item.target), sign: "=" as const }] : []),
-                  ...(item.netRequirement !== undefined ? [{ label: tr.lnNeeded, value: String(item.netRequirement) }] : []),
-                  ...(item.rounded !== undefined ? [{ label: tr.lnRounded, value: `${item.rounded}${item.pallets !== undefined && item.palletSize ? ` (${item.pallets} × ${item.palletSize})` : ""}`, sign: "=" as const }] : []),
+                  { label: tr.lnOnHand, value: fmt(item.stock) },
+                  ...(item.reserve !== undefined ? [{ label: tr.lnReserve, value: fmt(item.reserve), sign: "−" as const }] : []),
+                  ...(item.incoming ? [{ label: tr.lnIncoming, value: fmt(item.incoming), sign: "+" as const }] : []),
+                  ...(item.position !== undefined ? [{ label: tr.lnPosition, value: fmt(item.position), sign: "=" as const }] : []),
+                  ...(item.forecastConfirmed !== undefined ? [{ label: tr.lnConfirmed, value: fmt(item.forecastConfirmed) }] : []),
+                  ...(item.forecastEstimated ? [{ label: tr.lnEstimated, value: fmt(item.forecastEstimated), sign: "+" as const }] : []),
+                  ...(item.forecast !== undefined ? [{ label: tr.lnForecast, value: fmt(item.forecast), sign: item.forecastConfirmed !== undefined ? ("=" as const) : undefined }] : []),
+                  ...(item.safety !== undefined ? [{ label: tr.lnSafety, value: fmt(item.safety), sign: "+" as const }] : []),
+                  ...(item.target !== undefined ? [{ label: tr.lnTarget, value: fmt(item.target), sign: "=" as const }] : []),
+                  ...(item.netRequirement !== undefined ? [{ label: tr.lnNeeded, value: fmt(item.netRequirement) }] : []),
+                  ...(item.rounded !== undefined ? [{ label: tr.lnRounded, value: `${fmt(item.rounded)}${item.pallets !== undefined && item.palletSize ? ` (${item.pallets} × ${item.palletSize})` : ""}`, sign: "=" as const }] : []),
                 ]}
                 summary={item.explanation}
                 finalSay={tr.lnFinalSay}

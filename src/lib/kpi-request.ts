@@ -3,7 +3,8 @@ import { isValidDate, addDays } from "./dates";
 import type { KpiQuery, LineId } from "./settings-types";
 import { LINE_IDS } from "./settings-types";
 
-export const MAX_KPI_DAYS = 400;
+/** Longest KPI period: the real workbook spans about 630 days (2025 week 17 to 2027 week 1); two years plus margin, still bounded. */
+export const MAX_KPI_DAYS = 800;
 
 export function parseKpiQuery(get: (key: string) => string | null): { ok: true; query: KpiQuery; lang: "en" | "sv" } | { ok: false; error: string } {
   const from = get("from")?.trim() ?? "";

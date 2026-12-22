@@ -86,6 +86,7 @@ export function WorkbookTrial({ tr, lang }: { tr: TrialLabels; lang: Lang }) {
           <p id="wb-date-hint" className="muted small">{tr.dayPickerHint}</p>
           <button type="submit" disabled={busy} aria-busy={busy}>{busy ? tr.working : tr.wbImport}</button>
         </form>
+        <p className="muted small">{tr.bpLocalNote}</p>
         <p className="muted small">{tr.trialLinesNote}</p>
         {error && <div className="alert error" role="alert">{error.message}{error.link && <> <Link href={error.link}>{error.link === "/capacity" ? tr.navCapacity : tr.navRegister}</Link></>}</div>}
       </section>

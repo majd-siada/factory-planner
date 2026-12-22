@@ -129,3 +129,19 @@ export function buildKpiResponse(input: KpiEngineInput): KpiResult {
   if (!q.ok) throw new RequestError(q.error);
   return computeKpis(input.sheets, cleanRegister(input.register), cleanSettings(input.settings), q.query, q.lang);
 }
+
+/** The outcome of a request without exceptions: what the routes would answer (200 body, or 400 {error} / 422 {errors}). */
+export type EngineResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 422; error?: string; errors?: (SettingsError | RegisterError)[] };
+
+/** Runs an engine call and turns its refusals into the result a UI shows (same codes as the HTTP answers). */
+export function attempt<T>(run: () => T): EngineResult<T> {
+  try {
+    return { ok: true, value: run() };
+  } catch (err) {
+    if (err instanceof RequestError) return { ok: false, status: 400, error: err.message };
+    if (err instanceof SettingsInvalidError || err instanceof RegisterInvalidError) return { ok: false, status: 422, errors: err.errors };
+    throw err;
+  }
+}
+export const tryPlanResponse = (input: PlanEngineInput) => attempt(() => buildPlanResponse(input));
+export const tryKpiResponse = (input: KpiEngineInput) => attempt(() => buildKpiResponse(input));

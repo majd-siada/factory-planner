@@ -6,7 +6,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import { isoWeek } from "./dates";
 import type { PlanRun } from "./plan-run-types";
 import { formatTimestamp, t, type Lang } from "./i18n";
-import { computePlanRun, type PlanEngineInput } from "./plan-engine";
+import { attempt, computePlanRun, type EngineResult, type PlanEngineInput } from "./plan-engine";
 import { localiseShifts } from "./plan-extras";
 import type { PlanItem } from "./planning";
 import { formatQuantity } from "./products";
@@ -305,4 +305,11 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
 /** The PlayPlan PDF straight from the engine's input (parsed sheets + settings + register ...): browser-safe, returns the bytes (make a Blob of them to download). */
 export async function buildPlanPdf(input: PlanEngineInput): Promise<Uint8Array> {
   return planPdf(computePlanRun(input), input.lang ?? "sv");
+}
+
+/** Like buildPlanPdf, but refusals come back as { ok: false, status, error | errors } instead of exceptions. */
+export async function tryPlanPdf(input: PlanEngineInput): Promise<EngineResult<Uint8Array>> {
+  const run = attempt(() => computePlanRun(input));
+  if (!run.ok) return run;
+  return { ok: true, value: await planPdf(run.value, input.lang ?? "sv") };
 }

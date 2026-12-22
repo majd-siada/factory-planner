@@ -5,8 +5,8 @@ import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { MAX_BROWSER_UPLOAD_BYTES, MAX_UPLOAD_BYTES } from "@/lib/limits";
 import { parseWorkbook } from "@/lib/order-source";
-import { buildKpiResponse, buildPlanResponse, RegisterInvalidError, RequestError, SettingsInvalidError } from "@/lib/plan-engine";
-import { buildPlanPdf } from "@/lib/pdf";
+import { buildKpiResponse, buildPlanResponse, RegisterInvalidError, RequestError, SettingsInvalidError, tryKpiResponse, tryPlanResponse } from "@/lib/plan-engine";
+import { buildPlanPdf, tryPlanPdf } from "@/lib/pdf";
 import type { Cell } from "@/lib/planning";
 
 process.env.TRIAL_MODE = "1";
@@ -113,5 +113,25 @@ describe("browser-safe import graph", () => {
     const offenders = [...graph.entries()].filter(([, bad]) => bad.length > 0).map(([f, bad]) => `${path.basename(f)}: ${bad.join(", ")}`);
     expect(offenders).toEqual([]);
     expect(graph.size).toBeGreaterThan(10); // the walk really followed the imports
+  });
+});
+
+describe("result-style wrappers (no exceptions)", () => {
+  it("tryPlanResponse / tryKpiResponse / tryPlanPdf return { ok } with the HTTP-style refusals", async () => {
+    const ok = tryPlanResponse({ sheets, date: "2026-12-22" });
+    expect(ok.ok).toBe(true);
+    expect(tryPlanResponse({ sheets, date: "nope" })).toEqual({ ok: false, status: 400, error: "invalid_date" });
+    expect(tryPlanResponse({ sheets, settings: { finalQuantities: [{ date: "2026-12-22", productId: "1", quantity: 1.5 }] } })).toEqual({ ok: false, status: 422, errors: [{ path: "finalQuantities.0.quantity", code: "not_whole" }] });
+    expect(tryKpiResponse({ sheets, from: "2026-12-14", to: "2026-12-01" })).toEqual({ ok: false, status: 400, error: "invalid_range" });
+    expect((await tryPlanPdf({ sheets, date: "2026-12-22" })).ok).toBe(true);
+    expect(await tryPlanPdf({ sheets, date: "x" })).toEqual({ ok: false, status: 400, error: "invalid_date" });
+  });
+});
+
+describe("trailing block headers", () => {
+  it.each(["Order", "Order total", "Order totalt", "Total order", "Totalt", "Ordersumma"])("'%s' after the customers is not a dropped customer column", (h) => {
+    const rows = [["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1", h, "Pris", "Summa"], [1, "Hummus A", 0, 0, 0, 5, 5, 12, 60]] as Cell[][];
+    const out = buildPlanResponse({ sheets: [{ name: "652", rows }], date: "2026-12-21", lang: "en" });
+    expect(out.problemsDetail.filter((p) => p.kind === "columns_dropped")).toEqual([]);
   });
 });

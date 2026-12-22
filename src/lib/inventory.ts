@@ -155,6 +155,44 @@ export function capByCapacity(quantity: number, capacity: number | null, batchSi
   return whole > 0 ? whole : Math.max(0, Math.floor(capacity));
 }
 
+/** The ONE requirement calculation, used by the inventory view AND the plan view. */
+export interface Requirement {
+  available: number;
+  position: number;
+  target: number;
+  /** max(0, target - position), before rounding. */
+  net: number;
+  /** net rounded UP to whole pallets (batches), before the capacity cap. */
+  rounded: number;
+  /** Production: `rounded`, capped by capacity in whole pallets. */
+  production: number;
+  /** production / pallet size (whole pallets; 1 or 0 when there is no pallet size). */
+  pallets: number;
+  capped: boolean;
+}
+
+export function requirement(input: {
+  onHand: number;
+  reserve?: number;
+  reserved?: number;
+  incoming?: number;
+  /** Forecast demand over the coverage period. */
+  forecast: number;
+  safety?: number;
+  minLevel?: number | null;
+  batchSize?: number | null;
+  capacity?: number | null;
+}): Requirement {
+  const pos = stockPosition(input.onHand, input.reserved ?? 0, input.incoming ?? 0, input.reserve ?? 0);
+  const target = Math.max(targetInventory(input.forecast, input.safety ?? 0), input.minLevel ?? 0); // a set minimum level lifts the target
+  const net = netRequirement(target, pos.position);
+  const batch = input.batchSize ?? 1;
+  const rounded = roundToBatch(net, batch);
+  const production = capByCapacity(rounded, input.capacity ?? null, batch);
+  const pallets = batch > 1 ? Math.floor(production / batch) : production > 0 ? 1 : 0;
+  return { available: pos.available, position: pos.position, target, net, rounded, production, pallets, capped: production < rounded };
+}
+
 // ---------- projection ----------
 
 /** Start-of-day stock for each day of `demand`, if nothing more is made (and `plan[i]` is made on day i, if given). */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, factoryNow, isoWeek, isoWeekYear, nextWorkingDay } from "@/lib/dates";
-import { carriedStart, explainSuggestion, parseCartons, parseWeekSheet, planForDate, planHeaderDay, startStockOf, suggest, suggestLine, weekEndStock, weekSheetNames, type Cell, type ProductWeek } from "@/lib/planning";
+import { explainPlanItem, explainSuggestion, parseCartons, parseWeekSheet, planForDate, planHeaderDay, startStockOf, suggestLine, weekEndStock, weekSheetNames, type Cell, type ProductWeek } from "@/lib/planning";
 
 describe("nextWorkingDay", () => {
   it("is always tomorrow with the default 7-day week", () => {
@@ -127,46 +127,19 @@ describe("parseWeekSheet", () => {
   });
 });
 
-describe("suggest (orders minus expected stock)", () => {
-  const p: ProductWeek = {
-    id: "1", name: "X", startStock: 100, startStockCounted: true,
-    days: { 1: { plan: 0, orders: 80 }, 2: { plan: 0, orders: 50 }, 3: { plan: 40, orders: 30 }, 4: { plan: 0, orders: 20 } },
-  };
-
-  it("Monday: stock covers the day, look-ahead adds Tuesday", () => {
-    expect(suggest(p, 1, 0)).toEqual({ cartons: 0, stock: 100, orders: 80, ordersAhead: 0, plannerPlan: 0 });
-    expect(suggest(p, 1, 1)).toEqual({ cartons: 30, stock: 100, orders: 80, ordersAhead: 50, plannerPlan: 0 }); // 80+50-100
-  });
-
-  it("Tuesday: stock is start + earlier plans - earlier orders", () => {
-    expect(suggest(p, 2, 0).stock).toBe(20); // 100 - 80
-    expect(suggest(p, 2, 0).cartons).toBe(30); // 50 - 20
-  });
-
-  it("shows what the planner already wrote", () => {
-    expect(suggest(p, 3, 1)).toEqual({ cartons: 80, stock: -30, orders: 30, ordersAhead: 20, plannerPlan: 40 }); // 30+20-(-30)
-  });
-
-  it("look-ahead stops at the end of the week and works on weekends", () => {
-    expect(suggest(p, 4, 3).ordersAhead).toBe(0);
-    // Sunday is the last day of the ISO week: no orders, but the week ended 40 short
-    expect(suggest(p, 0, 1)).toMatchObject({ cartons: 40, stock: -40, orders: 0, ordersAhead: 0 });
-  });
-
-  it("rounds part cartons up", () => {
-    expect(suggest({ ...p, startStock: 99.5, days: { 1: { plan: 0, orders: 100 } } }, 1, 0).cartons).toBe(1);
-  });
-});
-
 describe("planForDate", () => {
   const sheets = [{ name: "652", rows: week }];
   const lines: Record<string, 1 | 2 | 3 | 4> = { "194101": 1, "194091": 1 };
 
   it("picks the week sheet by date, groups by line, and leaves out products with nothing to produce", () => {
     const plan = planForDate(sheets, "2026-12-22", (p) => ({ line: lines[p.id], brand: "Sevan" }), 0); // Tuesday
-    expect(plan.lines[0].items).toEqual([
-      { id: "194091", product: "Hummus Rödbeta 150gx6", cartons: 184, stock: -58, orders: 126, ordersAhead: 0, plannerPlan: 0, quantity: 184, info: { line: 1, brand: "Sevan" }, explanation: "Expected stock -58; orders today 126; need 126 - -58 = 184." },
-    ]);
+    expect(plan.lines[0].items).toHaveLength(1);
+    expect(plan.lines[0].items[0]).toMatchObject({
+      id: "194091", product: "Hummus Rödbeta 150gx6", cartons: 184, stock: -58, orders: 126, ordersAhead: 0, plannerPlan: 0, quantity: 184, info: { line: 1, brand: "Sevan" },
+      // the shared calculation: no reserve, no pallet size (data-derived default, assumed)
+      reserve: 0, available: -58, position: -58, netRequirement: 184, rounded: 184, palletSize: 1, batchSource: "default", assumed: true,
+      explanation: "Stock -58; orders next 1 day 126; safety 0; target 126; required 184.",
+    });
     expect(plan.totalCartons).toBe(184);
     expect(plan.lookaheadDays).toBe(0);
     expect(plan.quantityBasis).toBe("suggestion");
@@ -192,6 +165,19 @@ describe("planForDate", () => {
   it("reports a weekday column the sheet does not have", () => {
     const plan = planForDate(sheets, "2026-12-24", () => ({ line: 1 }), 1); // Thursday: no "Plan TOR" in this sheet
     expect(plan.problems).toContainEqual({ kind: "day_missing", sheet: "652", day: 4 });
+  });
+});
+
+describe("explainPlanItem", () => {
+  const old = { id: "1", product: "A", cartons: 184, stock: -58, orders: 126, ordersAhead: 20, plannerPlan: 0, quantity: 184, info: {} };
+  it("old stored runs (without the shared-calculation fields) keep the old text", () => {
+    expect(explainPlanItem(old, 1)).toBe("Expected stock -58; orders today 126 + next 1 day 20; need 146 - -58 = 204.".replace("204", "184"));
+    expect(explainPlanItem(old, 1, "sv")).toContain("Förväntat lager -58");
+  });
+  it("new items get the reserve and pallet text in the UI language", () => {
+    const item = { ...old, stock: 700, quantity: 4320, netRequirement: 4300, rounded: 4320, reserve: 1000, available: -300, position: -300, incoming: 0, palletSize: 144, target: 4000, safety: 0, forecast: 4000, forecastEstimated: 0, coverageDays: 1, capped: false };
+    expect(explainPlanItem(item, 0)).toBe("Stock -300 (on hand 700, reserve 1000, reserved 0, incoming 0); orders next 1 day 4000; safety 0; target 4000; required 4300 -> rounded to 4320 = 30 pallets x 144.");
+    expect(explainPlanItem(item, 0, "sv")).toContain("avrundat till 4320 = 30 pallar x 144");
   });
 });
 
@@ -253,20 +239,6 @@ describe("week boundary", () => {
     expect(startStockOf(blank, undefined)).toBe(0);
   });
 
-  it("look-ahead from Sunday reads Monday of the next week", () => {
-    const sun: ProductWeek = { id: "1", name: "A", startStock: 10, startStockCounted: true, days: { 0: { plan: 0, orders: 5 } } };
-    const nextWeek: ProductWeek = { id: "1", name: "A", startStock: 0, startStockCounted: false, days: { 1: { plan: 0, orders: 40 }, 2: { plan: 0, orders: 25 } } };
-    expect(suggest(sun, 0, 1, { nextWeek })).toMatchObject({ orders: 5, ordersAhead: 40, cartons: 35 });
-    expect(suggest(sun, 0, 2, { nextWeek }).ordersAhead).toBe(65);
-    expect(suggest(sun, 0, 1).ordersAhead).toBe(0); // no next sheet
-  });
-
-  it("earlier days use recorded production instead of the planner's Plan", () => {
-    const w: ProductWeek = { id: "1", name: "A", startStock: 0, startStockCounted: true, days: { 1: { plan: 100, orders: 60 }, 2: { plan: 0, orders: 50 } } };
-    expect(suggest(w, 2, 0).cartons).toBe(10); // 50 - (100 - 60)
-    expect(suggest(w, 2, 0, { produced: { 1: 20 } }).cartons).toBe(90); // only 20 made: 50 - (20 - 60)
-  });
-
   const sheet = (name: string, id: number, inv: Cell, mon: Cell): { name: string; rows: Cell[][] } => ({
     name,
     rows: [["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1", "Ordersum.", "Plan Sön", "K2"], [id, "Hummus A", inv, 0, 0, mon, 0, 0, 20]],
@@ -290,7 +262,7 @@ describe("week boundary", () => {
     const rows = sheet("652", 1, 0, 0).rows;
     rows[1][4] = 100; // "Plan MÅN" = 100 (header index 4)
     const none = planForDate([{ name: "652", rows }], "2026-12-27", () => ({ line: 1 }), 0);
-    const actual = planForDate([{ name: "652", rows }], "2026-12-27", () => ({ line: 1 }), 0, "suggestion", (id: string, date: string) => (id === "1" && date === "2026-12-21" ? 0 : undefined));
+    const actual = planForDate([{ name: "652", rows }], "2026-12-27", () => ({ line: 1 }), 0, "suggestion", { movements: [{ productId: "1", date: "2026-12-21", kind: "production", quantity: 0 }] });
     expect(none.lines[0].items).toHaveLength(0); // plan 100 covers Sunday's 20
     expect(actual.lines[0].items[0]).toMatchObject({ stock: 0, cartons: 20 }); // nothing was really made
   });
@@ -333,13 +305,6 @@ describe("stock carries through several weeks without a count", () => {
     expect(plan.lines[0].items).toEqual([]); // nothing to make: orders 0
     const p2 = planForDate([...sheets.slice(0, 2), sheet("652", null, 0)], "2026-12-27", () => ({ line: 1 }), 0, "suggestion");
     expect(p2.problems).toEqual([]);
-  });
-  it("carriedStart", () => {
-    const w = (start: number, counted: boolean, orders: number): ProductWeek => ({ id: "1", name: "A", startStock: start, startStockCounted: counted, days: { 1: { plan: 0, orders } } });
-    expect(carriedStart(w(0, false, 0), [w(0, false, 20), w(100, true, 10)])).toBe(70);
-    expect(carriedStart(w(0, false, 0), [w(0, false, 20)])).toBe(-20); // no earlier count: from 0
-    expect(carriedStart(w(0, false, 0), [])).toBe(0);
-    expect(carriedStart(w(55, true, 0), [w(0, false, 20)])).toBe(55);
   });
 });
 

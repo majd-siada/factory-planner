@@ -4,7 +4,7 @@ import { formatPlanDate, isLang, t } from "@/lib/i18n";
 import { isTrialMode } from "@/lib/mode";
 import { planPdf } from "@/lib/pdf";
 import type { GroupOverrides } from "@/lib/register-types";
-import { explainSuggestion } from "@/lib/planning";
+import { explainPlanItem, type PlanItem } from "@/lib/planning";
 import { planFromUpload, RegisterInvalidError, UploadError } from "@/lib/trial";
 
 export const dynamic = "force-dynamic";
@@ -49,21 +49,22 @@ export async function POST(request: Request) {
   }
 
   const tr = t(lang);
+  const localised = (i: PlanItem) => ({ ...i, explanation: explainPlanItem(i, run.result!.lookaheadDays, lang) });
   const result = run.result!;
   return Response.json({
     title: `${tr.planFor} ${formatPlanDate(run.planDate, lang)}`,
     week: isoWeek(run.planDate),
-    lines: result.lines.map((l) => ({ ...l, items: l.items.map((i) => ({ ...i, explanation: explainSuggestion(i, result.lookaheadDays, lang) })) })),
+    lines: result.lines.map((l) => ({ ...l, items: l.items.map(localised) })),
     totalCartons: result.totalCartons,
     problems: result.problems.map((p) => tr.problem(p)),
     ruleText: tr.ruleExplain(result.lookaheadDays),
     products: result.products,
-    repack: result.lines.find((l) => l.line === 4)?.items ?? [], // line 4 as its own section (also still in `lines`)
+    repack: (result.lines.find((l) => l.line === 4)?.items ?? []).map(localised), // line 4 as its own section (also still in `lines`)
     date: result.date,
     weekday: result.weekday,
     sheet: result.sheet,
     registerCheck: result.registerCheck,
     groups: result.groups,
-    needsManualAdd: result.needsManualAdd,
+    needsManualAdd: result.needsManualAdd?.map(localised),
   });
 }

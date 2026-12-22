@@ -3,6 +3,7 @@ import { defaultPlanDate, factoryNow, isValidDate } from "./dates";
 import type { PlanRun } from "./db";
 import { parseWorkbook } from "./order-source";
 import { DEFAULT_LOOKAHEAD_DAYS } from "./planning";
+import { cartonCountsOf, paramsFromRegister } from "./inventory-model";
 import { planWithRegister } from "./plan-extras";
 import type { GroupOverrides, RegisterError } from "./register-types";
 import { validateRegisterMap } from "./register-validation";
@@ -64,7 +65,7 @@ export async function planFromUpload(
   if (registerErrors.length > 0) throw new RegisterInvalidError(registerErrors);
   const register = sanitizeRegister(registerInput);
   const basis = basisParam === "orders" ? "orders" : "suggestion";
-  const result = planWithRegister(sheets, planDate, (p) => resolveInfo(register, p.id, p.name), lookahead, basis, register, groupOverrides);
+  const result = planWithRegister(sheets, planDate, (p) => resolveInfo(register, p.id, p.name), lookahead, basis, register, groupOverrides, { params: paramsFromRegister(register), cartonCounts: cartonCountsOf(register) });
 
   return {
     id: 0,

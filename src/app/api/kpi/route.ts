@@ -2,6 +2,7 @@
 //   POST (multipart: file, from, to, line?, lang?, settings?, register?)  -> any mode (trial upload)
 //   GET  ?from&to&line&lang                                               -> normal mode: the configured order source, the stored register
 import { getRegister } from "@/lib/db";
+import { isSameOriginRequest, readFormData } from "@/lib/http";
 import { computeKpis } from "@/lib/kpi";
 import { parseKpiQuery } from "@/lib/kpi-request";
 import { isTrialMode } from "@/lib/mode";
@@ -28,8 +29,10 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const form = await request.formData().catch(() => null);
-  if (!form) return Response.json({ error: "no_file" }, { status: 400 });
+  if (!isSameOriginRequest(request)) return Response.json({ error: "cross_site" }, { status: 403 });
+  const read = await readFormData(request, MAX_UPLOAD_BYTES + 1_000_000); // the file plus the JSON fields; capped while reading
+  if (!read.ok) return read.response;
+  const form = read.form;
   const q = parseKpiQuery((k) => (typeof form.get(k) === "string" ? String(form.get(k)) : null));
   if (!q.ok) return Response.json({ error: q.error }, { status: 400 });
   const file = form.get("file");
@@ -44,6 +47,7 @@ export async function POST(request: Request) {
   const json = (key: string): { ok: true; value: unknown } | { ok: false } => {
     const raw = form.get(key);
     if (typeof raw !== "string" || raw === "") return { ok: true, value: undefined };
+    if (raw.length > 1_000_000) return { ok: false }; // settings / register JSON are small; a huge string is refused
     try {
       return { ok: true, value: JSON.parse(raw) };
     } catch {

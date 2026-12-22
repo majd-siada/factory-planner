@@ -66,3 +66,15 @@ describe("sanitizeSettings", () => {
     expect(Object.getPrototypeOf(r.settings.capacity.lines)).toBe(Object.prototype);
   });
 });
+
+describe("sanitizeSettings: repeated ids and size caps", () => {
+  it("an allergen order with a repeated article number lists it once", () => {
+    const r = sanitizeSettings({ allergenOrderOverrides: [{ date: "2026-12-22", line: 1, shift: "day", order: ["1", "1", "2"] }] });
+    expect(r.settings.allergenOrderOverrides[0].order).toEqual(["1", "2"]);
+  });
+  it("caps the per-date shift overrides of a line", () => {
+    const overrides: Record<string, number> = {};
+    for (let i = 0; i < 801; i++) overrides[new Date(Date.UTC(2026, 0, 1) + i * 86400000).toISOString().slice(0, 10)] = 2;
+    expect(sanitizeSettings({ capacity: { lines: { 1: { shifts: 1, shiftOverrides: overrides } } } }).errors).toContainEqual({ path: "capacity.lines.1.shiftOverrides", code: "too_many" });
+  });
+});

@@ -40,10 +40,13 @@ describe("computeKpis (made-up workbook)", () => {
     const none = kpis("2026-12-14", "2026-12-20");
     expect(none.utilisation.byDate).toEqual([{ date: "2026-12-16", line: 1, pallets: 10, capacityPallets: null, pct: null }]);
     expect(none.utilisation.byLine[1]).toMatchObject({ pallets: 10, capacityPallets: null, pct: null });
+    // capacity entered: EVERY date of the range counts, idle days are 0 pallets of capacity
     const cap = kpis("2026-12-14", "2026-12-20", withCap(20));
-    expect(cap.utilisation.byDate[0]).toMatchObject({ capacityPallets: 20, pct: 50 });
-    expect(kpis("2026-12-14", "2026-12-20", withCap(20, 2)).utilisation.byDate[0]).toMatchObject({ capacityPallets: 40, pct: 25 }); // two shifts
-    expect(cap.utilisation.byLine[1]).toMatchObject({ pallets: 10, capacityPallets: 20, pct: 50 });
+    expect(cap.utilisation.byDate).toHaveLength(7);
+    expect(cap.utilisation.byDate.find((r) => r.date === "2026-12-16")).toMatchObject({ pallets: 10, capacityPallets: 20, pct: 50 });
+    expect(cap.utilisation.byDate.find((r) => r.date === "2026-12-15")).toMatchObject({ pallets: 0, capacityPallets: 20, pct: 0 });
+    expect(cap.utilisation.byLine[1]).toMatchObject({ pallets: 10, capacityPallets: 140, pct: 7.1 }); // a line that runs 1 of 7 days is not 50% used
+    expect(kpis("2026-12-14", "2026-12-20", withCap(20, 2)).utilisation.byLine[1]).toMatchObject({ capacityPallets: 280, pct: 3.6 }); // two shifts
   });
   it("forecast accuracy: same weekday's average of the earlier weeks vs the actual orders (WAPE)", () => {
     const r = kpis("2026-12-21", "2026-12-21"); // Mon 21st: actual 60, forecast = Mon 14th = 40
@@ -89,5 +92,15 @@ describe("computeKpis on the made-up sample workbook", () => {
     const planned = Object.values(r.plannedVsRequired.byWeek).reduce((s, w) => s + w.planned, 0);
     expect(planned).toBe(Object.values(r.plannedVsRequired.byLine).reduce((s, w) => s + w.planned, 0));
     if (r.planMatchPct.overall !== null) expect(r.planMatchPct.overall).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("a standing backlog is not counted again each day", () => {
+  it("Mon orders 10 Plan 0 (short 10); Tue orders 10 Plan 10 (backlog stays): 1 shortage, 10 cartons", () => {
+    const rows: Cell[][] = [["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1", "Ordersum.", "Plan TIS", "K2", "Ordersum.", "Plan ONS", "K3"], [1, "A", 0, 0, 0, 10, 0, 10, 10, 0, 0, 20]];
+    const r = computeKpis([{ name: "652", rows }], register, DEFAULT_SETTINGS, { fromDate: "2026-12-21", toDate: "2026-12-23" });
+    expect(r.shortages.count).toBe(2); // Mon (+10) and Wed (orders 20, nothing made: +20 capped at the day's orders 20)
+    expect(r.shortages.rows).toEqual([{ date: "2026-12-21", productId: "1", line: 1, unmet: 10 }, { date: "2026-12-23", productId: "1", line: 1, unmet: 20 }]);
+    expect(r.notProducedCartons.total).toBe(30);
   });
 });

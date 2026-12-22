@@ -175,7 +175,9 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
     const hinkar = result.lines.find((l) => l.line === 5);
     if (hinkar && hinkar.items.length > 0) sections.push({ title: `5 \u00b7 ${lineName(5)}`, notes: [], groups: [{ line: 5, items: hinkar.items }] });
   } else {
-    sections = [{ title: null, notes: shifts ? notesFor([1, 2, 3, 4], "day").filter((n) => n.warn) : [], groups: result.lines }];
+    // One shift everywhere (or an old run): one flat plan, in the same allergen order as on the screen.
+    const flat = shifts ? shifts.map((s) => ({ line: s.line, items: [...s.day, ...s.evening] })) : result.lines;
+    sections = [{ title: null, notes: shifts ? notesFor([1, 2, 3, 4], "day") : [], groups: flat }];
   }
 
   let any = false;

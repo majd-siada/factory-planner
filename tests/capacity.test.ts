@@ -115,3 +115,15 @@ describe("fillSuggestions: only suggestions, from spare capacity, closest to sho
     expect(JSON.stringify(candidates)).toBe(before);
   });
 });
+
+describe("pallet numbers are rounded in the output", () => {
+  it("no floating point noise in used, over and spare", () => {
+    const third = { ...it_("1", 1, null), quantity: 70, palletSize: 30 }; // 2.3333... pallets
+    const r = splitShifts([third, { ...third, id: "2" }], 1, 2, 20, []);
+    expect(r.usedPallets.day).toBe(4.67);
+    expect(r.spare).toBe(35.33);
+    const over = splitShifts([{ ...third, quantity: 700 }], 1, 1, 10, []); // 23.333 pallets
+    expect(over.usedPallets.day).toBe(23.33);
+    expect(over.overBy).toBe(13.33);
+  });
+});

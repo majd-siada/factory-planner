@@ -45,6 +45,7 @@ function priority(a: PlanItem, b: PlanItem): number {
   return byArticle(a.id, b.id);
 }
 
+const r2 = (x: number) => Math.round(x * 100) / 100; // no 2.3333333333333335 in API output
 const sum = (items: PlanItem[]) => items.reduce((s, i) => s + palletsOf(i), 0);
 
 /**
@@ -91,12 +92,12 @@ export function splitShifts(items: PlanItem[], _line: LineId, shiftCount: ShiftC
   return {
     day,
     evening,
-    usedPallets: { day: usedDay, evening: usedEvening },
+    usedPallets: { day: r2(usedDay), evening: r2(usedEvening) },
     capacityPallets,
     perShift: palletsPerShift,
     over,
-    overBy: over ? overBy : 0,
-    spare: capacityPallets === null || over ? 0 : Math.max(0, capacityPallets - usedDay - usedEvening),
+    overBy: over ? r2(overBy) : 0,
+    spare: capacityPallets === null || over ? 0 : r2(Math.max(0, capacityPallets - usedDay - usedEvening)),
     warning: palletsPerShift === null ? "capacity_not_entered" : over ? "over_capacity" : null,
   };
 }

@@ -86,3 +86,23 @@ describe("POST /api/kpi without a file", () => {
     }
   });
 });
+
+describe("cross-site multipart posts are refused", () => {
+  const form = () => {
+    const f = new FormData();
+    f.set("file", sample());
+    f.set("from", "2026-12-14");
+    f.set("to", "2026-12-20");
+    return f;
+  };
+  const withHeaders = (headers: Record<string, string>) => route.POST(new Request("http://x/api/kpi", { method: "POST", headers, body: form() }));
+  it("403 for Sec-Fetch-Site cross-site / a foreign Origin; same-origin, none and header-less requests are fine", async () => {
+    expect((await withHeaders({ "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await withHeaders({ "sec-fetch-site": "same-site" })).status).toBe(403);
+    expect((await withHeaders({ origin: "https://evil.example", host: "x" })).status).toBe(403);
+    expect((await withHeaders({ "sec-fetch-site": "same-origin" })).status).toBe(200);
+    expect((await withHeaders({ "sec-fetch-site": "none" })).status).toBe(200);
+    expect((await withHeaders({ origin: "http://x", host: "x" })).status).toBe(200);
+    expect((await withHeaders({})).status).toBe(200);
+  });
+});

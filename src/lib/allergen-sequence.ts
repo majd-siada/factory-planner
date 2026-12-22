@@ -7,7 +7,7 @@ const NONE_WORDS = new Set(["", "none", "ingen", "inga", "-", "n/a", "no"]);
 
 /** The allergen set of a free-text allergen cell, normalised: lower case, trimmed, de-duplicated, sorted. Empty = "none". */
 export function allergenKey(raw: string | undefined | null): string {
-  const parts = (raw ?? "").toLowerCase().split(/[,;/+&|]|\boch\b|\band\b/).map((p) => p.trim()).filter((p) => !NONE_WORDS.has(p));
+  const parts = (raw ?? "").toLowerCase().replace(/\bn\/a\b/g, "").split(/[,;/+&|]|\boch\b|\band\b/).map((p) => p.trim()).filter((p) => !NONE_WORDS.has(p));
   const set = [...new Set(parts)].sort();
   return set.length === 0 ? NONE : set.join("+");
 }

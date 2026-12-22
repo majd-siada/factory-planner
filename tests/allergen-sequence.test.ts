@@ -67,3 +67,10 @@ describe("sequenceByAllergen", () => {
     }
   });
 });
+
+describe("allergenKey: N/A is none", () => {
+  it("does not split 'N/A' into two allergens", () => {
+    for (const v of ["N/A", "n/a", " N/A ", "N/A, none"]) expect(allergenKey(v)).toBe("none");
+    expect(allergenKey("sesam, N/A")).toBe(allergenKey("sesam"));
+  });
+});

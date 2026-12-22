@@ -9,7 +9,7 @@ export interface RegisterRow {
   id: string; // article number, digits only
   /** Any text, digits allowed (e.g. "Hummus Original 275gx6"): non-empty after trim, at most 120 characters. */
   name: string;
-  /** Cartons per pallet (non-negative whole number). Production is rounded UP to whole pallets of this size, counted in cartons;
+  /** Cartons per pallet: a POSITIVE whole number (0, negatives, fractions, text rejected: not_positive / not_whole); empty = not entered. Production is rounded UP to whole pallets of this size, counted in cartons;
    *  empty = the data-derived batch size is used and flagged assumed. An explicit product_params batchSize still wins. */
   cartonCount?: number;
   allergen?: string;
@@ -32,7 +32,7 @@ export const REGISTER_FIELDS: readonly RegisterField[] = [
 ];
 
 /** Codes returned by validateCell (src/lib/register-validation.ts) and by the register API. */
-export type ValidationCode = "required" | "id_not_digits" | "not_whole" | "negative" | "not_number" | "invalid";
+export type ValidationCode = "required" | "id_not_digits" | "not_whole" | "not_positive" | "negative" | "not_number" | "invalid";
 
 export interface RegisterError {
   id: string;

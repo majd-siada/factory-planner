@@ -20,6 +20,20 @@ describe("POST /api/settings/validate", () => {
   it("415 without a JSON content type, 413 for a huge body, 200 defaults for no settings", async () => {
     expect((await post({ settings: {} }, "text/plain")).status).toBe(415);
     expect((await post({ settings: {}, pad: "x".repeat(1_100_000) })).status).toBe(413);
-    expect((await post({})).status).toBe(200);
+    expect((await post({ settings: null })).status).toBe(200); // an explicit null is the defaults
+  });
+});
+
+describe("POST /api/settings/validate: a corrupted import is an error, not the defaults", () => {
+  it("400 for invalid JSON, 422 for a missing settings key", async () => {
+    const bad = await POST(new Request("http://x/api/settings/validate", { method: "POST", headers: { "content-type": "application/json" }, body: "{oops" }));
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: "invalid_json" });
+    for (const body of [{}, { other: 1 }]) {
+      const r = await post(body);
+      expect(r.status).toBe(422);
+      expect(await r.json()).toEqual({ errors: [{ path: "settings", code: "required" }] });
+    }
+    expect((await POST(new Request("http://x/api/settings/validate", { method: "POST", headers: { "content-type": "application/json" }, body: "[1]" }))).status).toBe(400);
   });
 });

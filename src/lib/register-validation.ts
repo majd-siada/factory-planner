@@ -46,11 +46,12 @@ export function validateCell(field: RegisterField, raw: unknown): CellResult {
       return /^\d{1,30}$/.test(s) ? ok(s) : fail("id_not_digits");
     }
     case "cartonCount": {
+      // Cartons per pallet: a positive whole number. Empty = not entered (the assumed fallback is used).
       if (empty(raw)) return ok(undefined);
       const n = toNumber(raw);
       if (n === null) return fail("not_whole");
-      if (n < 0) return fail("negative");
-      return Number.isInteger(n) && n <= NUMBER_MAX ? ok(n + 0) : fail("not_whole"); // + 0 turns -0 into 0
+      if (n <= 0) return fail("not_positive");
+      return Number.isInteger(n) && n <= NUMBER_MAX ? ok(n) : fail("not_whole");
     }
     case "reserve": {
       if (empty(raw)) return ok(undefined);

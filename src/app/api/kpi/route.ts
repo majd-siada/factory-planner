@@ -33,9 +33,13 @@ export async function POST(request: Request) {
   const q = parseKpiQuery((k) => (typeof form.get(k) === "string" ? String(form.get(k)) : null));
   if (!q.ok) return Response.json({ error: q.error }, { status: 400 });
   const file = form.get("file");
-  if (!(file instanceof File) || file.size === 0) return Response.json({ error: "no_file" }, { status: 400 });
-  if (file.size > MAX_UPLOAD_BYTES) return Response.json({ error: "too_large" }, { status: 400 });
-  if (!file.name.toLowerCase().endsWith(".xlsx")) return Response.json({ error: "not_xlsx" }, { status: 400 });
+  // No file in normal mode = the configured order source; in the trial a file is required.
+  const useSource = !(file instanceof File) && !isTrialMode();
+  if (!useSource) {
+    if (!(file instanceof File) || file.size === 0) return Response.json({ error: "no_file" }, { status: 400 });
+    if (file.size > MAX_UPLOAD_BYTES) return Response.json({ error: "too_large" }, { status: 400 });
+    if (!file.name.toLowerCase().endsWith(".xlsx")) return Response.json({ error: "not_xlsx" }, { status: 400 });
+  }
 
   const json = (key: string): { ok: true; value: unknown } | { ok: false } => {
     const raw = form.get(key);
@@ -61,9 +65,11 @@ export async function POST(request: Request) {
 
   let sheets;
   try {
-    sheets = await parseWorkbook(Buffer.from(await file.arrayBuffer()));
+    sheets = useSource ? (await getOrderSource().read()).sheets : await parseWorkbook(Buffer.from(await (file as File).arrayBuffer()));
   } catch {
-    return Response.json({ error: "unreadable" }, { status: 400 });
+    return Response.json({ error: useSource ? "unreadable" : "unreadable" }, { status: useSource ? 500 : 400 });
   }
-  return Response.json(computeKpis(sheets, sanitizeRegister(registerValue ?? {}), cleaned.settings, q.query, q.lang));
+  // No register in the request: normal mode uses the stored register.
+  const register = registerValue === undefined || registerValue === null ? (useSource ? getRegister() : {}) : sanitizeRegister(registerValue);
+  return Response.json(computeKpis(sheets, register, cleaned.settings, q.query, q.lang));
 }

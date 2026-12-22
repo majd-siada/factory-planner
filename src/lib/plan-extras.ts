@@ -70,6 +70,7 @@ export function buildShifts(lines: PlanResult["lines"], candidates: PlanItem[], 
       spare: split.spare,
       fillSuggestions: fill,
       allergenOrder,
+      assumedPallets: items.filter((i) => i.assumed).map((i) => i.id),
       explanation: isHinkar ? undefined : capacityExplanation(split, "en"),
     };
   });
@@ -113,6 +114,18 @@ export function planWithRegister(
   const groups = chooseGroups(items, register, overrides, base.products.map((p) => p.id));
   const keep = new Set<PlanItem>(groups.planItems);
   const lines = base.lines.map((l) => ({ line: l.line, items: l.items.filter((i) => keep.has(i)) }));
+  // A shiftMoves entry for a product that is not on the plan, only a fill suggestion, means "add this suggestion to that shift":
+  // an explicit act by the planner (one whole pallet); the product then enters the plan.
+  const onPlan = new Set(lines.flatMap((l) => l.items.map((i) => i.id)));
+  for (const m of settings.shiftMoves) {
+    if (m.date !== planDate || onPlan.has(m.productId)) continue;
+    const c = candidates.find((x) => x.id === m.productId && x.info.line && (x.palletSize ?? 1) > 1);
+    if (!c) continue;
+    const size = c.palletSize!;
+    const added: PlanItem = { ...c, quantity: size, cartons: size, rounded: size, pallets: 1, addedFromSuggestion: true, explanation: explainFill({ ...c, quantity: size }, "en") };
+    lines[c.info.line! - 1].items.push(added);
+    onPlan.add(c.id);
+  }
   return {
     ...base,
     ...extras,
@@ -121,6 +134,6 @@ export function planWithRegister(
     registerCheck: compareRegister(base.products, register),
     groups: groups.perLine,
     needsManualAdd: groups.needsManualAdd,
-    shifts: buildShifts(lines, candidates, groups.perLine, settings, planDate),
+    shifts: buildShifts(lines, candidates.filter((c) => !onPlan.has(c.id)), groups.perLine, settings, planDate),
   };
 }

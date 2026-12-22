@@ -105,7 +105,7 @@ describe("PATCH /api/register/{id}", () => {
   it("422 for an invalid value (nothing saved), the key cannot be patched, 404 for an unknown row", async () => {
     let res = await patch("100102", { field: "cartonCount", value: "-4" });
     expect(res.status).toBe(422);
-    expect(await body(res)).toEqual({ errors: [{ id: "100102", field: "cartonCount", code: "negative" }] });
+    expect(await body(res)).toEqual({ errors: [{ id: "100102", field: "cartonCount", code: "not_positive" }] });
     expect(db.getRegister()["100102"]).not.toHaveProperty("cartonCount");
     res = await patch("100102", { field: "name", value: "Hummus 275gx6" });
     expect(res.status).toBe(200); // digits are fine in a name

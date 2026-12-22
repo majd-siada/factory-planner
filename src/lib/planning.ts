@@ -100,6 +100,17 @@ export interface PlanItem {
   capped?: boolean; // production was capped by capacity
   /** First date the projected stock goes below zero if nothing more is made (null = none in the horizon). Used to order work by urgency. */
   shortageDate?: string | null;
+  // ---- final plan override (see FinalQuantity in settings-types.ts; all optional, only present when an override exists) ----
+  /** The engine's quantity for this product and date (what `quantity` was before the override). NEVER changed by an override. */
+  suggested?: number;
+  /** The planner's final quantity (= `quantity` when overridden). */
+  finalQuantity?: number;
+  /** true = `quantity` is the planner's final quantity, not the engine's suggestion. */
+  overridden?: boolean;
+  /** finalQuantity - suggested (signed cartons). */
+  difference?: number;
+  /** finalQuantity / palletSize (fractional pallets; the final quantity need not be a whole pallet). */
+  finalPallets?: number;
   /** true = the planner explicitly added this product from the fill suggestions (a shiftMoves entry for it): one whole pallet. */
   addedFromSuggestion?: boolean;
   /** Set to "orders" when `quantity` is the day's orders (setting) instead of the calculated production. */

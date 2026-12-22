@@ -70,13 +70,25 @@ export interface AllergenOrderOverride {
   /** Article numbers in the order the planner wants. */
   order: string[];
 }
+/** The planner's FINAL quantity for a product on a date (cartons, a non-negative WHOLE number). It replaces the engine's suggestion on the plan,
+ *  the shift split / capacity, the plan total, the PDF and the KPI "planned vs need"; the suggestion itself is never changed. Removing the entry
+ *  removes the override. At most one entry per date + product. */
+export interface FinalQuantity {
+  date: string;
+  productId: string;
+  quantity: number;
+}
 export interface AppSettings {
   capacity: CapacitySettings;
   adjustments: Adjustment[];
   shiftMoves: ShiftMove[];
   allergenOrderOverrides: AllergenOrderOverride[];
+  /** Final plan override. Optional so settings saved before it existed still load: missing = none (sanitizeSettings always fills it). */
+  finalQuantities?: FinalQuantity[];
 }
-export const DEFAULT_SETTINGS: AppSettings = { capacity: DEFAULT_CAPACITY, adjustments: [], shiftMoves: [], allergenOrderOverrides: [] };
+export const DEFAULT_SETTINGS: AppSettings = { capacity: DEFAULT_CAPACITY, adjustments: [], shiftMoves: [], allergenOrderOverrides: [], finalQuantities: [] };
+export const MAX_FINAL_QUANTITIES = 5000;
+export const MAX_FINAL_QUANTITY = 10_000_000;
 
 /** POST /api/settings/validate -> 200 { settings } | 422 { errors }. `path` like "capacity.lines.1.palletsPerShift" or "adjustments.2.value". */
 export type SettingsErrorCode = "invalid" | "required" | "negative" | "not_number" | "not_whole" | "bad_date" | "range" | "duplicate" | "too_many";

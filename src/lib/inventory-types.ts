@@ -12,6 +12,7 @@ export interface InventoryItem {
   line: number | null;
   onHand: number;
   reserved: number;
+  reserve: number; // strategic reserve, always deducted from available
   incoming: number;
   position: number; // available + incoming
   available: number; // onHand - reserve - reserved (server-computed)

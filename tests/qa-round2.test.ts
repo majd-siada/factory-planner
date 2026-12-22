@@ -180,19 +180,74 @@ describe("falafel and garlic defaults", () => {
   });
 });
 
-describe("cartonCount is a label only (cartons per pallet), not a batch size", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "qa-r2-"));
+describe("batch rounding: whole pallets from cartons per pallet (cartonCount)", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "qa-r2b-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
-  it("saving a cartonCount does not change the recommendation or the batch", async () => {
+  type Svc = typeof import("@/lib/inventory-service");
+  let db: typeof import("@/lib/db"), svc: Svc;
+  const item = async () => (await svc.loadInventory("2026-12-22", 7)).items.find((i) => i.id === "100101")!;
+  const setup = async () => {
     process.env.DB_FILE = path.join(dir, "t.db");
     process.env.ORDERS_FILE = path.join(process.cwd(), "data", "sample-orders.xlsx");
     process.env.DISABLE_SCHEDULER = "1";
-    const db = await import("@/lib/db");
-    const inv = await import("@/lib/inventory-service");
-    const before = (await inv.loadInventory("2026-12-22", 7)).items.find((i) => i.id === "100101")!;
+    db = await import("@/lib/db"); svc = await import("@/lib/inventory-service");
+  };
+
+  it.fails("PENDING Back end (remove .fails when landed): need is rounded UP to whole pallets of cartonCount (e.g. need 4300, 144 per pallet -> 4320)", async () => {
+    await setup();
+    const base = await item();
+    // force a requirement: reserve = on hand + 300 makes available negative
+    db.saveParams("100101", { reserve: base.onHand + 300, safety: 0, batchSize: null });
+    db.saveRegister({ "100101": { line: 1 } });
+    const noPallet = await item();
+    const need = noPallet.netRequirement;
+    expect(need).toBeGreaterThan(144);
     db.saveRegister({ "100101": { line: 1, cartonCount: 144 } });
-    const after = (await inv.loadInventory("2026-12-22", 7)).items.find((i) => i.id === "100101")!;
-    expect(after.recommended).toBe(before.recommended);
-    expect(after.params.batchSize.value).toBe(before.params.batchSize.value);
+    const i = await item();
+    expect(i.netRequirement).toBe(need);
+    expect(i.recommended % 144).toBe(0);
+    expect(i.recommended).toBe(Math.ceil(need / 144) * 144);
+    expect(i.batches).toBe(i.recommended / 144);
+    expect(i.params.batchSize).toMatchObject({ value: 144, assumed: false });
+    expect(i.explanation).toContain(String(i.recommended));
+  });
+  it.fails("PENDING Back end (remove .fails when landed): exactly a whole number of pallets needs no extra pallet; zero need makes nothing", async () => {
+    await setup();
+    const base = await item();
+    db.saveRegister({ "100101": { line: 1, cartonCount: 100 } });
+    db.saveParams("100101", { reserve: base.onHand, safety: 0, batchSize: null });
+    const i = await item();
+    expect(i.recommended).toBe(Math.ceil(i.netRequirement / 100) * 100);
+    db.saveParams("100101", { reserve: 0 });
+    const none = await item();
+    if (none.netRequirement === 0) expect(none.recommended).toBe(0);
+  });
+  it("an empty cartonCount falls back to the data-derived batch size, flagged assumed", async () => {
+    await setup();
+    db.saveRegister({ "100101": { line: 1 } });
+    db.saveParams("100101", { batchSize: null });
+    const i = await item();
+    expect(i.params.batchSize.assumed).toBe(true);
+    expect(i.params.batchSize.value).toBeGreaterThanOrEqual(1);
+  });
+  it("an explicit batchSize override beats cartonCount", async () => {
+    await setup();
+    const base = await item();
+    db.saveRegister({ "100101": { line: 1, cartonCount: 144 } });
+    db.saveParams("100101", { reserve: base.onHand + 300, batchSize: 100 });
+    const i = await item();
+    expect(i.params.batchSize).toMatchObject({ value: 100, assumed: false });
+    expect(i.recommended % 100).toBe(0);
+    expect(i.recommended).toBe(Math.ceil(i.netRequirement / 100) * 100);
+  });
+  it("cartonCount 1 means no rounding; clearing the cell goes back to the fallback", async () => {
+    await setup();
+    const base = await item();
+    db.saveParams("100101", { reserve: base.onHand + 300, batchSize: null });
+    db.saveRegister({ "100101": { line: 1, cartonCount: 1 } });
+    const one = await item();
+    expect(one.recommended).toBe(one.netRequirement);
+    db.saveRegister({ "100101": { line: 1 } });
+    expect((await item()).params.batchSize.assumed).toBe(true);
   });
 });

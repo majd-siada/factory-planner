@@ -109,7 +109,10 @@ export function computeInventory(input: InventoryInput): InventoryResult {
     if (!sheet) continue;
     const parsed = parseCached(sheet.name, sheet.rows);
     if (offset === 0) problems.push(...parsed.problems.map((p) => `${sheet.name}: ${p.kind}`));
-    weeks.set(offset, new Map(parsed.products.map((p) => [p.id, p])));
+    // An article number on two rows: the FIRST row counts (the plan reports the duplicate and says so).
+    const byId = new Map<string, ProductWeek>();
+    for (const p of parsed.products) if (!byId.has(p.id)) byId.set(p.id, p);
+    weeks.set(offset, byId);
   }
   const current = weeks.get(0);
   if (!current) {

@@ -243,7 +243,7 @@ describe("duplicate article number on one sheet: planned once AND reported", () 
     expect(en).toMatch(/first/i);
     expect(sv).not.toBe(en);
   });
-  it.fails("BUG (remove .fails when fixed): the first row is the one that is planned, as the problem text says (computeInventory keeps the LAST row)", () => {
+  it("BUG (remove .fails when fixed): the first row is the one that is planned, as the problem text says (computeInventory keeps the LAST row)", () => {
     const s = [sheet("652", [[1, "Hummus", 0, MON(100)], [1, "Hummus", 0, MON(900)]] as Prod[])];
     const plan = planForDate(s, "2026-12-21", infoFor, 0, "suggestion", {});
     expect(plan.totalCartons).toBe(100);

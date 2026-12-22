@@ -5,7 +5,7 @@ import { formatPlanDate, formatTimestamp, t } from "@/lib/i18n";
 import { getLang } from "@/lib/lang";
 import { SubmitButton } from "./submit-button";
 import { PlanView } from "./plan-view";
-import { ShiftPlan } from "./shift-plan";
+import { LivePlan } from "./live-plan";
 import { explainPlanItem } from "@/lib/planning";
 import { TrialPlanner } from "./trial-planner";
 import { GroupPanel, NeedsManualAdd, RegisterCheckPanel } from "./plan-panels";
@@ -56,7 +56,7 @@ export default async function HomePage() {
 
       {run?.result?.registerCheck && <RegisterCheckPanel check={run.result.registerCheck} labels={trialLabels(lang)} />}
       {run?.result?.groups && run.result.groups.length > 0 && <GroupPanel groups={run.result.groups} labels={trialLabels(lang)} action={overrideGroupAction} />}
-      {run?.result?.shifts && run.result.shifts.length > 0 && <ShiftPlan shifts={run.result.shifts} labels={tr} />}
+      {run?.result?.shifts && run.result.shifts.length > 0 && <LivePlan tr={trialLabels(lang)} lang={lang} date={run.planDate} initial={run.result.shifts} />}
       {run?.result && (
         <PlanView
           // Stored plans keep one language; explain again in the language of this visitor.

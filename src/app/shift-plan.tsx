@@ -7,7 +7,7 @@ import { PlanView, type PlanViewLabels } from "./plan-view";
 
 export interface ShiftLabels extends PlanViewLabels {
   shDay: string; shEvening: string; shEmpty: string; shMoveToEvening: string; shMoveToDay: string; shOverWarn: string; shPalletsLine: string;
-  shAllergenOrder: string; shAllergenChanges: string; shMoveUp: string; shMoveDown: string; shSuggestion: string; capNotEntered: string;
+  shAllergenOrder: string; shAllergenChanges: string; shMoveUp: string; shMoveDown: string; shSuggestion: string; capNotEntered: string; dAssumed: string; palletSizeEdit: string; palletSizeLabel: string;
 }
 
 export function ShiftPlan({ shifts, labels: tr, onMove, onReorder, badges, busy }: {
@@ -35,6 +35,12 @@ export function ShiftPlan({ shifts, labels: tr, onMove, onReorder, badges, busy 
               <p className="small muted">
                 {ls.palletsPerShift === null || ls.warning === "capacity_not_entered" ? <span className="badge assumed">{tr.capNotEntered}</span> : tr.shPalletsLine.replace("{used}", String(ls.usedPallets.day + ls.usedPallets.evening)).replace("{cap}", String(ls.capacityPallets ?? (ls.palletsPerShift ?? 0) * ls.count))}
                 {ls.explanation && <> · {ls.explanation}</>}
+              </p>
+            )}
+            {(ls.assumedPallets ?? []).length > 0 && (
+              <p className="small">
+                <span className="badge assumed">{tr.dAssumed}</span> {tr.palletSizeLabel}:{" "}
+                {(ls.assumedPallets ?? []).map((id, k) => <span key={id}>{k > 0 && ", "}<a href={`/register#row-${id}`}>{names.get(id) ?? id}<span className="sr-only"> – {tr.palletSizeEdit}</span></a></span>)}
               </p>
             )}
             {(ls.over || ls.warning === "over_capacity") && <div className="alert warn" role="alert">{tr.shOverWarn.replace("{n}", String(ls.overBy ?? 0))}</div>}

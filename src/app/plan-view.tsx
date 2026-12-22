@@ -44,6 +44,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
             {items.length === 0 ? (
               <p className="muted">{tr.nothingOnLine}</p>
             ) : (
+              <div className="table-scroll">
               <table>
                 <thead>
                   <tr>
@@ -73,6 +74,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </section>
         ))}

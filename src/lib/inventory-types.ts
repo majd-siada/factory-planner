@@ -13,8 +13,8 @@ export interface InventoryItem {
   onHand: number;
   reserved: number;
   incoming: number;
-  position: number; // onHand - reserved + incoming
-  available?: number; // requested: onHand - reserved
+  position: number; // available + incoming
+  available: number; // onHand - reserve - reserved (server-computed)
   inProgress?: number; // requested
   plannedProduction?: number; // requested
   forecast: { total: number; confirmed: number; estimated: number; days: { date: string; orders: number; source: "confirmed" | "history" }[] };

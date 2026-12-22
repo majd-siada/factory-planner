@@ -16,7 +16,7 @@ const sv = {
   navRegister: "Produktregister",
   regTitle: "Produktregister",
   regIntro: "Ett register med en rad per produkt (artikelnummer). Ändra direkt i tabellen: pilar flyttar, Enter går ner en rad, Esc ångrar. Ändringar sparas när du lämnar cellen.",
-  regCols: { name: "Namn", id: "Artikelnr", cartonCount: "Antal dfp", allergen: "Allergen", reserve: "Reservlager", group: "Produktionsgrupp", line: "Linje", spec: "Spec", brand: "Brand", marking: "Märkning", unit: "Enhet", kgPerCarton: "kg per dfp", flexible: "Flexibel" } as Record<string, string>,
+  regCols: { name: "Namn", id: "Artikelnr", cartonCount: "Kartonger per pall", allergen: "Allergen", reserve: "Reservlager", group: "Produktionsgrupp", line: "Linje", spec: "Spec", brand: "Brand", marking: "Märkning", unit: "Enhet", kgPerCarton: "kg per dfp", flexible: "Flexibel" } as Record<string, string>,
   regTotal: "Totalt reservlager",
   regSaved: "Sparat.",
   regSaving: "Sparar\u2026",
@@ -28,9 +28,10 @@ const sv = {
   regNewName: "Namn",
   regNewId: "Artikelnummer",
   valErrors: { required: "Fältet måste fyllas i.", id_not_digits: "Artikelnumret får bara innehålla siffror.", not_whole: "Ange ett heltal.", negative: "Värdet får inte vara negativt.", not_number: "Ange ett tal.", invalid: "Ogiltigt värde.", range: "Värdet är utanför tillåtet intervall (större än 0, högst 1000)." } as Record<string, string>,
-  dayPicker: "Produktionsdag",
+  dayPicker: "Produktionsdatum",
+  dayPickerWeekday: "Veckodag",
   dayPickerDate: "Datum",
-  dayPickerHint: "Datumet följer veckodagen (närmaste kommande). Du kan ändra det.",
+  dayPickerHint: "Välj datum (standard: i morgon). Veckodagen visas automatiskt.",
   sheetMissing: "Fliken \u201d{sheet}\u201d finns inte i filen. Planen bygger på lager och prognos, inte på dagens order.",
   checkTitle: "Kontroll mot produktregistret",
   checkUnknown: "Produkter som saknas i registret",
@@ -57,7 +58,8 @@ const sv = {
   dashStubNote: "Visar exempeldata (DASHBOARD_STUB=1).",
   dashLoadFailed: "Lageröversikten kunde inte laddas",
   dOnHand: "I lager",
-  dAvailable: "Tillgängligt",
+  dAvailable: "Tillgängligt (efter reserv)",
+  dBreakdown: (onHand: number, reserve: number, reserved: number, available: number, incoming: number, position: number) => `Tillgängligt = i lager ${onHand} − reserv ${reserve} − reserverat ${reserved} = ${available}. Lagerposition = ${available} + inkommande ${incoming} = ${position}.`,
   dReserved: "Reserverat",
   dSafety: "Säkerhetslager",
   dReserve: "Strategisk reserv",
@@ -186,7 +188,7 @@ const en: Dict = {
   navRegister: "Product Register",
   regTitle: "Product Register",
   regIntro: "One row per product (article number). Edit directly in the table: arrows move, Enter goes down a row, Esc undoes. Changes are saved when you leave the cell.",
-  regCols: { name: "Name", id: "Article no", cartonCount: "Carton count", allergen: "Allergen", reserve: "Reserve stock", group: "Production group", line: "Line", spec: "Spec", brand: "Brand", marking: "Marking", unit: "Unit", kgPerCarton: "kg per carton", flexible: "Flexible" } as Record<string, string>,
+  regCols: { name: "Name", id: "Article no", cartonCount: "Cartons per pallet", allergen: "Allergen", reserve: "Reserve stock", group: "Production group", line: "Line", spec: "Spec", brand: "Brand", marking: "Marking", unit: "Unit", kgPerCarton: "kg per carton", flexible: "Flexible" } as Record<string, string>,
   regTotal: "Total reserve stock",
   regSaved: "Saved.",
   regSaving: "Saving\u2026",
@@ -198,9 +200,10 @@ const en: Dict = {
   regNewName: "Name",
   regNewId: "Article number",
   valErrors: { required: "This field is required.", id_not_digits: "The article number must be digits only.", not_whole: "Enter a whole number.", negative: "The value must not be negative.", not_number: "Enter a number.", invalid: "Invalid value.", range: "The value is out of range (above 0, at most 1000)." } as Record<string, string>,
-  dayPicker: "Production day",
+  dayPicker: "Production date",
+  dayPickerWeekday: "Weekday",
   dayPickerDate: "Date",
-  dayPickerHint: "The date follows the weekday (nearest upcoming). You can change it.",
+  dayPickerHint: "Choose a date (default: tomorrow). The weekday is shown automatically.",
   sheetMissing: "The sheet \u201c{sheet}\u201d is not in the file. The plan is based on stock and forecast, not on that day's orders.",
   checkTitle: "Check against the product register",
   checkUnknown: "Products missing from the register",
@@ -227,7 +230,8 @@ const en: Dict = {
   dashStubNote: "Showing sample data (DASHBOARD_STUB=1).",
   dashLoadFailed: "The stock overview could not be loaded",
   dOnHand: "On hand",
-  dAvailable: "Available",
+  dAvailable: "Available (after reserve)",
+  dBreakdown: (onHand: number, reserve: number, reserved: number, available: number, incoming: number, position: number) => `Available = on hand ${onHand} − reserve ${reserve} − reserved ${reserved} = ${available}. Stock position = ${available} + incoming ${incoming} = ${position}.`,
   dReserved: "Reserved",
   dSafety: "Safety stock",
   dReserve: "Strategic reserve",
@@ -352,7 +356,7 @@ export function t(lang: Lang): Dict {
 
 /** Plain-text labels for browser components (the trial page, the register editor), so no functions. */
 export function trialLabels(lang: Lang) {
-  const { problem: _problem, ruleExplain: _rule, lookaheadOption: _opt, ppPage: _page, dProjectionDesc: _pd, ...plain } = t(lang);
+  const { problem: _problem, ruleExplain: _rule, lookaheadOption: _opt, ppPage: _page, dProjectionDesc: _pd, dBreakdown: _bd, ...plain } = t(lang);
   return { ...plain, lookaheadOptions: [0, 1, 2, 3].map((n) => t(lang).lookaheadOption(n)) };
 }
 export type TrialLabels = ReturnType<typeof trialLabels>;

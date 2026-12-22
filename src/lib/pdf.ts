@@ -18,14 +18,17 @@ const HEAD_H = 30;
 const ROW_H = 17;
 const FREE_ROWS = 4;
 // The look (Front end's tokens: teal-green brand, orange-red warning, light grey). Change the colours HERE only.
+const hex = (h: string) => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
 const THEME = {
-  brand: rgb(0.067, 0.451, 0.4), // teal-green
-  brandSoft: rgb(0.898, 0.953, 0.945), // very light brand tint (group header rows)
-  warn: rgb(0.851, 0.325, 0.122), // orange-red
-  stripe: rgb(0.957, 0.965, 0.969), // light grey
-  grid: rgb(0.78, 0.8, 0.81),
-  text: rgb(0.1, 0.12, 0.13),
-  muted: rgb(0.4, 0.43, 0.45),
+  brand: hex("#0e7a66"), // teal-green
+  brandDark: hex("#0c2d29"), // dark teal
+  brandSoft: hex("#e5f3f0"), // light brand tint (group header rows, date chip)
+  headerBg: hex("#f1f4f3"), // light-grey table header
+  warn: hex("#b8410a"), // orange-red (warnings, over capacity)
+  stripe: hex("#f7f9f8"), // zebra rows
+  grid: hex("#e1e8e6"), // dividers
+  text: hex("#15302b"), // ink
+  muted: hex("#5b6f6a"),
   white: rgb(1, 1, 1),
 };
 const STRIPE = THEME.stripe;
@@ -86,11 +89,12 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
     page.drawText(safeText(font, s), { x, y: yy, size, font, color });
 
   const tableHeader = () => {
-    page.drawRectangle({ x: MARGIN, y: y - HEAD_H, width: tableW, height: HEAD_H, color: THEME.brand });
+    page.drawRectangle({ x: MARGIN, y: y - HEAD_H, width: tableW, height: HEAD_H, color: THEME.headerBg });
+    page.drawLine({ start: { x: MARGIN, y: y - HEAD_H }, end: { x: MARGIN + tableW, y: y - HEAD_H }, thickness: 1.2, color: THEME.brand });
     tr.ppCols.forEach((label, i) => {
       const lines = wrap(bold, label, 7, WIDTHS[i] - 4).slice(0, 3);
       const top = y - (HEAD_H - lines.length * 8.5) / 2 - 7;
-      lines.forEach((l, n) => text(l, xs[i] + 2, top - n * 8.5, 7, bold, THEME.white));
+      lines.forEach((l, n) => text(l, xs[i] + 2, top - n * 8.5, 7, bold, THEME.text));
     });
     y -= HEAD_H;
   };
@@ -122,22 +126,17 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
     y = PAGE[1] - MARGIN;
     page.drawRectangle({ x: 0, y: PAGE[1] - 7, width: PAGE[0], height: 7, color: THEME.brand }); // brand bar on every page
     if (first) {
-      // Clean header: eyebrow, title, date and week on the left; signature boxes on the right.
-      text(fit(bold, tr.ppEyebrow.toUpperCase(), 8, 300), MARGIN, y - 14, 8, bold, THEME.brand);
-      text("PlayPlan", MARGIN, y - 38, 24, bold, THEME.text);
-      text(`${tr.ppDate} ${run.planDate}`, MARGIN, y - 56, 12, bold, THEME.text);
-      text(fit(regular, `${tr.week} ${isoWeek(run.planDate)} \u00b7 ${tr.ruleExplain(result.lookaheadDays ?? 1)}`, 8, 470), MARGIN, y - 69, 8, regular, THEME.muted);
-      // Two signature boxes, top right (team leader, planner).
-      const w = 150;
-      [tr.ppSignature, tr.ppSignaturePlanner].forEach((label, n) => {
-        const x = PAGE[0] - MARGIN - w * (2 - n) - 8 * (1 - n);
-        page.drawRectangle({ x, y: y - 56, width: w, height: 56, borderColor: THEME.grid, borderWidth: 0.8 });
-        page.drawRectangle({ x, y: y - 14, width: w, height: 14, color: THEME.brandSoft });
-        text(fit(bold, label, 7, w - 8), x + 4, y - 10, 7, bold, THEME.brand);
-      });
-      y -= 82;
+      // Clean header: eyebrow (PRODUCTION CONTROL / WEEK nn), big bold title, one-line subtitle, date chip.
+      text(fit(bold, `${tr.ppEyebrow} / ${tr.week} ${isoWeek(run.planDate)}`.toUpperCase(), 8, 400), MARGIN, y - 14, 8, bold, THEME.brand);
+      text("PlayPlan", MARGIN, y - 42, 26, bold, THEME.brandDark);
+      text(fit(regular, tr.ruleExplain(result.lookaheadDays ?? 1), 8.5, 560), MARGIN, y - 58, 8.5, regular, THEME.muted);
+      const chip = `${tr.ppDate} ${run.planDate}`;
+      const cw = bold.widthOfTextAtSize(safeText(bold, chip), 10) + 20;
+      page.drawRectangle({ x: PAGE[0] - MARGIN - cw, y: y - 40, width: cw, height: 24, color: THEME.brandSoft, borderColor: THEME.brand, borderWidth: 0.8 });
+      text(chip, PAGE[0] - MARGIN - cw + 10, y - 32, 10, bold, THEME.brandDark);
+      y -= 76;
     } else {
-      text(`PlayPlan \u00b7 ${run.planDate}`, MARGIN, y - 14, 10, bold, THEME.brand);
+      text(`PlayPlan \u00b7 ${run.planDate}`, MARGIN, y - 14, 10, bold, THEME.brandDark);
       y -= 24;
     }
     sectionHead(sec, repeat);
@@ -175,7 +174,7 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
     page.drawRectangle({ x: MARGIN, y: y - GROUP_H, width: tableW, height: GROUP_H, color: THEME.brandSoft });
     page.drawRectangle({ x: MARGIN, y: y - GROUP_H, width: 3, height: GROUP_H, color: THEME.brand });
     text(fit(bold, title, 9, 330), MARGIN + 9, y - GROUP_H + 6, 9, bold, THEME.brand);
-    text(`${count} ${tr.ppProducts}`, MARGIN + 350, y - GROUP_H + 6, 8, regular, THEME.text);
+    text(`${count} ${count === 1 ? tr.ppProductOne : tr.ppProducts}`, MARGIN + 350, y - GROUP_H + 6, 8, regular, THEME.text);
     text(fit(regular, `${tr.ppSetup}: ${setup}`, 8, tableW - 450), MARGIN + 440, y - GROUP_H + 6, 8, bold, THEME.text);
     y -= GROUP_H;
     stripe = false;
@@ -271,6 +270,23 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
       text(fit(regular, `\u2022 ${tr.problem(p)}`, 8, tableW), MARGIN + 4, y, 8);
       y -= 11;
     }
+  }
+
+  // Signature boxes at the bottom of the last page (team leader, planner); a new page if there is no room.
+  if (y < MARGIN + 86) {
+    page = doc.addPage(PAGE);
+    page.drawRectangle({ x: 0, y: PAGE[1] - 7, width: PAGE[0], height: 7, color: THEME.brand });
+    y = PAGE[1] - MARGIN;
+  }
+  {
+    const w = 250;
+    const top = MARGIN + 66;
+    [tr.ppSignature, tr.ppSignaturePlanner].forEach((label, n) => {
+      const x = MARGIN + n * (w + 14);
+      page.drawRectangle({ x, y: top - 56, width: w, height: 56, borderColor: THEME.grid, borderWidth: 1 });
+      page.drawRectangle({ x, y: top - 14, width: w, height: 14, color: THEME.brandSoft });
+      text(fit(bold, label, 7, w - 8), x + 5, top - 10, 7, bold, THEME.brand);
+    });
   }
 
   // Footer on every page: when the plan was made, from which file, page number.

@@ -80,7 +80,7 @@ describe("restyled PDF: header, group header rows, signature boxes, Hinkar capac
     const s: AppSettings = { ...base, capacity: { lines: { ...base.capacity.lines, 5: { shifts: 1, palletsPerShift: 1, shiftOverrides: {} } } } };
     const pages = await pagesText(await planPdf(make(s), "sv"));
     const all = pages.join("\n");
-    expect(all).toContain("PRODUKTIONSPLAN");
+    expect(all).toContain("PRODUKTIONSSTYRNING / VECKA"); // eyebrow: PRODUCTION CONTROL / WEEK nn
     expect(all).toContain("Signatur-Team Ledare");
     expect(all).toContain("Signatur-Planerare");
     expect(pages[0]).toContain("Hummus \u00b7 Small"); // group header: line and group
@@ -93,6 +93,6 @@ describe("restyled PDF: header, group header rows, signature boxes, Hinkar capac
   });
   it("English labels", async () => {
     const all = (await pagesText(await planPdf(make(settings({})), "en"))).join("\n");
-    for (const w of ["PRODUCTION PLAN", "Signature - planner", "Machine set-up", "products"]) expect(all).toContain(w);
+    for (const w of ["PRODUCTION CONTROL / WEEK", "Signature - planner", "Machine set-up", "products"]) expect(all).toContain(w);
   });
 });

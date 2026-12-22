@@ -41,3 +41,11 @@ Request additions: `settings` (JSON AppSettings, validated server-side), existin
 
 ## 4. Tests (QA)
 shift split (1 vs 2 shifts, earliest-shortage-first, remainder to evening, same group, manual move), capacity warnings (over, spare, null capacity), fill suggestions (never silent), line 5 detection ("Hinkar 2,5 kg", "hinkar 10 kg", case) + placement (bottom, numbered 5, never in needsManualAdd, always present, Plan next to quantity, outside capacity), the removed 10 kg flexible rule, adjustments (percent, absolute, range, explanation text, removal, export/import), allergen sequencing (property test: minimal changes, same-set consecutive), KPI calculation on a sample workbook (built from the made-up sample, not real data), PDF with both shifts, old runs without new fields, sv/en parity, browser smoke (375px).
+
+## 5. Cartons per pallet (user decision, supersedes earlier wording)
+- Register column `cartonCount` = **cartons per pallet**, per product, next to name, article number, allergen and line. Labels: EN "Cartons per pallet", SV "Kartonger per pall". Editable from the keyboard like other cells.
+- Validation (client + server, shared `register-validation.ts`): a **positive whole number** (0, negatives, fractions, text rejected: codes `not_whole`, `not_positive`); empty is allowed (= not entered).
+- It is the SINGLE source of the pallet size. Rounding of recommended production goes UP to a multiple of this value. The data-derived batch size is no longer used when the cell is filled. Empty -> fall back to the data-derived value, flagged `assumed` ("assumed, confirm"). An explicit `product_params` batchSize setting still wins (existing precedence), but the UI links to the register for the pallet size; no second copy of the number anywhere else.
+- Capacity & Shifts converts line capacity pallets -> cartons with the SAME register value per product (`cartons = pallets x cartonCount`); a product without a value uses the assumed fallback, flagged. Hinkar (line 5) products use the same column.
+- Other pages (plan, dashboard, capacity) only SHOW the pallet size and link to `/register#row-<id>` for editing.
+- Tests: rounding to the register value, fallback + assumed flag, validation (positive whole number), pallet-to-carton capacity conversion, line 5 uses the column.

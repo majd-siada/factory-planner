@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 /** The shared table look: light-grey header row, dividers, group header rows, selected row. A scrolling card, so phones never overflow. */
 export function DataTable({ caption, children, className = "" }: { caption: string; children: ReactNode; className?: string }) {
   return (
-    <div className="table-card table-scroll">
+    <div className="table-card table-scroll" role="region" aria-label={caption} tabIndex={0}>
       <table className={`dt ${className}`.trim()}>
         <caption className="sr-only">{caption}</caption>
         {children}

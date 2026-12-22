@@ -26,9 +26,9 @@ export function WorkbookTrial({ tr, lang }: { tr: TrialLabels; lang: Lang }) {
   const weekday = /^\d{4}-\d{2}-\d{2}$/.test(date) ? weekdayOf(date) : null;
   const week = plan?.week ?? (date ? isoWeek(date) : isoWeek(factoryNow().date));
 
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
+  /** Make the plan from the form as it is now. Choosing a file already does this, so step 2 shows what was detected. */
+  async function run(form: HTMLFormElement) {
+    const f = new FormData(form);
     const file = f.get("file");
     setBusy(true); setError(null);
     const r = await runTrialPlan({
@@ -39,6 +39,7 @@ export function WorkbookTrial({ tr, lang }: { tr: TrialLabels; lang: Lang }) {
     if (r.error) setError(r.error);
     setBusy(false);
   }
+  const submit = (e: React.FormEvent<HTMLFormElement>) => { e.preventDefault(); void run(e.currentTarget); };
 
   const step = plan ? 3 : fileName ? 2 : 1;
   const problems = plan?.problems ?? [];
@@ -65,7 +66,7 @@ export function WorkbookTrial({ tr, lang }: { tr: TrialLabels; lang: Lang }) {
           <div className="field-row">
             <label>
               {tr.orderFileLabel}
-              <input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required={!plan} onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)} />
+              <input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required={!plan} onChange={(e) => { const f = e.target.files?.[0]; setFileName(f?.name ?? null); if (f && formRef.current) void run(formRef.current); }} />
             </label>
             <label>
               {tr.dayPicker}

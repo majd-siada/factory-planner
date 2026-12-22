@@ -12,17 +12,18 @@ import { Chip } from "../components/Chip";
 import { InfoNote } from "../components/InfoNote";
 import { KpiTile } from "../components/KpiTile";
 import { PageHeader } from "../components/PageHeader";
+import { ScrollRegion } from "../components/ScrollRegion";
 import { SideCard } from "../components/SideCard";
 import { IconAlert, IconBox, IconCapacity, IconCheck } from "../components/icons";
 import { usePlanSource } from "../plan-session";
 import { SettingsIo } from "../settings-io";
 import { useSettings } from "../settings-store";
-import { fmt } from "../shift-plan";
+import { fmt } from "../format";
 import { AdjustmentsEditor } from "./adjustments-editor";
 
-export function CapacityEditor({ tr, lang, trial, date }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string }) {
+export function CapacityEditor({ tr, lang, trial, date, hasRun = true }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string; hasRun?: boolean }) {
   const [settings, setSettings] = useSettings();
-  const src = usePlanSource({ trial, lang, date, tr });
+  const src = usePlanSource({ trial, lang, date, tr, enabled: hasRun });
   const { plan } = src;
   const planDate = plan?.date ?? date ?? "";
   const shifts: LineShifts[] = [...(plan?.shifts ?? [])].sort((a, b) => a.line - b.line);
@@ -74,7 +75,7 @@ export function CapacityEditor({ tr, lang, trial, date }: { tr: TrialLabels; lan
         eyebrow={`${tr.shellEyebrow} / ${tr.weekWord} ${plan?.week ?? isoWeek(factoryNow().date)}`}
         title={tr.capTitle}
         subtitle={tr.capSubtitle}
-        status={plan ? <Chip tone={overLines.length ? "orange" : "green"}>{planDate} · {overLines.length ? tr.capOver : tr.statusPlanned}</Chip> : <Chip>{tr.statusNone}</Chip>}
+        status={plan ? <Chip tone={overLines.length ? "orange" : hasRun ? "green" : "neutral"}>{planDate} · {overLines.length ? tr.capOver : hasRun ? tr.statusPlanned : tr.statusDraft}</Chip> : <Chip>{tr.statusNone}</Chip>}
       />
       {src.error && <div className="alert error" role="alert">{src.error.message}</div>}
 
@@ -90,7 +91,7 @@ export function CapacityEditor({ tr, lang, trial, date }: { tr: TrialLabels; lan
           <section aria-labelledby="cap-load">
             <h2 id="cap-load">{tr.capTableTitle}</h2>
             {!plan ? <div className="card"><p className="muted">{tr.capNoPlanNote}</p>{src.empty && <Link href="/workbook" className="btn">{tr.navWorkbook}</Link>}</div> : (
-              <div className="table-card table-scroll">
+              <ScrollRegion className="table-card table-scroll" label={tr.capTableTitle}>
                 <table className="dt">
                   <caption className="sr-only">{tr.capTableTitle}</caption>
                   <thead><tr><th scope="col">{tr.capColLine}</th><th scope="col">{tr.capColShift}</th><th scope="col" className="num">{tr.capColPlanned}</th><th scope="col" className="num">{tr.capColCapacity}</th><th scope="col">{tr.capColUtil}</th><th scope="col">{tr.capColStatus}</th></tr></thead>
@@ -110,7 +111,7 @@ export function CapacityEditor({ tr, lang, trial, date }: { tr: TrialLabels; lan
                     })}
                   </tbody>
                 </table>
-              </div>
+              </ScrollRegion>
             )}
           </section>
 
@@ -118,7 +119,7 @@ export function CapacityEditor({ tr, lang, trial, date }: { tr: TrialLabels; lan
             <div className="panel-title"><h2 id="cap-settings">{tr.capSettingsTitle}</h2></div>
             <p className="muted small">{tr.capIntro} {tr.setSavedLocal}</p>
             <SettingsIo tr={tr} />
-            <div className="table-scroll">
+            <ScrollRegion label={tr.capSettingsTitle}>
               <table className="dt">
                 <caption className="sr-only">{tr.capSettingsTitle}</caption>
                 <thead><tr><th scope="col">{tr.capColLine}</th><th scope="col">{tr.capShifts}</th><th scope="col">{tr.capPallets}</th><th scope="col">{tr.capOverrides}</th></tr></thead>
@@ -168,7 +169,7 @@ export function CapacityEditor({ tr, lang, trial, date }: { tr: TrialLabels; lan
                   })}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
           </section>
 
           <section className="card" id="fill" aria-labelledby="cap-fill">

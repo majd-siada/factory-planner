@@ -5,7 +5,7 @@ export function SideCard({ eyebrow, title, tone = "neutral", children }: { eyebr
   return (
     <section className={`side-card side-${tone}`}>
       {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-      {title && <h3>{title}</h3>}
+      {title && <h2>{title}</h2>}
       {children}
     </section>
   );

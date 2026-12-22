@@ -9,5 +9,5 @@ export const dynamic = "force-dynamic";
 export default async function PrintoutPage() {
   const lang = await getLang();
   const trial = isTrialMode();
-  return <PrintoutView tr={trialLabels(lang)} lang={lang} trial={trial} date={trial ? undefined : latestPlanRun()?.planDate} />;
+  return <PrintoutView tr={trialLabels(lang)} lang={lang} trial={trial} date={trial ? undefined : latestPlanRun()?.planDate} hasRun={trial || !!latestPlanRun()} />;
 }

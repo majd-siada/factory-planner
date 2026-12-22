@@ -32,7 +32,7 @@ export function AppShell({ lang, labels: l, trial, children }: { lang: Lang; lab
   return (
     <div className="app-shell">
       <a href="#content" className="skip-link">{l.skip}</a>
-      <aside className="sidebar">
+      <aside className="sidebar" aria-label={l.appName}>
         <Link href="/" className="brand">
           <span className="logo-tile" aria-hidden="true">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/sevan-logo.png" alt="" width={28} height={28} /></span>
           <span className="brand-text">

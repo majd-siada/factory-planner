@@ -4,6 +4,7 @@ import { loadDashboard } from "@/lib/inventory-source";
 import type { InventoryItem, ParamKey } from "@/lib/inventory-types";
 import { ProjectionChart } from "./projection-chart";
 import { PageHeader } from "../components/PageHeader";
+import { ScrollRegion } from "../components/ScrollRegion";
 import { Chip } from "../components/Chip";
 import { KpiPanel } from "./kpi-panel";
 import { isTrialMode } from "@/lib/mode";
@@ -126,7 +127,7 @@ export default async function DashboardPage() {
 
       <section className="card" aria-labelledby="all">
         <h2 id="all">{tr.dAllProducts}</h2>
-        <div className="table-scroll">
+        <ScrollRegion label={tr.dAllProducts}>
           <table>
             <thead>
               <tr>
@@ -154,7 +155,7 @@ export default async function DashboardPage() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       </section>
     </>
   );

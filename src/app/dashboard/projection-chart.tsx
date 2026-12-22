@@ -1,5 +1,6 @@
 // Stock projection line chart: plain SVG, no chart library. A data table is
 // included for screen readers and keyboard users.
+import { ScrollRegion } from "../components/ScrollRegion";
 import type { ProjectionResponse } from "@/lib/inventory-types";
 
 const COLORS = ["#00647a", "#0e9e45", "#b45309", "#7c3aed", "#be123c", "#0369a1"];
@@ -46,7 +47,7 @@ export function ProjectionChart({ data, labels }: { data: ProjectionResponse; la
       </ul>
       <details>
         <summary>{labels.projected} ({labels.date})</summary>
-        <div className="table-scroll">
+        <ScrollRegion label={labels.projected}>
           <table>
             <thead>
               <tr><th scope="col">{labels.date}</th>{series.map((s) => <th scope="col" key={s.id} className="num">{s.name}</th>)}</tr>
@@ -57,7 +58,7 @@ export function ProjectionChart({ data, labels }: { data: ProjectionResponse; la
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       </details>
     </figure>
   );

@@ -287,7 +287,7 @@ table.register th[scope="row"] { font-weight: 400; color: var(--ink); font-size:
 .icon-btn:hover:not(:disabled) { background: var(--head-bg); color: var(--ink); border-color: var(--line); }
 tfoot th, tfoot td { background: var(--head-bg); font-weight: 700; text-transform: none; letter-spacing: 0; font-size: 0.92rem; color: var(--ink); }
 td .chip + .small-btn, td .small-btn + .small-btn { margin-left: 6px; }
-@media (max-width: 1100px) { .split { grid-template-columns: minmax(0, 1fr); } .split-side { position: static; } }
+@media (max-width: 1360px) { .split { grid-template-columns: minmax(0, 1fr); } .split-side { position: static; } }
 td.decision { display: table-cell; min-width: 150px; } td.decision > * { margin: 2px 6px 2px 0; }
 .field-row label, .toolbar label { min-width: 0; max-width: 100%; }
 .field-row input[type="file"], .toolbar select, .field-row select { max-width: 100%; }
@@ -302,3 +302,4 @@ td.decision { display: table-cell; min-width: 150px; } td.decision > * { margin:
 .data-grid td:first-child input { min-width: 16em; }
 .chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .mapper { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
+.side-card h2, .explain-panel h2 { margin: 0 0 8px; font-size: 1.05rem; }

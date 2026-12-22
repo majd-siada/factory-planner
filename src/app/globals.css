@@ -162,3 +162,4 @@ td.why { max-width: 360px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
 .weekday-readout { margin: 0; padding-bottom: 8px; }
 .negative { color: var(--err-line); font-weight: 700; }
+.block { display: block; } td .badge.assumed { margin-top: 2px; }

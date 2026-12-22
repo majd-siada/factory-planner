@@ -42,13 +42,13 @@ export function LinesView({ tr, lang, trial, date }: { tr: TrialLabels; lang: La
   const order = ls ? (activeShift === "day" ? ls.allergenOrder.day : ls.allergenOrder.evening) : [];
   const changes = ls ? (activeShift === "day" ? ls.allergenOrder.changes.day : ls.allergenOrder.changes.evening) : 0;
 
-  // group header rows: items arrive in the engine's order; consecutive items of one group sit together
-  const groups: { name: string; rows: PlanItem[] }[] = [];
+  // Group header rows: one block per production group (first appearance order); inside a group the engine's allergen order is kept.
+  const groupMap = new Map<string, PlanItem[]>();
   for (const i of items) {
     const name = i.info?.group ?? "–";
-    const last = groups[groups.length - 1];
-    if (last && last.name === name) last.rows.push(i); else groups.push({ name, rows: [i] });
+    groupMap.set(name, [...(groupMap.get(name) ?? []), i]);
   }
+  const groups = [...groupMap].map(([name, rows]) => ({ name, rows }));
 
   function move(i: PlanItem, to: ShiftName) {
     setSettings({ ...settings, shiftMoves: [...settings.shiftMoves.filter((m) => !(m.date === planDate && m.productId === i.id)), { date: planDate, productId: i.id, shift: to }] });

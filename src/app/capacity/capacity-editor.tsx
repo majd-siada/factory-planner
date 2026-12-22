@@ -1,183 +1,217 @@
 "use client";
-// Capacity & Shifts: shifts per line, pallets per shift, per-date shift overrides, a summary of the
-// current plan (over / spare capacity) and fill suggestions (explicit Add buttons only).
-// No calculation here: the summary and the suggestions come from the plan response.
-import { useEffect, useState } from "react";
-import type { TrialLabels } from "@/lib/i18n";
+// Capacity & Shifts: KPI tiles, load per line and shift (utilisation bars), the capacity settings
+// (shifts, pallets per shift, per-date overrides), fill suggestions (explicit Add only) and the
+// forecast adjustments. Figures come from the plan response; the tiles only add up its numbers.
+import Link from "next/link";
+import { useState } from "react";
+import type { Lang, TrialLabels } from "@/lib/i18n";
+import { isoWeek, factoryNow } from "@/lib/dates";
 import { sanitizeSettings } from "@/lib/settings-validation";
 import { LINE_IDS, type LineId, type LineShifts, type ShiftCount } from "@/lib/settings-types";
+import { Chip } from "../components/Chip";
+import { InfoNote } from "../components/InfoNote";
+import { KpiTile } from "../components/KpiTile";
+import { PageHeader } from "../components/PageHeader";
+import { SideCard } from "../components/SideCard";
+import { IconAlert, IconBox, IconCapacity, IconCheck } from "../components/icons";
+import { usePlanSource } from "../plan-session";
 import { SettingsIo } from "../settings-io";
 import { useSettings } from "../settings-store";
-import { AdjustmentsEditor } from "./adjustments-editor";
-import { LAST_SHIFTS_KEY } from "../shift-keys";
 import { fmt } from "../shift-plan";
+import { AdjustmentsEditor } from "./adjustments-editor";
 
-export function CapacityEditor({ tr, lang, serverShifts, livePlanDate }: { tr: TrialLabels; lang?: string; serverShifts?: LineShifts[]; livePlanDate?: string }) {
+export function CapacityEditor({ tr, lang, trial, date }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string }) {
   const [settings, setSettings] = useSettings();
-  const [shifts, setShifts] = useState<LineShifts[] | null>(serverShifts ?? null);
-  const [planDate, setPlanDate] = useState<string>(livePlanDate ?? "");
+  const src = usePlanSource({ trial, lang, date, tr });
+  const { plan } = src;
+  const planDate = plan?.date ?? date ?? "";
+  const shifts: LineShifts[] = [...(plan?.shifts ?? [])].sort((a, b) => a.line - b.line);
   const [newDate, setNewDate] = useState<Partial<Record<LineId, string>>>({});
   const [palletDraft, setPalletDraft] = useState<Partial<Record<LineId, string>>>({});
   const [palletError, setPalletError] = useState<Partial<Record<LineId, boolean>>>({});
 
-  /** Empty = not entered; otherwise a number above 0. A bad value is shown but never saved. */
+  const setLine = (id: LineId, patch: Partial<(typeof settings.capacity.lines)[LineId]>) =>
+    setSettings({ ...settings, capacity: { lines: { ...settings.capacity.lines, [id]: { ...settings.capacity.lines[id], ...patch } } } });
+
+  /** Empty = not entered; otherwise a number above 0 within the server's rules. A bad value is shown but never saved. */
   function editPallets(id: LineId, raw: string) {
     setPalletDraft((d) => ({ ...d, [id]: raw }));
     if (raw.trim() === "") { setPalletError((e) => ({ ...e, [id]: false })); setLine(id, { palletsPerShift: null }); return; }
     const n = Number(raw.replace(",", "."));
     if (!Number.isFinite(n) || n <= 0) { setPalletError((e) => ({ ...e, [id]: true })); return; }
     const probe = { ...settings, capacity: { lines: { ...settings.capacity.lines, [id]: { ...settings.capacity.lines[id], palletsPerShift: n } } } };
-    if (sanitizeSettings(probe).errors.length > 0) { setPalletError((e) => ({ ...e, [id]: true })); return; } // same rules as the server
+    if (sanitizeSettings(probe).errors.length > 0) { setPalletError((e) => ({ ...e, [id]: true })); return; }
     setPalletError((e) => ({ ...e, [id]: false }));
     setLine(id, { palletsPerShift: n });
   }
 
-  // Normal mode: the plan with this browser's settings (the stored run knows nothing about them).
-  const settingsKey = JSON.stringify(settings);
-  useEffect(() => {
-    if (!livePlanDate) return;
-    const ctrl = new AbortController();
-    fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date: livePlanDate, lang, settings: JSON.parse(settingsKey) }), signal: ctrl.signal })
-      .then(async (res) => { if (res.ok) { const plan = (await res.json()) as { shifts?: LineShifts[] }; if (plan.shifts) { setShifts(plan.shifts); setPlanDate(livePlanDate); } } })
-      .catch(() => { /* keep what is shown */ });
-    return () => ctrl.abort();
-  }, [livePlanDate, lang, settingsKey]);
-
-  useEffect(() => {
-    if (serverShifts) return;
-    try {
-      const raw = sessionStorage.getItem(LAST_SHIFTS_KEY);
-      if (raw) {
-        const last = JSON.parse(raw) as { date: string; shifts: LineShifts[] };
-        setShifts(last.shifts);
-        setPlanDate(last.date);
-      }
-    } catch { /* no plan yet */ }
-  }, [serverShifts]);
-
-  const setLine = (id: LineId, patch: Partial<(typeof settings.capacity.lines)[LineId]>) =>
-    setSettings({ ...settings, capacity: { lines: { ...settings.capacity.lines, [id]: { ...settings.capacity.lines[id], ...patch } } } });
-
-  /** Explicit user action: the suggested product is placed in the day shift of the plan's date (a shift move). */
+  /** Explicit user action: the suggested product goes into the day shift of the plan's date (a shift move). */
   function addFill(productId: string) {
     if (!planDate) return;
-    const moves = settings.shiftMoves.filter((m) => !(m.date === planDate && m.productId === productId));
-    setSettings({ ...settings, shiftMoves: [...moves, { date: planDate, productId, shift: "day" }] });
+    setSettings({ ...settings, shiftMoves: [...settings.shiftMoves.filter((m) => !(m.date === planDate && m.productId === productId)), { date: planDate, productId, shift: "day" }] });
   }
+
+  const limited = shifts.filter((s) => s.capacityPallets);
+  const planned = shifts.reduce((a, s) => a + s.usedPallets.day + s.usedPallets.evening, 0);
+  const rated = limited.reduce((a, s) => a + (s.capacityPallets ?? 0), 0);
+  const open = shifts.reduce((a, s) => a + s.spare, 0);
+  const overload = shifts.reduce((a, s) => a + (s.overBy ?? 0), 0);
+  const fills = shifts.flatMap((s) => s.fillSuggestions.map((p) => ({ line: s.line, p })));
+  const overLines = shifts.filter((s) => s.over || s.warning === "over_capacity");
+  const notEntered = shifts.filter((s) => s.warning === "capacity_not_entered" || s.palletsPerShift === null);
+  const lineName = (l: number) => `${tr.line} ${l} – ${tr.lineNames[l]}`;
+
+  const rows = shifts.flatMap((s) => {
+    const two = s.count === 2 || s.evening.length > 0;
+    const per = s.palletsPerShift;
+    const mk = (shift: "day" | "evening") => ({ s, shift, used: s.usedPallets[shift], cap: per, over: per !== null && s.usedPallets[shift] > per });
+    return two ? [mk("day"), mk("evening")] : [mk("day")];
+  });
 
   return (
     <>
-      <h1>{tr.capTitle}</h1>
-      <p className="muted">{tr.capIntro}</p>
-      <p className="muted small">{tr.setSavedLocal}</p>
-      <SettingsIo tr={tr} />
+      <PageHeader
+        eyebrow={`${tr.shellEyebrow} / ${tr.weekWord} ${plan?.week ?? isoWeek(factoryNow().date)}`}
+        title={tr.capTitle}
+        subtitle={tr.capSubtitle}
+        status={plan ? <Chip tone={overLines.length ? "orange" : "green"}>{planDate} · {overLines.length ? tr.capOver : tr.statusPlanned}</Chip> : <Chip>{tr.statusNone}</Chip>}
+      />
+      {src.error && <div className="alert error" role="alert">{src.error.message}</div>}
 
-      <div className="lines wide">
-        {LINE_IDS.map((id) => {
-          const cap = settings.capacity.lines[id];
-          const sum = shifts?.find((s) => s.line === id);
-          const overrides = Object.entries(cap.shiftOverrides).sort(([a], [b]) => a.localeCompare(b));
-          return (
-            <section key={id} className="card" aria-labelledby={`cap-${id}`}>
-              <h2 id={`cap-${id}`}>{tr.line} {id} – {tr.lineNames[id]}</h2>
-              {id === 5 ? <p className="muted">{tr.capNoLimit}</p> : (
-                <>
-                  <div className="cap-fields">
-                    <label>
-                      {tr.capShifts}
-                      <select value={cap.shifts} onChange={(e) => setLine(id, { shifts: Number(e.target.value) as ShiftCount })}>
-                        {[1, 2].map((n) => <option key={n} value={n}>{tr.capShiftOptions[n]}</option>)}
-                      </select>
-                    </label>
-                    <label>
-                      {tr.capPallets}
-                      <input
-                        type="number" min="1" step="any" inputMode="decimal"
-                        value={palletDraft[id] ?? cap.palletsPerShift ?? ""}
-                        placeholder={tr.capEnter}
-                        aria-invalid={palletError[id] ? true : undefined}
-                        aria-describedby={palletError[id] ? `cap-${id}-err` : cap.palletsPerShift === null ? `cap-${id}-hint` : undefined}
-                        onChange={(e) => editPallets(id, e.target.value)}
-                        onBlur={() => setPalletDraft((d) => (palletError[id] ? d : { ...d, [id]: undefined }))}
-                      />
-                    </label>
-                  </div>
-                  {palletError[id] && <p id={`cap-${id}-err`} className="cell-msg" role="alert">{tr.capPalletsInvalid}</p>}
-                  {cap.palletsPerShift === null && !palletError[id] && <p id={`cap-${id}-hint`} className="badge assumed">{tr.capNotEntered}</p>}
+      <div className="kpi-row">
+        <KpiTile icon={<IconBox />} label={tr.capKpiPlanned} value={fmt(planned)} unit={tr.capPalletsUnit} />
+        <KpiTile icon={<IconCapacity />} label={tr.capKpiRated} value={rated ? fmt(rated) : "–"} unit={rated ? tr.capPalletsUnit : undefined} caption={rated ? undefined : tr.capNotEntered} />
+        <KpiTile icon={<IconCheck />} label={tr.capKpiOpen} value={fmt(open)} unit={tr.capPalletsUnit} tone="healthy" />
+        <KpiTile icon={<IconAlert />} label={tr.capKpiOverload} value={fmt(overload)} unit={tr.capPalletsUnit} tone={overload > 0 ? "risk" : "neutral"} />
+      </div>
 
-                  <h3>{tr.capOverrides}</h3>
-                  <ul className="plain-list small">
-                    {overrides.map(([date, count]) => (
-                      <li key={date}>
-                        {date}: {tr.capShiftOptions[count]}{" "}
-                        <button type="button" className="secondary" onClick={() => { const { [date]: _gone, ...rest } = cap.shiftOverrides; void _gone; setLine(id, { shiftOverrides: rest }); }}>
-                          {tr.capOverrideRemove}<span className="sr-only"> {date}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="cap-fields">
-                    <label>
-                      {tr.kpiDate}
-                      <input type="date" value={newDate[id] ?? ""} onChange={(e) => setNewDate({ ...newDate, [id]: e.target.value })} />
-                    </label>
-                    <button
-                      type="button" className="secondary"
-                      disabled={!newDate[id]}
-                      onClick={() => { const d = newDate[id]!; setLine(id, { shiftOverrides: { ...cap.shiftOverrides, [d]: cap.shifts === 1 ? 2 : 1 } }); setNewDate({ ...newDate, [id]: "" }); }}
-                    >{tr.capOverrideAdd}</button>
-                  </div>
-                  {overrides.length > 0 && (
-                    <div className="small">
-                      {overrides.map(([date, count]) => (
-                        <label key={date} className="inline-label">
-                          {date}
-                          <select value={count} onChange={(e) => setLine(id, { shiftOverrides: { ...cap.shiftOverrides, [date]: Number(e.target.value) as ShiftCount } })}>
+      <div className="split">
+        <div className="split-main">
+          <section aria-labelledby="cap-load">
+            <h2 id="cap-load">{tr.capTableTitle}</h2>
+            {!plan ? <div className="card"><p className="muted">{tr.capNoPlanNote}</p>{src.empty && <Link href="/workbook" className="btn">{tr.navWorkbook}</Link>}</div> : (
+              <div className="table-card table-scroll">
+                <table className="dt">
+                  <caption className="sr-only">{tr.capTableTitle}</caption>
+                  <thead><tr><th scope="col">{tr.capColLine}</th><th scope="col">{tr.capColShift}</th><th scope="col" className="num">{tr.capColPlanned}</th><th scope="col" className="num">{tr.capColCapacity}</th><th scope="col">{tr.capColUtil}</th><th scope="col">{tr.capColStatus}</th></tr></thead>
+                  <tbody>
+                    {rows.map(({ s, shift, used, cap, over }) => {
+                      const pct = cap ? Math.min(100, (used / cap) * 100) : 0;
+                      return (
+                        <tr key={`${s.line}-${shift}`} className={over ? "over-row" : undefined}>
+                          <th scope="row">{lineName(s.line)}</th>
+                          <td>{shift === "day" ? tr.capDay : tr.capEvening}</td>
+                          <td className="num plain">{fmt(used)}</td>
+                          <td className="num plain">{cap === null ? "–" : fmt(cap)}</td>
+                          <td style={{ minWidth: 120 }}>{cap ? <div className={`bar${over ? " over" : ""}`} role="img" aria-label={`${Math.round(pct)} %`}><span style={{ width: `${pct}%` }} /></div> : <span className="muted small">{tr.capNotEntered}</span>}</td>
+                          <td>{cap === null ? <Chip>{tr.capNotEntered}</Chip> : over ? <Chip tone="orange">{tr.capOverChip.replace("{n}", fmt(used - cap))}</Chip> : <Chip tone="green">{tr.capSpareChip.replace("{n}", fmt(cap - used))}</Chip>}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="card" aria-labelledby="cap-settings">
+            <div className="panel-title"><h2 id="cap-settings">{tr.capSettingsTitle}</h2></div>
+            <p className="muted small">{tr.capIntro} {tr.setSavedLocal}</p>
+            <SettingsIo tr={tr} />
+            <div className="table-scroll">
+              <table className="dt">
+                <caption className="sr-only">{tr.capSettingsTitle}</caption>
+                <thead><tr><th scope="col">{tr.capColLine}</th><th scope="col">{tr.capShifts}</th><th scope="col">{tr.capPallets}</th><th scope="col">{tr.capOverrides}</th></tr></thead>
+                <tbody>
+                  {LINE_IDS.map((id) => {
+                    const cap = settings.capacity.lines[id];
+                    const overrides = Object.entries(cap.shiftOverrides).sort(([a], [b]) => a.localeCompare(b));
+                    return (
+                      <tr key={id}>
+                        <th scope="row">{lineName(id)}</th>
+                        <td>
+                          <select aria-label={`${tr.capShifts}: ${lineName(id)}`} value={cap.shifts} onChange={(e) => setLine(id, { shifts: Number(e.target.value) as ShiftCount })}>
                             {[1, 2].map((n) => <option key={n} value={n}>{tr.capShiftOptions[n]}</option>)}
                           </select>
-                        </label>
-                      ))}
-                    </div>
-                  )}
+                        </td>
+                        <td>
+                          <input
+                            type="number" min="1" step="any" inputMode="decimal" aria-label={`${tr.capPallets}: ${lineName(id)}`}
+                            value={palletDraft[id] ?? cap.palletsPerShift ?? ""} placeholder={tr.capEnter}
+                            aria-invalid={palletError[id] ? true : undefined} aria-describedby={palletError[id] ? `cap-${id}-err` : undefined}
+                            onChange={(e) => editPallets(id, e.target.value)}
+                            onBlur={() => setPalletDraft((d) => (palletError[id] ? d : { ...d, [id]: undefined }))}
+                          />
+                          {palletError[id] && <p id={`cap-${id}-err`} className="cell-msg" role="alert">{tr.capPalletsInvalid}</p>}
+                          {cap.palletsPerShift === null && !palletError[id] && <p className="muted small">{tr.capNotEntered}</p>}
+                        </td>
+                        <td>
+                          <ul className="plain-list small">
+                            {overrides.map(([d, count]) => (
+                              <li key={d}>
+                                <label className="inline-label">{d}
+                                  <select value={count} onChange={(e) => setLine(id, { shiftOverrides: { ...cap.shiftOverrides, [d]: Number(e.target.value) as ShiftCount } })}>
+                                    {[1, 2].map((n) => <option key={n} value={n}>{tr.capShiftOptions[n]}</option>)}
+                                  </select>
+                                </label>
+                                <button type="button" className="secondary small-btn" onClick={() => { const { [d]: _gone, ...rest } = cap.shiftOverrides; void _gone; setLine(id, { shiftOverrides: rest }); }}>{tr.capOverrideRemove}<span className="sr-only"> {d}</span></button>
+                              </li>
+                            ))}
+                          </ul>
+                          <div className="cap-fields">
+                            <input type="date" aria-label={`${tr.capOverrides}: ${lineName(id)}`} value={newDate[id] ?? ""} onChange={(e) => setNewDate({ ...newDate, [id]: e.target.value })} />
+                            <button type="button" className="secondary small-btn" disabled={!newDate[id]} onClick={() => { const d = newDate[id]!; setLine(id, { shiftOverrides: { ...cap.shiftOverrides, [d]: cap.shifts === 1 ? 2 : 1 } }); setNewDate({ ...newDate, [id]: "" }); }}>{tr.capOverrideAdd}</button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-                  {sum && (
-                    <div className={`alert ${sum.over ? "warn" : "ok"}`} role="status">
-                      <h3>{tr.capSummary}</h3>
-                      <p className="small">
-                        {tr.capDay}: {fmt(sum.usedPallets.day)} · {tr.capEvening}: {fmt(sum.usedPallets.evening)} · {tr.capSpare}: {fmt(sum.spare)}
-                        {sum.over && <> · <strong>{tr.capOver}</strong></>}
-                      </p>
-                      {sum.explanation && <p className="small">{sum.explanation}</p>}
-                    </div>
-                  )}
-                  {sum && sum.fillSuggestions.length > 0 && (
-                    <>
-                      <h3>{tr.capFill}</h3>
-                      <p className="muted small">{tr.capFillHelp}</p>
-                      <ul className="plain-list">
-                        {sum.fillSuggestions.map((p) => {
-                          const done = settings.shiftMoves.some((m) => m.date === planDate && m.productId === p.id);
-                          return (
-                            <li key={p.id}>
-                              {p.product} <span className="muted small">{p.id}</span> – {p.quantity ?? p.cartons}
-                              {p.palletSize !== undefined && <> · <a href={`/register#row-${p.id}`}>{tr.palletSizeLabel}: {p.palletSize}</a>{p.assumed && <> <span className="badge assumed">{tr.dAssumed}</span></>}</>}
-                              <p className="small muted">{p.explanation}</p>
-                              <button type="button" disabled={done} onClick={() => addFill(p.id)}>{done ? tr.capFillAdded : tr.capFillAdd}</button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </>
-                  )}
-                </>
-              )}
-            </section>
-          );
-        })}
+          <section className="card" id="fill" aria-labelledby="cap-fill">
+            <h2 id="cap-fill">{tr.capFill}</h2>
+            <p className="muted small">{tr.capFillHelp}</p>
+            {fills.length === 0 ? <p className="muted">{tr.capFillNone}</p> : (
+              <ul className="plain-list">
+                {fills.map(({ line, p }) => {
+                  const done = settings.shiftMoves.some((m) => m.date === planDate && m.productId === p.id);
+                  return (
+                    <li key={`${line}-${p.id}`}>
+                      <strong>{p.product}</strong> <span className="muted small">{p.id}</span> – {p.quantity ?? p.cartons} {tr.cartons.toLowerCase()} <Chip tone="green">{lineName(line)}</Chip>
+                      {p.palletSize !== undefined && <> · <Link href={`/register#row-${p.id}`}>{tr.palletSizeLabel}: {p.palletSize}</Link>{p.assumed && <> <span className="badge assumed">{tr.dAssumed}</span></>}</>}
+                      <p className="small muted">{p.explanation}</p>
+                      <button type="button" disabled={done} onClick={() => addFill(p.id)}>{done ? tr.capFillAdded : tr.capFillAdd}</button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <AdjustmentsEditor tr={tr} />
+        </div>
+
+        <aside className="split-side" aria-label={tr.capActionNeeded}>
+          <SideCard eyebrow={tr.capActionNeeded} tone={overLines.length || notEntered.length ? "warn" : "ok"}>
+            {overLines.length === 0 && notEntered.length === 0 ? <p>{tr.capActionNone}</p> : (
+              <ul>
+                {overLines.map((s) => <li key={`o${s.line}`}>{tr.capActionOver.replace("{line}", lineName(s.line)).replace("{n}", fmt(s.overBy ?? 0))}</li>)}
+                {notEntered.map((s) => <li key={`n${s.line}`}>{tr.capActionEnter.replace("{line}", lineName(s.line))}</li>)}
+              </ul>
+            )}
+            <Link href="/lines">{tr.capActionLink}</Link>
+          </SideCard>
+          <SideCard eyebrow={tr.capOptionalRun}>
+            <p>{fills.length ? tr.capOptionalRunText.replace("{n}", String(fills.length)) : tr.capOptionalRunNone}</p>
+            {fills.length > 0 && <a href="#fill">{tr.capOptionalLink}</a>}
+          </SideCard>
+          <InfoNote>{tr.capNeverAuto}</InfoNote>
+        </aside>
       </div>
-      {!shifts && <p className="muted">{tr.capNoPlan}</p>}
-
-      <AdjustmentsEditor tr={tr} />
+      <InfoNote>{tr.footCartons}</InfoNote>
     </>
   );
 }

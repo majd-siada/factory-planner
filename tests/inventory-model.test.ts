@@ -27,8 +27,8 @@ describe("computeInventory", () => {
     expect(i).toMatchObject({ id: "1", name: "Hummus A", onHand: 100, position: 100 });
     expect(i.forecast).toMatchObject({ total: 80, confirmed: 80, estimated: 0 }); // Mon + Tue
     expect(i).toMatchObject({ target: 110, netRequirement: 10, recommended: 50, batches: 1 });
-    expect(i.params.safety).toEqual({ value: 30, assumed: false });
-    expect(i.params.leadTimeDays).toEqual({ value: 0, assumed: true });
+    expect(i.params.safety).toMatchObject({ value: 30, assumed: false });
+    expect(i.params.leadTimeDays).toMatchObject({ value: 0, assumed: true });
     expect(i.explanation).toContain("required 10 -> rounded to 50");
   });
 
@@ -134,7 +134,7 @@ describe("strategic reserve reduces availability (round 2)", () => {
   it("worked example: reserve 1000, on hand 700, orders 4000 -> available -300, net requirement 4300", () => {
     const i = computeInventory({ ...base, params: reserveParams(1000), sheets: [sheet("652", [{ id: 1, name: "Hummus A", inv: 700, orders: [4000, 0, 0, 0] }])] }).items[0];
     expect(i).toMatchObject({ onHand: 700, reserve: 1000, reserved: 0, available: -300, position: -300, netRequirement: 4300, recommended: 4300 });
-    expect(i.params.reserve).toEqual({ value: 1000, assumed: false });
+    expect(i.params.reserve).toMatchObject({ value: 1000, assumed: false });
     expect(i.explanation).toContain("reserve 1000");
     expect(i.explanationParts).toMatchObject({ reserve: 1000, available: -300, position: -300 });
     expect(i.series.stock[0]).toBe(-300 - 4000); // the projection starts from the available stock
@@ -152,5 +152,35 @@ describe("strategic reserve reduces availability (round 2)", () => {
     const r = computeInventory({ ...base, params: reserveParams(1000), sheets: [sheet("652", [{ id: 1, name: "A", inv: 700, orders: [10, 0, 0, 0] }, { id: 2, name: "B", inv: 50, orders: [10, 0, 0, 0] }])] });
     expect(r.totals).toMatchObject({ onHand: 750, reserve: 1000, reserved: 0, available: -1000 + 750 - 0 });
     expect(r.totals.available).toBe(r.totals.onHand - r.totals.reserve - r.totals.reserved);
+  });
+});
+
+describe("pallet rounding from the register's cartons per pallet (round 2)", () => {
+  const base = { date: "2026-12-21", movements: [] as Movement[], defaultCoverageDays: 1, horizonDays: 7 };
+  const params = (over: Record<string, unknown> = {}) => ({ "1": { safety: 0, minLevel: null, maxLevel: null, batchSize: null, leadTimeDays: null, capacity: null, coverageDays: 1, reserve: 1000, ...over } });
+  const sheets = [sheet("652", [{ id: 1, name: "Hummus A", inv: 700, orders: [4000, 0, 0, 0] }])];
+
+  it("rounds the requirement UP to whole pallets of cartonCount cartons: 4300 -> 4320 = 30 pallets x 144", () => {
+    const i = computeInventory({ ...base, params: params(), sheets, cartonCounts: { "1": 144 } }).items[0];
+    expect(i).toMatchObject({ netRequirement: 4300, recommended: 4320, batches: 30 });
+    expect(i.params.batchSize).toEqual({ value: 144, assumed: false, source: "register" });
+    expect(i.explanation).toContain("required 4300 -> rounded to 4320 = 30 pallets x 144");
+    expect(i.explanationParts.batchSize).toBe(144);
+  });
+  it("an explicit batchSize in product_params wins over the register", () => {
+    const i = computeInventory({ ...base, params: params({ batchSize: 100 }), sheets, cartonCounts: { "1": 144 } }).items[0];
+    expect(i).toMatchObject({ recommended: 4300, batches: 43 });
+    expect(i.params.batchSize).toEqual({ value: 100, assumed: false, source: "setting" });
+  });
+  it("no cartonCount: falls back to the data-derived batch size, flagged assumed", () => {
+    for (const cc of [undefined, 0]) {
+      const i = computeInventory({ ...base, params: params(), sheets, cartonCounts: cc === undefined ? {} : { "1": cc } }).items[0];
+      expect(i.params.batchSize).toMatchObject({ assumed: true, source: "default" });
+      expect(i.recommended).toBe(4300); // no history: batch 1
+    }
+  });
+  it("capacity still caps in whole pallets", () => {
+    const i = computeInventory({ ...base, params: params({ capacity: 1000 }), sheets, cartonCounts: { "1": 144 } }).items[0];
+    expect(i.recommended).toBe(864); // 6 pallets
   });
 });

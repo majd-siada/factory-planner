@@ -76,6 +76,7 @@ export async function loadInventory(date: string, horizonDays: number, lang: Exp
     horizonDays,
     lang,
     lineFor: (id) => own(register, id)?.line ?? null,
+    cartonCounts: Object.fromEntries(Object.entries(register).flatMap(([id, info]) => (info.cartonCount ? [[id, info.cartonCount]] : []))),
   });
 }
 

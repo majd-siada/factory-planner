@@ -64,6 +64,6 @@ Per product `p`, per date `d`, the engine will compute and explain:
 
 ## Round 2 rules (back end)
 - **Reserve always reduces availability:** `available = on hand - strategic reserve - reserved` (can be negative); `position = available + incoming`. The target, net requirement, recommendation, status and projection all start from the position. Example: reserve 1000, on hand 700, orders 4000 -> available -300, net requirement 4300 (before batch rounding). The reserve is editable per product (register page and `PUT /api/product-params`).
-- **cartonCount** = cartons per pallet (register field). Informational; not yet used for batch rounding.
+- **Pallet rounding (rule-based, in cartons):** `cartonCount` = cartons per pallet (register field). The required quantity is rounded UP to whole pallets of that size, e.g. 4300 -> 4320 = 30 pallets x 144. If `cartonCount` is empty, the data-derived batch size is used and flagged "assumed, confirm". An explicit `batchSize` in product_params overrides both. Capacity still caps in whole pallets.
 - **Day picker is date first:** the plan is for a date (default tomorrow, Stockholm); the weekday is derived from it.
 - **Falafel group defaults (assumed, editable):** pack 2x2 (e.g. 2kgx2) = Large, every other falafel = Small. Hummus: <=200 g Small, >=275 g Medium/Large, 10 kg flexible. Vitlök Pressad line 2, Toum line 1.

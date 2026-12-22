@@ -228,13 +228,15 @@ export interface ParamValue {
   value: number | null;
   /** true = not set by anyone, the value is a data-derived default: show "assumed, confirm". */
   assumed: boolean;
+  /** Where the value comes from: an explicit setting, the register (cartons per pallet), or a data-derived default. */
+  source?: "setting" | "register" | "default";
 }
 export type ResolvedParams = Record<ParamKey, ParamValue>;
 
 /** Saved value wins; an unset (null) one uses the data-derived default and is flagged assumed. */
 export function resolveParams(saved: ProductParams, defaults: ProductParams): ResolvedParams {
   const out = {} as ResolvedParams;
-  for (const k of PARAM_KEYS) out[k] = saved[k] !== null ? { value: saved[k], assumed: false } : { value: defaults[k], assumed: true };
+  for (const k of PARAM_KEYS) out[k] = saved[k] !== null ? { value: saved[k], assumed: false, source: "setting" } : { value: defaults[k], assumed: true, source: "default" };
   return out;
 }
 
@@ -363,7 +365,9 @@ export function explain(p: ExplainParts, lang: ExplainLang = "en"): string {
     (p.forecastEstimated > 0 ? (sv ? ` (${fmt(p.forecastConfirmed)} bekräftade, ${fmt(p.forecastEstimated)} uppskattade från historik)` : ` (${fmt(p.forecastConfirmed)} confirmed, ${fmt(p.forecastEstimated)} estimated from history)`) : "");
   const head = `${stock}; ${demand}; ${sv ? "säkerhetslager" : "safety"} ${fmt(p.safety)}; ${sv ? "mål" : "target"} ${fmt(p.target)}`;
   if (p.net === 0) return sv ? `${head}. Lagret täcker målet: inget att producera.` : `${head}. Stock covers the target: nothing to produce.`;
-  const batches = p.batchSize > 1 && p.recommended % p.batchSize === 0 ? ` (${p.recommended / p.batchSize} x ${p.batchSize})` : "";
+  // "= 30 pallets x 144": whole pallets (batches) counted in cartons
+  const pallets = p.batchSize > 1 && p.recommended % p.batchSize === 0 ? p.recommended / p.batchSize : null;
+  const batches = pallets === null ? "" : sv ? ` = ${pallets} ${pallets === 1 ? "pall" : "pallar"} x ${p.batchSize}` : ` = ${pallets} ${pallets === 1 ? "pallet" : "pallets"} x ${p.batchSize}`;
   const round =
     p.recommended === p.net
       ? `${sv ? "behov" : "required"} ${fmt(p.net)}${batches}`

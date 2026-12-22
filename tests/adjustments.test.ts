@@ -77,3 +77,27 @@ describe("inventory AND plan use the adjusted forecast (one source)", () => {
     expect(plan.lines[1].items[0].netRequirement).toBe(240);
   });
 });
+
+describe("POST /api/inventory carries the settings (adjustments)", () => {
+  it("the same adjustment changes the inventory item and 422s on invalid settings", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    const dir = mkdtempSync(path.join(tmpdir(), "adj-inv-"));
+    process.env.DB_FILE = path.join(dir, "t.db");
+    process.env.ORDERS_FILE = path.join(process.cwd(), "data", "sample-orders.xlsx");
+    try {
+      const { POST } = await import("@/app/api/inventory/route");
+      const post = (body: unknown) => POST(new Request("http://x/api/inventory", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+      const base = (await (await post({ date: "2026-12-22" })).json()) as { items: { id: string; forecast: { total: number } }[] };
+      const id = base.items[0].id;
+      const adjusted = (await (await post({ date: "2026-12-22", settings: { adjustments: [{ id: "a", scope: { type: "product", id }, mode: "percent", value: 100, from: "2026-12-22", to: "2026-12-23", reason: "x" }] } })).json()) as { items: { id: string; forecast: { total: number }; adjustmentsApplied: unknown[] }[] };
+      const item = adjusted.items.find((i) => i.id === id)!;
+      expect(item.forecast.total).toBeGreaterThanOrEqual(base.items[0].forecast.total);
+      expect(item.adjustmentsApplied.length).toBeGreaterThan(0);
+      expect((await post({ settings: { adjustments: [{ id: "" }] } })).status).toBe(422);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

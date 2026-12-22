@@ -93,7 +93,7 @@ export function CapacityEditor({ tr, lang, trial, date, hasRun = true }: { tr: T
             <h2 id="cap-load">{tr.capTableTitle}</h2>
             <p className="muted small">{tr.capTableSub}</p>
             {!plan ? <div><p className="muted">{tr.capNoPlanNote}</p>{src.empty && <Link href="/workbook" className="btn">{tr.navWorkbook}</Link>}</div> : (
-              <ScrollRegion label={tr.capTableTitle}>
+              <ScrollRegion label={tr.capTableTitle} suffix={tr.scrollTable}>
                 <table className="dt">
                   <caption className="sr-only">{tr.capTableTitle}</caption>
                   <thead><tr><th scope="col">{tr.capColLine}</th><th scope="col">{tr.capColShift}</th><th scope="col" className="num">{tr.capColPlanned}</th><th scope="col" className="num">{tr.capColCapacity}</th><th scope="col">{tr.capColUtil}</th><th scope="col">{tr.capColStatus}</th></tr></thead>
@@ -104,7 +104,7 @@ export function CapacityEditor({ tr, lang, trial, date, hasRun = true }: { tr: T
                         <tr key={`${s.line}-${shift}`} className={over ? "over-row" : undefined}>
                           <th scope="row">{lineName(s.line)}</th>
                           <td>{shift === "day" ? tr.capDay : tr.capEvening}</td>
-                          <td className="num plain">{fmt(used)}</td>
+                          <td className="num plain">{fmt(used)}<span className="muted small block">{s.usedCartons ? `${s.usedCartons[shift]} ${tr.cartons.toLowerCase()}` : ""}</span></td>
                           <td className="num plain">{cap === null ? "–" : fmt(cap)}</td>
                           <td style={{ minWidth: 150 }}>{cap ? <div className="util"><div className={`bar${over ? " over" : ""}`} aria-hidden="true"><span style={{ width: `${pct}%` }} /></div><span className={`util-pct${over ? " over" : ""}`}>{Math.round((used / cap) * 100)}%</span></div> : <span className="muted small">{tr.capNotEntered}</span>}</td>
                           <td>{cap === null ? <Chip>{tr.capNotEntered}</Chip> : over ? <Chip tone="orange">{tr.capOverChip.replace("{n}", fmt(used - cap))}</Chip> : <Chip tone="green">{tr.capSpareChip.replace("{n}", fmt(cap - used))}</Chip>}</td>
@@ -122,7 +122,7 @@ export function CapacityEditor({ tr, lang, trial, date, hasRun = true }: { tr: T
             <div className="panel-title"><h2 id="cap-settings">{tr.capSettingsTitle}</h2></div>
             <p className="muted small">{tr.capIntro} {tr.setSavedLocal}</p>
             <SettingsIo tr={tr} />
-            <ScrollRegion label={tr.capSettingsTitle}>
+            <ScrollRegion label={tr.capSettingsTitle} suffix={tr.scrollTable}>
               <table className="dt">
                 <caption className="sr-only">{tr.capSettingsTitle}</caption>
                 <thead><tr><th scope="col">{tr.capColLine}</th><th scope="col">{tr.capShifts}</th><th scope="col">{tr.capPallets}</th><th scope="col">{tr.capOverrides}</th></tr></thead>

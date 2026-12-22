@@ -85,7 +85,7 @@ function ByTable({ title, data, tr, fmt = (v: number) => String(v) }: { title: s
   const rows = Object.entries(data).sort(([a], [b]) => a.localeCompare(b));
   if (rows.length === 0) return null;
   return (
-    <ScrollRegion label={title}>
+    <ScrollRegion label={title} suffix={tr.scrollTable}>
       <table>
         <caption className="sr-only">{title}</caption>
         <thead><tr><th scope="col">{title}</th><th scope="col" className="num">{tr.kpiTotal}</th></tr></thead>
@@ -115,7 +115,7 @@ function KpiResults({ kpi, tr }: { kpi: KpiResult; tr: TrialLabels }) {
         <ByTable title={tr.kpiByWeek} data={kpi.shortages.byWeek} tr={tr} />
       </div>
       {kpi.shortages.rows.length === 0 ? <p className="muted">{tr.kpiNoData}</p> : (
-        <ScrollRegion label={tr.kpiShortages}>
+        <ScrollRegion label={tr.kpiShortages} suffix={tr.scrollTable}>
           <table>
             <thead><tr><th scope="col">{tr.kpiDate}</th><th scope="col">{tr.product}</th><th scope="col">{tr.line}</th><th scope="col" className="num">{tr.kpiUnmet}</th></tr></thead>
             <tbody>{kpi.shortages.rows.slice(0, 200).map((r, i) => <tr key={i}><td>{r.date}</td><td>{r.productId}</td><td>{r.line ?? "–"}</td><td className="num plain negative">{r.unmet}</td></tr>)}</tbody>
@@ -143,7 +143,7 @@ function KpiResults({ kpi, tr }: { kpi: KpiResult; tr: TrialLabels }) {
         {([["byWeek", tr.kpiByWeek], ["byLine", tr.kpiByLine]] as const).map(([k, title]) => {
           const rows = Object.entries(kpi.plannedVsRequired[k]);
           return rows.length === 0 ? null : (
-            <ScrollRegion key={k} label={`${tr.kpiPlannedVsRequired}: ${title}`}>
+            <ScrollRegion key={k} label={`${tr.kpiPlannedVsRequired}: ${title}`} suffix={tr.scrollTable}>
               <table>
                 <caption className="sr-only">{title}</caption>
                 <thead><tr><th scope="col">{title}</th><th scope="col" className="num">{tr.kpiPlanned}</th><th scope="col" className="num">{tr.kpiRequired}</th></tr></thead>
@@ -156,7 +156,7 @@ function KpiResults({ kpi, tr }: { kpi: KpiResult; tr: TrialLabels }) {
 
       <h3>{tr.kpiUtilisation}</h3>
       <Why text={kpi.utilisation.explanation} tr={tr} />
-      <ScrollRegion label={tr.kpiUtilisation}>
+      <ScrollRegion label={tr.kpiUtilisation} suffix={tr.scrollTable}>
         <table>
           <thead><tr><th scope="col">{tr.line}</th><th scope="col" className="num">{tr.kpiPallets}</th><th scope="col" className="num">{tr.kpiCapacity}</th><th scope="col" className="num">{tr.kpiShare}</th></tr></thead>
           <tbody>

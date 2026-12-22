@@ -6,7 +6,7 @@ import type { ProjectionResponse } from "@/lib/inventory-types";
 const COLORS = ["#00647a", "#0e9e45", "#b45309", "#7c3aed", "#be123c", "#0369a1"];
 const W = 720, H = 280, PAD = { l: 52, r: 56, t: 12, b: 28 };
 
-export interface ChartLabels { title: string; description: string; projected: string; date: string; target: string }
+export interface ChartLabels { scrollTable: string; title: string; description: string; projected: string; date: string; target: string }
 
 export function ProjectionChart({ data, labels }: { data: ProjectionResponse; labels: ChartLabels }) {
   const series = data.items;
@@ -47,7 +47,7 @@ export function ProjectionChart({ data, labels }: { data: ProjectionResponse; la
       </ul>
       <details>
         <summary>{labels.projected} ({labels.date})</summary>
-        <ScrollRegion label={labels.projected}>
+        <ScrollRegion label={labels.projected} suffix={labels.scrollTable}>
           <table>
             <thead>
               <tr><th scope="col">{labels.date}</th>{series.map((s) => <th scope="col" key={s.id} className="num">{s.name}</th>)}</tr>

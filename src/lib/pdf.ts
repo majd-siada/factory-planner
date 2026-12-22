@@ -131,7 +131,8 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
   // One row per product to make, grouped by line; order number restarts on each line.
   let any = false;
   for (const { line, items } of result.lines) {
-    const toMake = items.filter((i: PlanItem) => (i.quantity ?? i.cartons) > 0);
+    // Hinkar (line 5) is always listed, even with a quantity of 0; the other lines only list what is to be made.
+    const toMake = items.filter((i: PlanItem) => line === 5 || (i.quantity ?? i.cartons) > 0);
     toMake.forEach((i, n) => {
       any = true;
       const info = i.info ?? {};

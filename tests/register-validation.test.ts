@@ -52,7 +52,7 @@ describe("validateCell", () => {
   it("line, unit, flexible, kgPerCarton", () => {
     expect(validateCell("line", "2")).toEqual({ ok: true, value: 2 });
     expect(validateCell("line", "")).toEqual({ ok: true, value: undefined });
-    expect(validateCell("line", 5)).toEqual(bad("invalid"));
+    expect(validateCell("line", 6)).toEqual(bad("invalid"));
     expect(validateCell("unit", "kg")).toEqual({ ok: true, value: "kg" });
     expect(validateCell("unit", "pallet")).toEqual(bad("invalid"));
     expect(validateCell("flexible", true)).toEqual({ ok: true, value: true });

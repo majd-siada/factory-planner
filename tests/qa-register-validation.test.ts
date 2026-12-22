@@ -48,7 +48,7 @@ describe("reserve: non-negative number (decimals allowed)", () => {
 });
 
 describe("other cells", () => {
-  it("line accepts 1-4 only", () => { for (const v of [1, 2, 3, 4, "3"]) expect(code("line", v)).toBe("ok"); for (const v of [0, 5, 1.5, "x"]) expect(code("line", v)).toBe("invalid"); });
+  it("line accepts 1-5 only (5 = Hinkar)", () => { for (const v of [1, 2, 3, 4, 5, "3"]) expect(code("line", v)).toBe("ok"); for (const v of [0, 6, 1.5, "x"]) expect(code("line", v)).toBe("invalid"); });
   it("flexible accepts booleans", () => { expect(val("flexible", "true")).toBe(true); expect(val("flexible", false)).toBe(false); expect(code("flexible", "yes")).toBe("invalid"); });
   it("kgPerCarton must be positive", () => { expect(code("kgPerCarton", 1.65)).toBe("ok"); expect(code("kgPerCarton", 0)).not.toBe("ok"); expect(code("kgPerCarton", -1)).not.toBe("ok"); });
   it("group is free text, trimmed, max 60", () => { expect(val("group", " Small ")).toBe("Small"); expect(code("group", "x".repeat(61))).toBe("invalid"); });

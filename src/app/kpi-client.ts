@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import type { TrialLabels } from "@/lib/i18n";
 import type { KpiResult } from "@/lib/settings-types";
-import { loadFile } from "./plan-session";
 import { readTrialRegister } from "./register/trial-register";
+import { runLocal } from "./local/client";
+import { hasStoredFile } from "./plan-session";
 import { readSettings, useSettings } from "./settings-store";
 
 export function useKpis({ trial, lang, from, to, enabled, tr }: { trial: boolean; lang: string; from: string; to: string; enabled: boolean; tr: TrialLabels }) {
@@ -19,13 +20,18 @@ export function useKpis({ trial, lang, from, to, enabled, tr }: { trial: boolean
     let stop = false;
     (async () => {
       setBusy(true); setError(null);
-      const data = new FormData();
       if (trial) {
-        const f = await loadFile();
-        if (!f) { setBusy(false); return; }
-        data.set("file", f);
-        data.set("register", JSON.stringify(readTrialRegister()));
+        // Trial: the key figures are calculated in the browser from the stored workbook (nothing is uploaded).
+        if (!(await hasStoredFile())) { setBusy(false); return; }
+        try {
+          const r = await runLocal<KpiResult>("kpi", { fields: {}, register: readTrialRegister(), settings: readSettings(), lang: lang === "en" ? "en" : "sv", query: { from, to } });
+          if (stop) return;
+          if (r.ok) setKpi(r.value); else setError(tr.uploadErrors.unreadable);
+        } catch { if (!stop) setError(tr.uploadErrors.unreadable); }
+        if (!stop) setBusy(false);
+        return;
       }
+      const data = new FormData();
       data.set("from", from); data.set("to", to); data.set("lang", lang);
       data.set("settings", JSON.stringify(readSettings()));
       try {

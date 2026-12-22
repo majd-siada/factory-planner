@@ -4,7 +4,7 @@ import type { Line, PlanItem } from "@/lib/planning";
 import { formatQuantity } from "@/lib/products";
 
 export interface PlanViewLabels {
-  pvReserve: string; pvAvailable: string; pvNet: string; pvRounded: string; pvPalletsOf: string; pvNegative: string; dAssumed: string; dAssumedHelp: string;
+  pvReserve: string; pvPalletOf: string; pvAvailable: string; pvNet: string; pvRounded: string; pvPalletsOf: string; pvNegative: string; dAssumed: string; dAssumedHelp: string;
   line: string;
   lineNames: Record<number, string>;
   product: string;
@@ -85,7 +85,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                         <td className="num plain">
                           {i.rounded ?? "–"}
                           {i.pallets !== undefined && i.palletSize !== undefined && (
-                            <span className="small muted block">{tr.pvPalletsOf.replace("{pallets}", String(i.pallets)).replace("{size}", String(i.palletSize))}</span>
+                            <span className="small muted block">{(i.pallets === 1 ? tr.pvPalletOf : tr.pvPalletsOf).replace("{pallets}", String(i.pallets)).replace("{size}", String(i.palletSize))}</span>
                           )}
                           {i.assumed && <span className="badge assumed" title={tr.dAssumedHelp}>{tr.dAssumed}</span>}
                         </td>

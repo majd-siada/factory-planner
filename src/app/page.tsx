@@ -5,7 +5,7 @@ import { formatPlanDate, formatTimestamp, t } from "@/lib/i18n";
 import { getLang } from "@/lib/lang";
 import { SubmitButton } from "./submit-button";
 import { PlanView } from "./plan-view";
-import { explainSuggestion } from "@/lib/planning";
+import { explainPlanItem } from "@/lib/planning";
 import { TrialPlanner } from "./trial-planner";
 import { GroupPanel, NeedsManualAdd, RegisterCheckPanel } from "./plan-panels";
 import { trialLabels } from "@/lib/i18n";
@@ -58,7 +58,7 @@ export default async function HomePage() {
       {run?.result && (
         <PlanView
           // Stored plans keep one language; explain again in the language of this visitor.
-          lines={run.result.lines.map((l) => ({ ...l, items: l.items.map((i) => ({ ...i, explanation: explainSuggestion(i, run.result!.lookaheadDays ?? 1, lang) })) }))}
+          lines={run.result.lines.map((l) => ({ ...l, items: l.items.map((i) => ({ ...i, explanation: explainPlanItem(i, run.result!.lookaheadDays ?? 1, lang) })) }))}
           totalCartons={run.result.totalCartons}
           problems={run.result.problems.map((p) => tr.problem(p))}
           ruleText={tr.ruleExplain(run.result.lookaheadDays ?? 1)}

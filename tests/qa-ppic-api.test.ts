@@ -129,8 +129,8 @@ describe("POST /api/kpi without a file (normal mode: the configured order source
     const get = (await (await kpi.GET(new Request("http://x/api/kpi?from=2026-12-14&to=2026-12-27&lang=en"))).json()) as { shortages: { count: number } };
     expect(get.shortages.count).toBe(post1.shortages.count);
   });
-  it("validates the range: bad date, reversed, over 400 days, bad line -> 400", async () => {
-    for (const [f, e] of [[{ from: "x", to: "2026-12-27" }, "invalid_date"], [{ from: "2026-12-27", to: "2026-12-14" }, "invalid_range"], [{ from: "2026-01-01", to: "2028-01-01" }, "invalid_range"], [{ from: "2026-12-14", to: "2026-12-27", line: "9" }, "invalid_line"]] as const) {
+  it("validates the range: bad date, reversed, over 800 days, bad line -> 400", async () => {
+    for (const [f, e] of [[{ from: "x", to: "2026-12-27" }, "invalid_date"], [{ from: "2026-12-27", to: "2026-12-14" }, "invalid_range"], [{ from: "2026-01-01", to: "2028-04-01" }, "invalid_range"], [{ from: "2026-12-14", to: "2026-12-27", line: "9" }, "invalid_line"]] as const) {
       const r = await call(f as Record<string, string>);
       expect([r.status, ((await r.json()) as { error: string }).error], JSON.stringify(f)).toEqual([400, e]);
     }

@@ -109,6 +109,7 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
   return (
     <>
       <p className="muted small">{tr.regIntro}</p>
+      <p className="muted small">{tr.regCartonNote}</p>
       <p className="muted small">{tr.regGroupHelp}</p>
       {rows.length === 0 ? <p>{tr.regEmpty}</p> : (
         <DataGrid

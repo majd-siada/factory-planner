@@ -130,7 +130,7 @@ describe("result-style wrappers (no exceptions)", () => {
 
 describe("trailing block headers", () => {
   it.each(["Order", "Order total", "Order totalt", "Total order", "Totalt", "Ordersumma"])("'%s' after the customers is not a dropped customer column", (h) => {
-    const rows = [["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1", h, "Pris", "Summa"], [1, "Hummus A", 0, 0, 0, 5, 5, 12, 60]] as Cell[][];
+    const rows = [["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1", "Order", h, "Pris", "Summa"], [1, "Hummus A", 0, 0, 0, 5, 5, 5, 12, 60]] as Cell[][];
     const out = buildPlanResponse({ sheets: [{ name: "652", rows }], date: "2026-12-21", lang: "en" });
     expect(out.problemsDetail.filter((p) => p.kind === "columns_dropped")).toEqual([]);
   });

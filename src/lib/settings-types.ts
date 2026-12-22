@@ -175,7 +175,7 @@ export interface KpiResult {
     explanation: string;
   };
   /** Same-weekday 4-week average vs actual orders. */
-  forecastAccuracy: { byWeek: ByKey; byLine: ByKey; wape: number | null; mape: number | null; /** 100 - wape, clamped to 0..100 (null when there is nothing to judge): "Forecast accuracy 91 %". */ accuracyPct: number | null; explanation: string };
+  forecastAccuracy: { byWeek: ByKey; byLine: ByKey; wape: number | null; mape: number | null; /** 100 - wape, clamped to 0..100 (null when there is nothing to judge): "Forecast accuracy 91 %". */ accuracyPct: number | null; /** Same per ISO week / per line (max(0, 100 - WAPE), 1 decimal); a key is missing when it has no orders to judge. */ accuracyPctByWeek: ByKey; accuracyPctByLine: ByKey; explanation: string };
   /** % of engine suggestions within ONE PALLET of the planner's Plan. */
   planMatchPct: { byWeek: ByKey; byLine: ByKey; overall: number | null; explanation: string };
 }

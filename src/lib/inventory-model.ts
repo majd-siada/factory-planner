@@ -4,9 +4,10 @@
 import { addDays, weekdayOf } from "./dates";
 import {
   capByCapacity, demandSeries, deriveDefaults, explain, firstExcessDate, firstShortageDate, forecastDemand, netRequirement, nextCycleDate,
-  productionDate, projectEndStock, resolveParams, roundToBatch, rollOnHand, stockPosition, targetInventory, targetSeries, weekdayAverages,
+  productionDate, projectEndStock, requirement, resolveParams, roundToBatch, rollOnHand, stockPosition, targetInventory, targetSeries, weekdayAverages,
   EMPTY_PARAMS, type DemandDay, type ExplainLang, type Movement, type ProductParams, type ResolvedParams,
 } from "./inventory";
+import type { Register } from "./products";
 import { findWeekSheet, parseWeekSheet, startStockOf, type Cell, type ProductWeek } from "./planning";
 
 export type ItemStatus = "ok" | "reorder" | "shortage" | "excess";
@@ -33,6 +34,8 @@ export interface InventoryItem {
   netRequirement: number;
   recommended: number;
   batches: number;
+  /** Production was cut by the capacity (in whole pallets). */
+  capped: boolean;
   status: ItemStatus;
   shortageDate: string | null;
   productionDate: string | null;
@@ -190,10 +193,8 @@ export function computeInventory(input: InventoryInput): InventoryResult {
     const average = weekdayAverages(past, averageWeeks);
     const series = demandSeries(date, horizonDays + Math.ceil(coverage), (d) => (filled.has(d) ? (ordersOn(d) ?? 0) : undefined), average);
     const forecast = forecastDemand(series, coverage);
-    const target = Math.max(targetInventory(forecast.total, safety), params.minLevel.value ?? 0); // a set minimum level lifts the target
-    const net = netRequirement(target, pos.position);
-    const rounded = roundToBatch(net, batchSize);
-    const recommended = capByCapacity(rounded, capacity, batchSize);
+    const req = requirement({ onHand, reserve, incoming, forecast: forecast.total, safety, minLevel: params.minLevel.value, batchSize, capacity });
+    const { target, net, rounded, production: recommended } = req;
 
     const demand = series.map((d) => d.orders);
     const horizonDemand = demand.slice(0, horizonDays);
@@ -220,7 +221,8 @@ export function computeInventory(input: InventoryInput): InventoryResult {
       target,
       netRequirement: net,
       recommended,
-      batches: batchSize > 1 ? Math.floor(recommended / batchSize) : recommended > 0 ? 1 : 0,
+      batches: req.pallets,
+      capped: req.capped,
       status,
       shortageDate,
       productionDate: prodDate,
@@ -229,7 +231,7 @@ export function computeInventory(input: InventoryInput): InventoryResult {
       explanation: explain({
         position: pos.position, onHand, reserved: 0, reserve, available: pos.available, incoming, coverageDays: coverage, forecast: forecast.total,
         forecastConfirmed: forecast.confirmed, forecastEstimated: forecast.estimated, safety, target, net, recommended, batchSize,
-        capped: recommended < rounded,
+        capped: req.capped,
       }, input.lang ?? "en"),
       explanationParts: { position: pos.position, reserve, available: pos.available, forecast: forecast.total, safety, target, net, recommended, batchSize },
       series: { stock, withPlan, target: targets },
@@ -245,4 +247,15 @@ export function totalsOf(items: InventoryItem[]): InventoryTotals {
     safety: sum((i) => i.params.safety.value ?? 0), reserve: sum((i) => i.params.reserve.value ?? 0), forecast: sum((i) => i.forecast.total),
     plannedProduction: sum((i) => i.plannedProduction), inProgress: sum((i) => i.inProgress), recommended: sum((i) => i.recommended),
   };
+}
+
+
+/** The register's cartons per pallet by article number (only entries that have one). */
+export function cartonCountsOf(register: Register): Record<string, number> {
+  return Object.fromEntries(Object.entries(register).flatMap(([id, info]) => (info.cartonCount ? [[id, info.cartonCount]] : [])));
+}
+
+/** Product parameters carried by a register that has no database behind it (the trial): only the strategic reserve. */
+export function paramsFromRegister(register: Register): Record<string, ProductParams> {
+  return Object.fromEntries(Object.entries(register).flatMap(([id, info]) => (info.reserve ? [[id, { ...EMPTY_PARAMS, reserve: info.reserve }]] : [])));
 }

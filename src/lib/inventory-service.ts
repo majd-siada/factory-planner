@@ -4,7 +4,7 @@ import { addDays, factoryNow } from "./dates";
 import { hasProductionCompletion, getAllParams, getParams, getRegister, getSettings, insertMovement, latestPlanRun, listMovements, replaceProductionCompletion, saveParams } from "./db";
 import type { Cell } from "./planning";
 import { MOVEMENT_KINDS, PARAM_KEYS, type ExplainLang, type MovementKind, type ParamKey, type ProductParams } from "./inventory";
-import { computeInventory, type InventoryResult } from "./inventory-model";
+import { cartonCountsOf, computeInventory, type InventoryResult } from "./inventory-model";
 import { getOrderSource } from "./order-source";
 import { own } from "./products";
 
@@ -76,7 +76,7 @@ export async function loadInventory(date: string, horizonDays: number, lang: Exp
     horizonDays,
     lang,
     lineFor: (id) => own(register, id)?.line ?? null,
-    cartonCounts: Object.fromEntries(Object.entries(register).flatMap(([id, info]) => (info.cartonCount ? [[id, info.cartonCount]] : []))),
+    cartonCounts: cartonCountsOf(register),
   });
 }
 

@@ -3,7 +3,8 @@
 // Asserts: no request body above LIMIT bytes, nothing carrying a file, pages + PDF work, >10 MB rejected with sizes and nothing sent.
 // Reports: parse/plan/open timings, long tasks (>50 ms; >100 ms counted), progress indicator updates. Aggregates only; never uses the real file.
 import fs from "node:fs";
-import { chromium } from "playwright";
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright"); // global install: run with NODE_PATH=$(npm root -g)
 
 const [base, f6, f10, fOver, out = "e2e-out"] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
@@ -48,7 +49,9 @@ async function importFile(s, file) {
   await page.goto(`${base}/workbook`); await page.waitForLoadState("networkidle");
   await page.locator('input[type="file"]').setInputFiles(file);
   const link = page.locator('a[href="/lines"].btn');
-  await link.waitFor({ state: "visible", timeout: 180000 });
+  const alert = page.locator('[role="alert"]').first();
+  await link.or(alert).waitFor({ state: "visible", timeout: 180000 });
+  if (!(await link.isVisible())) throw new Error("error instead of plan: " + (await alert.innerText()).slice(0, 120));
   return Date.now() - t0;
 }
 

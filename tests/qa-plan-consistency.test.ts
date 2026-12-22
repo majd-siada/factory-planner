@@ -174,3 +174,45 @@ describe("quantityBasis 'orders' is unchanged by the shared calculation", () => 
     expect(it.rounded).toBe(Math.ceil(150 / 144) * 144);
   });
 });
+
+describe("review findings, probed", () => {
+  const sheets = [sheet("652", [hummus(100, [500, 500, 500, 0, 0, 0, 0])])];
+  it.fails("BUG (remove .fails when fixed): a receipt dated AFTER the plan date but inside the coverage window counts in both views", () => {
+    const { planItems, invItems } = expectSame(sheets, { lookahead: 2, cartonCounts: { "1": 100 }, movements: [{ productId: "1", date: "2026-12-22", kind: "receipt", quantity: 700 }] });
+    expect(invItems.get("1")!.incoming).toBe(700);
+    expect(planItems.get("1")!.incoming).toBe(700);
+  });
+  it.fails("BUG (remove .fails when fixed): orders basis: quantity is a whole number of real orders; a product with no orders that day is not added from a history estimate", () => {
+    // Tuesdays of the previous 4 weeks had orders; this week's Tuesday is empty (estimated 12.5 by history) -> quantity must stay an integer
+    const prev = ["648", "649", "650", "651"].map((n, k) => sheet(n, [hummus(0, [0, [10, 10, 15, 15][k], 0, 0, 0, 0, 0])]));
+    const cur = sheet("652", [hummus(0, [30, 0, 0, 0, 0, 0, 0])]);
+    const plan = planForDate([...prev, cur], "2026-12-22", infoFor, 0, "orders", {});
+    for (const it of plan.lines.flatMap((l) => l.items)) expect(Number.isInteger(it.quantity), `quantity ${it.quantity}`).toBe(true);
+    expect(Number.isInteger(plan.totalCartons)).toBe(true);
+  });
+  it.fails("BUG (remove .fails when fixed): orders basis: a product with orders but nothing to produce still shows a consistent, non-contradicting row", () => {
+    const s = [sheet("652", [hummus(5000, [80, 0, 0, 0, 0, 0, 0])])];
+    const plan = planForDate(s, "2026-12-21", infoFor, 0, "orders", {});
+    const it = plan.lines.flatMap((l) => l.items)[0];
+    expect(it?.quantity).toBe(80);
+    if (it) expect(explainPlanItem(it, 0, "en")).not.toMatch(/nothing to produce/i); // the row IS on the plan with 80
+  });
+  it.fails("BUG (remove .fails when fixed): pallet text: never '0 pallets x 144' beside a non-zero quantity, never 'N pallets x 1'", () => {
+    const capped = planForDate([sheet("652", [hummus(700, MON(4000))])], "2026-12-21", infoFor, 0, "suggestion", { params: { "1": P({ reserve: 1000, safety: 0, capacity: 100, coverageDays: 1 }) }, cartonCounts: { "1": 144 } });
+    const c = capped.lines.flatMap((l) => l.items)[0];
+    if (c && c.rounded! > 0 && c.palletSize! > 1 && c.rounded! % c.palletSize! !== 0) expect(c.pallets, "pallets for a non-whole-pallet quantity").toBeGreaterThan(0);
+    const none = planForDate([sheet("652", [hummus(700, MON(4000))])], "2026-12-21", infoFor, 0, "suggestion", { params: { "1": P({ reserve: 1000, safety: 0, batchSize: 1, coverageDays: 1 }) } });
+    const n = none.lines.flatMap((l) => l.items)[0];
+    expect(n.palletSize).toBe(1);
+    expect(explainPlanItem(n, 0, "en")).not.toMatch(/\d+ pallets? x 1\b/);
+  });
+  it.fails("BUG (remove .fails when fixed): duplicate article numbers in one sheet are not double counted", () => {
+    const s = [sheet("652", [hummus(0, MON(100)), hummus(0, MON(100))])];
+    const plan = planForDate(s, "2026-12-21", infoFor, 0, "suggestion", {});
+    expect(plan.totalCartons).toBeLessThanOrEqual(100);
+  });
+  it("stored lookaheadDays missing: the explanation has no NaN", () => {
+    const old = { id: "1", product: "x", cartons: 10, stock: 5, orders: 8, ordersAhead: 7, plannerPlan: 0, quantity: 10, info: {} } as PlanItem;
+    expect(explainPlanItem(old, undefined as unknown as number, "en")).not.toMatch(/NaN|undefined/);
+  });
+});

@@ -319,3 +319,22 @@ describe("columns dropped after a stop-word header", () => {
     expect(parseWeekSheet("652", [header, [1, "A", 0, 0, 0, 3, 3, 99, 1]]).problems).toEqual([]);
   });
 });
+
+describe("columns_dropped is not noise on the real trailing price block", () => {
+  // The real layout (made-up numbers): the Saturday block is "Plan Lör", then the weekly "Order" total, then price / sum columns.
+  const header = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan Lör", "Order", "Utpris", "Ny pris 20210201", "Summa", "Summa Ny pris", null, "Anmärkning", "Vä", "Kg", "Mån"];
+  it("gives no problem for that block", () => {
+    const { problems, products } = parseWeekSheet("652", [header, [1, "A", 0, 0, 0, 12, 45.5, 47, 546, 564, null, "x", 3, 1.65, 2]]);
+    expect(problems).toEqual([]);
+    expect(products[0].days[6]).toEqual({ plan: 0, orders: 0 }); // no Saturday customers at all: 0, correctly
+  });
+  it("still reports customer-like columns with numbers right after the stop word, before the price block", () => {
+    const h = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan Lör", "ICA", "Order", "Viktor Deli", "Coop Syd", "Utpris", "Summa"];
+    const { problems } = parseWeekSheet("652", [h, [1, "A", 0, 0, 0, 3, 3, 2, 4, 99, 500]]);
+    expect(problems).toEqual([{ kind: "columns_dropped", sheet: "652", after: "Order", columns: ["Viktor Deli", "Coop Syd"] }]);
+  });
+  it("a customer-looking header with no numbers under it is not reported", () => {
+    const h = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan Lör", "ICA", "Order", "Coop Syd", "Utpris"];
+    expect(parseWeekSheet("652", [h, [1, "A", 0, 0, 0, 3, 3, null, 99]]).problems).toEqual([]);
+  });
+});

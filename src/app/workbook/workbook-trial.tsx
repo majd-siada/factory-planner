@@ -42,6 +42,9 @@ export function WorkbookTrial({ tr, lang }: { tr: TrialLabels; lang: Lang }) {
   const step = plan ? 3 : fileName ? 2 : 1;
   const problems = plan?.problems ?? [];
   const sheetMissing = !!plan?.sheet && !plan.sheet.found;
+  const detail = plan?.problemsDetail ?? [];
+  const missingColumns = [...new Set(detail.flatMap((p) => (p.kind === "header_missing" ? [p.column] : [])))];
+  const invalidValues = detail.filter((p) => p.kind === "invalid_number").length;
   const flags = (plan?.registerCheck?.unknown.length ?? 0) + (plan?.registerCheck?.incomplete.length ?? 0);
 
   return (
@@ -86,11 +89,18 @@ export function WorkbookTrial({ tr, lang }: { tr: TrialLabels; lang: Lang }) {
       <section className="card" aria-labelledby="wb2">
         <div className="panel-title">
           <h2 id="wb2">2. {tr.wbSteps[1]}</h2>
-          {plan ? <Chip tone={problems.length || sheetMissing ? "orange" : "green"}>{problems.length || sheetMissing ? tr.wbWarnings : tr.wbReady}</Chip> : <Chip>{tr.wbNoFile}</Chip>}
+          {plan ? (
+            <span className="chips">
+              {missingColumns.length > 0 && <Chip tone="orange">{tr.wbStateMissing}</Chip>}
+              {invalidValues > 0 && <Chip tone="orange">{tr.wbStateInvalid}</Chip>}
+              {missingColumns.length === 0 && invalidValues === 0 && <Chip tone={problems.length || sheetMissing ? "orange" : "green"}>{problems.length || sheetMissing ? tr.wbWarnings : tr.wbReady}</Chip>}
+            </span>
+          ) : <Chip>{tr.wbNoFile}</Chip>}
         </div>
         {plan ? (
           <>
             {plan.sheet && <p>{plan.sheet.found ? tr.wbSheetFound.replace("{sheet}", plan.sheet.name) : tr.wbSheetMissingState.replace("{sheet}", plan.sheet.name)}</p>}
+            {missingColumns.length > 0 && <p><strong>{tr.wbMissingColumnsList}</strong> {missingColumns.map((c) => `\u201d${c}\u201d`).join(", ")}</p>}
             <p className="muted small">{problems.length === 0 && !sheetMissing ? tr.wbColumnsOk : tr.wbMissingColumnsNote}</p>
             {problems.length > 0 && (
               <>

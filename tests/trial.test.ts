@@ -163,3 +163,12 @@ describe("POST /api/trial/plan: date-first", () => {
     }
   });
 });
+
+describe("plan date range", () => {
+  it("accepts only years 2000-2100", async () => {
+    for (const bad of ["0000-01-01", "1999-12-31", "2101-01-01", "9999-12-31"]) {
+      await expect(planFromUpload(xlsx(), bad, null, SUNDAY)).rejects.toEqual(new UploadError("invalid_date"));
+    }
+    expect((await planFromUpload(xlsx(), "2000-01-01", null, SUNDAY)).planDate).toBe("2000-01-01");
+  });
+});

@@ -185,8 +185,11 @@ export function computeInventory(input: InventoryInput): InventoryResult {
     const capacity = params.capacity.value;
 
     // Receipts count in the position only inside the coverage window; every receipt is also added to the projection on its own date.
-    const receipts = dates.map((d) => moves.filter((m) => m.kind === "receipt" && m.date === d).reduce((sum, m) => sum + m.quantity, 0));
-    const incoming = receipts.slice(0, Math.ceil(coverage)).reduce((sum, n) => sum + n, 0);
+    // The receipts window is at least the coverage period, even when the projection horizon is shorter (the plan uses horizon 1).
+    const receiptDays = Math.max(horizonDays, Math.ceil(coverage));
+    const allReceipts = Array.from({ length: receiptDays }, (_, i) => addDays(date, i)).map((d) => moves.filter((m) => m.kind === "receipt" && m.date === d).reduce((sum, m) => sum + m.quantity, 0));
+    const receipts = allReceipts.slice(0, horizonDays);
+    const incoming = allReceipts.slice(0, Math.ceil(coverage)).reduce((sum, n) => sum + n, 0);
     const reserve = params.reserve.value ?? 0;
     const pos = stockPosition(onHand, 0, incoming, reserve); // available = onHand - reserve - reserved; position = available + incoming
 

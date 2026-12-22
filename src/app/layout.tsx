@@ -1,49 +1,34 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Bebas_Neue, Nunito } from "next/font/google";
+import { Inter } from "next/font/google";
 import "./globals.css";
-import { setLanguage } from "./actions";
-import { t, LANGS } from "@/lib/i18n";
+import { AppShell } from "./components/AppShell";
+import { t } from "@/lib/i18n";
 import { getLang } from "@/lib/lang";
 import { isTrialMode } from "@/lib/mode";
 
-export const metadata: Metadata = { title: "Sevan Produktionsplan" };
+export const metadata: Metadata = { title: "Factory Planner" };
 
-// Free look-alikes of Sevan's brand fonts (DukeFill for headings, Museo Sans Rounded
-// for text). Next.js downloads them at build time and serves them from the app itself.
-const heading = Bebas_Neue({ weight: "400", subsets: ["latin"], variable: "--font-heading" });
-const body = Nunito({ subsets: ["latin"], variable: "--font-body" });
+const body = Inter({ subsets: ["latin"], variable: "--font-body" });
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const lang = await getLang();
   const tr = t(lang);
+  const trial = isTrialMode();
   return (
-    <html lang={lang} className={`${heading.variable} ${body.variable}`}>
+    <html lang={lang} className={body.variable}>
       <body>
-        <header className="brandbar">
-          <Link href="/" className="logo">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/sevan-logo.png" alt="Sevan" width={105} height={50} />
-            <span>{tr.appName}</span>
-          </Link>
-          <form action={setLanguage} className="lang">
-            {LANGS.map((l) => (
-              <button key={l} name="lang" value={l} aria-pressed={l === lang} className={l === lang ? "active" : ""}>
-                {l === "sv" ? "Svenska" : "English"}
-              </button>
-            ))}
-          </form>
-        </header>
-        <div className="navbar">
-          <nav aria-label="Main">
-            <Link href="/">{tr.navPlan}</Link>
-            <Link href="/dashboard">{tr.navDashboard}</Link>
-            <Link href="/capacity">{tr.navCapacity}</Link>
-            <Link href="/register">{tr.navRegister}</Link>
-            {!isTrialMode() && <Link href="/settings">{tr.navSettings}</Link>}
-          </nav>
-        </div>
-        <main>{children}</main>
+        <AppShell
+          lang={lang}
+          trial={trial}
+          labels={{
+            appName: tr.shellName, subtitle: tr.shellSubtitle, workspace: tr.shellWorkspace, preferences: tr.shellPreferences, skip: tr.shellSkip, exportPdf: tr.shellExportPdf,
+            navOverview: tr.navOverview, navWorkbook: tr.navWorkbook, navLines: tr.navLines, navCapacity: tr.navCapacity, navPrintout: tr.navPrintout,
+            navRegister: tr.navRegister, navDashboard: tr.navDashboard, navSettings: tr.navSettings,
+            workspaceCard: tr.shellWorkspaceCard, workspaceMode: trial ? tr.shellModeTrial : tr.shellModeLive, language: tr.language,
+          }}
+        >
+          {children}
+        </AppShell>
       </body>
     </html>
   );

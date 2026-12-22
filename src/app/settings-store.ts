@@ -18,7 +18,7 @@ export function normalizeSettings(input: unknown): AppSettings {
     const def = DEFAULT_SETTINGS.capacity.lines[id];
     lines[id] = {
       shifts: src.shifts === 1 || src.shifts === 2 ? src.shifts : def.shifts,
-      palletsPerShift: typeof src.palletsPerShift === "number" ? src.palletsPerShift : null,
+      palletsPerShift: typeof src.palletsPerShift === "number" && src.palletsPerShift > 0 ? src.palletsPerShift : null, // a stored 0 or negative value counts as not entered
       shiftOverrides: src.shiftOverrides && typeof src.shiftOverrides === "object" ? src.shiftOverrides : {},
     };
   }

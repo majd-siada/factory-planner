@@ -7,7 +7,7 @@ import { PlanView, type PlanViewLabels } from "./plan-view";
 
 export interface ShiftLabels extends PlanViewLabels {
   shDay: string; shEvening: string; shEmpty: string; shMoveToEvening: string; shMoveToDay: string; shOverWarn: string; shPalletsLine: string;
-  shAllergenOrder: string; shAllergenChanges: string; shMoveUp: string; shMoveDown: string; shSuggestion: string; capNotEntered: string;
+  shAllergenOrder: string; shAllergenChanges: string; shMoveUp: string; shMoveDown: string; shSuggestion: string; capNotEntered: string; dAssumed: string; palletSizeEdit: string; palletSizeLabel: string;
 }
 
 export function ShiftPlan({ shifts, labels: tr, onMove, onReorder, badges, busy }: {
@@ -37,6 +37,12 @@ export function ShiftPlan({ shifts, labels: tr, onMove, onReorder, badges, busy 
                 {ls.explanation && <> · {ls.explanation}</>}
               </p>
             )}
+            {(ls.assumedPallets ?? []).length > 0 && (
+              <p className="small">
+                <span className="badge assumed">{tr.dAssumed}</span> {tr.palletSizeLabel}:{" "}
+                {(ls.assumedPallets ?? []).map((id, k) => <span key={id}>{k > 0 && ", "}<a href={`/register#row-${id}`}>{names.get(id) ?? id}<span className="sr-only"> – {tr.palletSizeEdit}</span></a></span>)}
+              </p>
+            )}
             {(ls.over || ls.warning === "over_capacity") && <div className="alert warn" role="alert">{tr.shOverWarn.replace("{n}", String(ls.overBy ?? 0))}</div>}
             {sections.map(({ shift, title, items }) => {
               const order = shift === "day" ? ls.allergenOrder.day : ls.allergenOrder.evening;
@@ -50,7 +56,8 @@ export function ShiftPlan({ shifts, labels: tr, onMove, onReorder, badges, busy 
                     ruleText=""
                     labels={tr}
                     showTotal={false}
-                    titleOf={() => title}
+                    titleOf={() => (ls.line === 5 ? tr.lineNames[5] : title)}
+                    hideTitle={ls.line === 5}
                     badges={badges}
                     rowAction={ls.count === 2 && onMove ? {
                       header: "",

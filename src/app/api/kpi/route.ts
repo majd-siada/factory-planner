@@ -2,7 +2,7 @@
 //   POST (multipart: file, from, to, line?, lang?, settings?, register?)  -> any mode (trial upload)
 //   GET  ?from&to&line&lang                                               -> normal mode: the configured order source, the stored register
 import { getRegister } from "@/lib/db";
-import { readFormData } from "@/lib/http";
+import { isSameOriginRequest, readFormData } from "@/lib/http";
 import { computeKpis } from "@/lib/kpi";
 import { parseKpiQuery } from "@/lib/kpi-request";
 import { isTrialMode } from "@/lib/mode";
@@ -29,6 +29,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return Response.json({ error: "cross_site" }, { status: 403 });
   const read = await readFormData(request, MAX_UPLOAD_BYTES + 1_000_000); // the file plus the JSON fields; capped while reading
   if (!read.ok) return read.response;
   const form = read.form;

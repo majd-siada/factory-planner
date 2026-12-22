@@ -6,6 +6,24 @@ export function isJsonRequest(request: Request): boolean {
   return (request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json");
 }
 
+/**
+ * Browser requests from ANOTHER site are refused (multipart forms can be posted cross-site without a preflight).
+ * Uses Sec-Fetch-Site when the browser sends it, else the Origin header against the request's own host; requests
+ * with neither (scripts, server-to-server, tests) are allowed: only a browser can be tricked into a cross-site post.
+ */
+export function isSameOriginRequest(request: Request): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  if (site !== null) return site === "same-origin" || site === "none";
+  const origin = request.headers.get("origin");
+  if (origin === null) return true;
+  try {
+    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? new URL(request.url).host;
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
 /** Reads the body as text, stopping as soon as it passes `max` bytes (null). */
 export async function readLimitedText(request: Request, max: number): Promise<string | null> {
   if (!request.body) return "";

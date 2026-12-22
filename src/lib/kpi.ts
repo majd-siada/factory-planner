@@ -118,13 +118,20 @@ export function computeKpis(
   }
 
   // ---- utilisation: planned pallets against the line's capacity ----
-  const util: KpiResult["utilisation"] = { byLine: {}, byDate: [], explanation: sv ? "Planerade pallar mot linjens kapacitet på produktionsdagar (dagar med Plan); tomt = kapacitet ej angiven." : "Planned pallets against the line's capacity on production days (days with a Plan); empty = capacity not entered." };
+  const util: KpiResult["utilisation"] = { byLine: {}, byDate: [], explanation: sv ? "Planerade pallar mot linjens kapacitet över alla dagar i perioden (även dagar utan produktion); tomt = kapacitet ej angiven." : "Planned pallets against the line's capacity over ALL days of the period (idle days too); empty = capacity not entered." };
   const cells = new Map<string, { date: string; line: LineId; pallets: number }>();
   for (const d of inRange) {
     if (d.line === null || d.plan <= 0) continue;
     const c = cells.get(`${d.date}|${d.line}`) ?? { date: d.date, line: d.line, pallets: 0 };
     c.pallets += d.plan / sizeOf(d.id);
     cells.set(`${d.date}|${d.line}`, c);
+  }
+  // Idle days count: a line with entered capacity has a row for EVERY date of the range (0 pallets when it did not run).
+  const lineFilter = (l: LineId) => query.line === undefined || query.line === l;
+  for (let date = fromDate; date <= toDate; date = addDays(date, 1)) {
+    for (const line of [1, 2, 3, 4] as LineId[]) {
+      if (lineFilter(line) && settings.capacity.lines[line].palletsPerShift !== null && !cells.has(`${date}|${line}`)) cells.set(`${date}|${line}`, { date, line, pallets: 0 });
+    }
   }
   for (const c of [...cells.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.line - b.line))) {
     const perShift = settings.capacity.lines[c.line].palletsPerShift;

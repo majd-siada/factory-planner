@@ -1,5 +1,5 @@
 // Trial mode only: POST an Excel file, get the plan back as JSON or PDF.
-import { readFormData } from "@/lib/http";
+import { isSameOriginRequest, readFormData } from "@/lib/http";
 import { isLang } from "@/lib/i18n";
 import { MAX_UPLOAD_BYTES } from "@/lib/limits";
 import { isTrialMode } from "@/lib/mode";
@@ -22,6 +22,7 @@ function groupOverridesFrom(form: FormData): GroupOverrides {
 export async function POST(request: Request) {
   if (!isTrialMode()) return new Response("Not found", { status: 404 });
 
+  if (!isSameOriginRequest(request)) return Response.json({ error: "cross_site" }, { status: 403 });
   const read = await readFormData(request, MAX_UPLOAD_BYTES + 1_000_000); // the file plus the JSON fields; capped while reading
   if (!read.ok) return read.response;
   const form = read.form;

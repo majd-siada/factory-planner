@@ -40,10 +40,13 @@ describe("computeKpis (made-up workbook)", () => {
     const none = kpis("2026-12-14", "2026-12-20");
     expect(none.utilisation.byDate).toEqual([{ date: "2026-12-16", line: 1, pallets: 10, capacityPallets: null, pct: null }]);
     expect(none.utilisation.byLine[1]).toMatchObject({ pallets: 10, capacityPallets: null, pct: null });
+    // capacity entered: EVERY date of the range counts, idle days are 0 pallets of capacity
     const cap = kpis("2026-12-14", "2026-12-20", withCap(20));
-    expect(cap.utilisation.byDate[0]).toMatchObject({ capacityPallets: 20, pct: 50 });
-    expect(kpis("2026-12-14", "2026-12-20", withCap(20, 2)).utilisation.byDate[0]).toMatchObject({ capacityPallets: 40, pct: 25 }); // two shifts
-    expect(cap.utilisation.byLine[1]).toMatchObject({ pallets: 10, capacityPallets: 20, pct: 50 });
+    expect(cap.utilisation.byDate).toHaveLength(7);
+    expect(cap.utilisation.byDate.find((r) => r.date === "2026-12-16")).toMatchObject({ pallets: 10, capacityPallets: 20, pct: 50 });
+    expect(cap.utilisation.byDate.find((r) => r.date === "2026-12-15")).toMatchObject({ pallets: 0, capacityPallets: 20, pct: 0 });
+    expect(cap.utilisation.byLine[1]).toMatchObject({ pallets: 10, capacityPallets: 140, pct: 7.1 }); // a line that runs 1 of 7 days is not 50% used
+    expect(kpis("2026-12-14", "2026-12-20", withCap(20, 2)).utilisation.byLine[1]).toMatchObject({ capacityPallets: 280, pct: 3.6 }); // two shifts
   });
   it("forecast accuracy: same weekday's average of the earlier weeks vs the actual orders (WAPE)", () => {
     const r = kpis("2026-12-21", "2026-12-21"); // Mon 21st: actual 60, forecast = Mon 14th = 40

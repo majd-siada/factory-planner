@@ -17,8 +17,20 @@ const WIDTHS = [44, 30, 165, 50, 48, 78, 74, 58, 62, 52, 52, 73];
 const HEAD_H = 30;
 const ROW_H = 17;
 const FREE_ROWS = 4;
-const STRIPE = rgb(0.886, 0.937, 0.855); // light green, like the factory's sheet
-const GRID = rgb(0.6, 0.6, 0.6);
+// The look (Front end's tokens: teal-green brand, orange-red warning, light grey). Change the colours HERE only.
+const THEME = {
+  brand: rgb(0.067, 0.451, 0.4), // teal-green
+  brandSoft: rgb(0.898, 0.953, 0.945), // very light brand tint (group header rows)
+  warn: rgb(0.851, 0.325, 0.122), // orange-red
+  stripe: rgb(0.957, 0.965, 0.969), // light grey
+  grid: rgb(0.78, 0.8, 0.81),
+  text: rgb(0.1, 0.12, 0.13),
+  muted: rgb(0.4, 0.43, 0.45),
+  white: rgb(1, 1, 1),
+};
+const STRIPE = THEME.stripe;
+const GRID = THEME.grid;
+const GROUP_H = 19; // group header row
 
 /** The built-in PDF fonts cover Western European letters (å, ä, ö, é...). Anything else becomes "?". */
 function safeText(font: PDFFont, text: string): string {
@@ -74,11 +86,11 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
     page.drawText(safeText(font, s), { x, y: yy, size, font, color });
 
   const tableHeader = () => {
-    page.drawRectangle({ x: MARGIN, y: y - HEAD_H, width: tableW, height: HEAD_H, color: rgb(0, 0, 0) });
+    page.drawRectangle({ x: MARGIN, y: y - HEAD_H, width: tableW, height: HEAD_H, color: THEME.brand });
     tr.ppCols.forEach((label, i) => {
       const lines = wrap(bold, label, 7, WIDTHS[i] - 4).slice(0, 3);
       const top = y - (HEAD_H - lines.length * 8.5) / 2 - 7;
-      lines.forEach((l, n) => text(l, xs[i] + 2, top - n * 8.5, 7, bold, rgb(1, 1, 1)));
+      lines.forEach((l, n) => text(l, xs[i] + 2, top - n * 8.5, 7, bold, THEME.white));
     });
     y -= HEAD_H;
   };
@@ -93,12 +105,12 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
   const sectionHead = (sec: Section | null, repeat: boolean) => {
     if (!sec) return;
     if (sec.title) {
-      text(repeat ? `${sec.title} (${tr.ppContinued})` : sec.title, MARGIN, y - 12, 13, bold);
+      text(repeat ? `${sec.title} (${tr.ppContinued})` : sec.title, MARGIN, y - 12, 14, bold, THEME.brand);
       y -= 20;
     }
     if (!repeat) {
       for (const n of sec.notes) {
-        text(fit(regular, n.text, 8, tableW), MARGIN, y - 8, 8, n.warn ? bold : regular, n.warn ? rgb(0.7, 0.1, 0.1) : rgb(0.25, 0.25, 0.25));
+        text(fit(regular, n.text, 8, tableW), MARGIN, y - 8, 8, n.warn ? bold : regular, n.warn ? THEME.warn : THEME.muted);
         y -= 11;
       }
       if (sec.notes.length > 0) y -= 3;
@@ -108,18 +120,25 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
   const newPage = (first: boolean, sec: Section | null = current, repeat = false) => {
     page = doc.addPage(PAGE);
     y = PAGE[1] - MARGIN;
+    page.drawRectangle({ x: 0, y: PAGE[1] - 7, width: PAGE[0], height: 7, color: THEME.brand }); // brand bar on every page
     if (first) {
-      text("PlayPlan", MARGIN, y - 20, 22, bold);
-      text(`${tr.ppDate} ${run.planDate}`, MARGIN, y - 40, 12, bold);
-      text(`${tr.week} ${isoWeek(run.planDate)} \u00b7 ${tr.ruleExplain(result.lookaheadDays ?? 1)}`, MARGIN, y - 54, 8, regular, rgb(0.35, 0.35, 0.35));
-      // Signature box, top right.
-      const w = 210;
-      page.drawRectangle({ x: PAGE[0] - MARGIN - w, y: y - 46, width: w, height: 46, borderColor: rgb(0, 0, 0), borderWidth: 0.8 });
-      text(tr.ppSignature, PAGE[0] - MARGIN - w + 6, y - 12, 8, bold);
-      y -= 66;
+      // Clean header: eyebrow, title, date and week on the left; signature boxes on the right.
+      text(fit(bold, tr.ppEyebrow.toUpperCase(), 8, 300), MARGIN, y - 14, 8, bold, THEME.brand);
+      text("PlayPlan", MARGIN, y - 38, 24, bold, THEME.text);
+      text(`${tr.ppDate} ${run.planDate}`, MARGIN, y - 56, 12, bold, THEME.text);
+      text(fit(regular, `${tr.week} ${isoWeek(run.planDate)} \u00b7 ${tr.ruleExplain(result.lookaheadDays ?? 1)}`, 8, 470), MARGIN, y - 69, 8, regular, THEME.muted);
+      // Two signature boxes, top right (team leader, planner).
+      const w = 150;
+      [tr.ppSignature, tr.ppSignaturePlanner].forEach((label, n) => {
+        const x = PAGE[0] - MARGIN - w * (2 - n) - 8 * (1 - n);
+        page.drawRectangle({ x, y: y - 56, width: w, height: 56, borderColor: THEME.grid, borderWidth: 0.8 });
+        page.drawRectangle({ x, y: y - 14, width: w, height: 14, color: THEME.brandSoft });
+        text(fit(bold, label, 7, w - 8), x + 4, y - 10, 7, bold, THEME.brand);
+      });
+      y -= 82;
     } else {
-      text(`PlayPlan \u00b7 ${run.planDate}`, MARGIN, y - 12, 10, bold);
-      y -= 20;
+      text(`PlayPlan \u00b7 ${run.planDate}`, MARGIN, y - 14, 10, bold, THEME.brand);
+      y -= 24;
     }
     sectionHead(sec, repeat);
     tableHeader();
@@ -142,12 +161,24 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
     if (opts.box) {
       // Tick box for the start-up / changeover checks.
       const cx = xs[10] + WIDTHS[10] / 2 - 4.5;
-      page.drawRectangle({ x: cx, y: y - ROW_H + 4, width: 9, height: 9, borderColor: rgb(0, 0, 0), borderWidth: 0.7 });
+      page.drawRectangle({ x: cx, y: y - ROW_H + 4, width: 9, height: 9, borderColor: THEME.muted, borderWidth: 0.7 });
     }
     // Grid: bottom line and column separators.
     page.drawLine({ start: { x: MARGIN, y: y - ROW_H }, end: { x: MARGIN + tableW, y: y - ROW_H }, thickness: 0.4, color: GRID });
     for (const x of xs) page.drawLine({ start: { x, y }, end: { x, y: y - ROW_H }, thickness: 0.4, color: GRID });
     y -= ROW_H;
+  };
+
+  // Group header row: the line (and its production group), the number of products and the machine set-up.
+  const groupHeader = (title: string, count: number, setup: string) => {
+    if (y - GROUP_H - ROW_H < MARGIN + 20) newPage(false, current, true);
+    page.drawRectangle({ x: MARGIN, y: y - GROUP_H, width: tableW, height: GROUP_H, color: THEME.brandSoft });
+    page.drawRectangle({ x: MARGIN, y: y - GROUP_H, width: 3, height: GROUP_H, color: THEME.brand });
+    text(fit(bold, title, 9, 330), MARGIN + 9, y - GROUP_H + 6, 9, bold, THEME.brand);
+    text(`${count} ${tr.ppProducts}`, MARGIN + 350, y - GROUP_H + 6, 8, regular, THEME.text);
+    text(fit(regular, `${tr.ppSetup}: ${setup}`, 8, tableW - 450), MARGIN + 440, y - GROUP_H + 6, 8, bold, THEME.text);
+    y -= GROUP_H;
+    stripe = false;
   };
 
   // ---- sections ----
@@ -156,7 +187,7 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
   const notesFor = (lines: number[], shiftName: "day" | "evening" | null): Section["notes"] => {
     const out: Section["notes"] = [];
     for (const s of shifts ?? []) {
-      if (!lines.includes(s.line) || s.line === 5) continue;
+      if (!lines.includes(s.line)) continue;
       const list = shiftName === "evening" ? s.allergenOrder.evening : s.allergenOrder.day;
       if (list.length > 1) out.push({ text: `${tr.ppAllergenOrder} ${lineName(s.line)}: ${list.join(" > ")} (${shiftName === "evening" ? s.allergenOrder.changes.evening : s.allergenOrder.changes.day} ${tr.ppAllergenChanges})` });
       if (s.over) out.push({ text: `! ${lineName(s.line)}: ${s.explanation ?? tr.ppOverCapacity}`, warn: true });
@@ -173,11 +204,11 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
     sections = [{ title: tr.ppDayPlan, notes: notesFor(lineIds, "day"), groups: dayGroups }];
     if (eveningGroups.length > 0) sections.push({ title: tr.ppEveningPlan, notes: notesFor(eveningGroups.map((g) => g.line), "evening"), groups: eveningGroups });
     const hinkar = result.lines.find((l) => l.line === 5);
-    if (hinkar && hinkar.items.length > 0) sections.push({ title: `5 \u00b7 ${lineName(5)}`, notes: [], groups: [{ line: 5, items: hinkar.items }] });
+    if (hinkar && hinkar.items.length > 0) sections.push({ title: `5 \u00b7 ${lineName(5)}`, notes: notesFor([5], "day"), groups: [{ line: 5, items: hinkar.items }] });
   } else {
     // One shift everywhere (or an old run): one flat plan, in the same allergen order as on the screen.
     const flat = shifts ? shifts.map((s) => ({ line: s.line, items: [...s.day, ...s.evening] })) : result.lines;
-    sections = [{ title: null, notes: shifts ? notesFor([1, 2, 3, 4], "day") : [], groups: flat }];
+    sections = [{ title: null, notes: shifts ? notesFor([1, 2, 3, 4, 5], "day") : [], groups: flat }];
   }
 
   let any = false;
@@ -189,6 +220,10 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
     for (const { line, items } of sec.groups) {
       // Hinkar (line 5) is always listed, even with a quantity of 0; the other lines only list what is to be made.
       const toMake = items.filter((i: PlanItem) => line === 5 || (i.quantity ?? i.cartons) > 0);
+      if (toMake.length > 0) {
+        const chosen = result.groups?.find((g) => g.line === line)?.chosen ?? null; // lines 1 and 2 run one group (machine set-up) a day
+        groupHeader(line === 5 ? `5 \u00b7 ${lineName(5)}` : chosen ? `${lineName(line)} \u00b7 ${chosen}` : lineName(line), toMake.length, chosen ?? "-");
+      }
       toMake.forEach((i, n) => {
         any = true;
         const info = i.info ?? {};
@@ -226,7 +261,7 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
 
   if (result.problems.length > 0) {
     if (y < MARGIN + 60) newPage(false);
-    text(tr.problems, MARGIN, y, 9, bold, rgb(0.6, 0.1, 0.1));
+    text(tr.problems, MARGIN, y, 9, bold, THEME.warn);
     y -= 13;
     for (const p of result.problems) {
       if (y < MARGIN + 20) {

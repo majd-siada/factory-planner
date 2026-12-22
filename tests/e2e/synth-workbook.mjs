@@ -132,7 +132,7 @@ export function buildLearnShape({ weeks = LEARN_WEEKS, customers = 6, seed = 5, 
   const mk = (name, id, pallet, days, pal, from, to, gaps = []) => ({ name, id, pallet, days, pal, from, to, gaps });
   const prods = [
     mk("Hummus Alfa 275gx6", 930001, 144, [0, 2], [2, 6], 0, N), mk("Hummus Beta 500gx4", 930002, 162, [1, 3], [2, 5], 0, N), mk("Falafel Gamma 2kgx2", 930003, 100, [0, 3], [3, 8], 0, N), mk("Sås Delta 1kgx2", 930004, 120, [2], [2, 4], 0, N),
-    mk(LEARN_TRUTH.gone, 930010, 144, [0, 1], [2, 4], 0, 50), mk(LEARN_TRUTH.back, 930011, 100, [1], [2, 4], 0, N, [[30, 100]]), mk(LEARN_TRUTH.fresh, 930012, 144, [0], [2, 3], N - 3, N),
+    mk(LEARN_TRUTH.gone, 930010, 144, [0, 1], [2, 4], 0, 50), mk(LEARN_TRUTH.back, 930011, 100, [1], [2, 4], 0, N, [[30, 100]]), mk(LEARN_TRUTH.fresh, 930012, 144, [0], [2, 3], LEARN_WEEKS.length - 3, N),
     mk(LEARN_TRUTH.hinkar, 930020, 50, [3], [1, 3], 0, N), mk(LEARN_TRUTH.thin[0], 930030, 144, [4], [1, 1], 0, N), mk(LEARN_TRUTH.thin[1], 930031, 144, [4], [1, 1], 0, N),
   ];
   const PALS = [96, 120, 144, 162];

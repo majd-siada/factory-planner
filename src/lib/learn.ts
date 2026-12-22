@@ -3,6 +3,7 @@
 // mergeLearned keeps user / accepted values; acceptLearned turns a suggestion into a user value.
 import { isoWeek, isoWeekYear, mondayOfIsoWeek } from "./dates";
 import type { LearnedParams } from "./inventory-model";
+import type { RegisterRow } from "./register-types";
 import { deriveStats, percentile, palletSize as palletSizeOf } from "./inventory";
 import {
   DEFAULT_LEARN_SETTINGS,
@@ -34,6 +35,18 @@ const TWO_SHIFT_FACTOR = 1.6;
 const MIN_LINE_DAYS = 20;
 const MIN_SAFETY_RATIOS = 8; // the existing safety rule's own minimum
 const MIN_STOCK_DAYS = 16;
+/** A pallet size below this is not a pallet (a gcd of 2 or 6 is chance, not a pattern). */
+const MIN_PALLET_SIZE = 12;
+/** Share of a line's produced cartons whose pallet size is known before cartons are converted to pallets. */
+const MIN_KNOWN_SIZE_SHARE = 0.8;
+
+/** A suggested pallet size must look like a pallet: at least 12 cartons AND a real pattern (the most common quantity covers 30 % of the events, or the quantities repeat: at most half of the events are distinct). */
+export function plausiblePallet(size: number, made: number[]): boolean {
+  if (size < MIN_PALLET_SIZE || made.length === 0) return false;
+  const counts = new Map<number, number>();
+  for (const q of made) counts.set(q, (counts.get(q) ?? 0) + 1);
+  return Math.max(...counts.values()) / made.length >= 0.3 || counts.size <= made.length / 2;
+}
 
 const medianOf = (v: number[]): number | undefined => percentile(v, 0.5) ?? undefined;
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -162,12 +175,13 @@ export function learnFromSheets(
     const line: Learned<LineId> = saved?.line !== undefined ? userValue(saved.line as LineId) : suggested !== undefined ? { value: suggested as LineId, source: "learned", reliable: true } : { value: null, source: "learned", reliable: false, reason: "no_data" };
     const events = stats.made.length;
     const found = events >= 3 ? palletSizeOf(stats.made) : 1;
+    const enough = events >= learnSettings.minEventsReliable;
     const pallet: Learned<number> =
       saved?.cartonCount !== undefined
         ? userValue(saved.cartonCount)
-        : found > 1
-          ? learnedNumber(found, spread(stats.made, w), events >= learnSettings.minEventsReliable, events >= learnSettings.minEventsReliable ? undefined : "too_few_events")
-          : learnedNumber(null, events > 0 ? spread(stats.made, w) : undefined, false, events === 0 ? "no_data" : "too_few_events");
+        : found > 1 && plausiblePallet(found, stats.made)
+          ? learnedNumber(found, spread(stats.made, w), enough, enough ? undefined : "too_few_events")
+          : learnedNumber(null, events > 0 ? spread(stats.made, w) : undefined, false, events === 0 ? "no_data" : !enough ? "too_few_events" : "no_pattern");
     const safetyValue = stats.ratios.length >= MIN_SAFETY_RATIOS ? stats.params.safety : null;
     const safety = learnedNumber(safetyValue, { weeks: w, events: stats.ratios.length }, safetyValue !== null, safetyValue !== null ? undefined : stats.ratios.length === 0 ? "no_data" : "too_few_events");
     const maxValue = stats.params.maxLevel;
@@ -178,7 +192,7 @@ export function learnFromSheets(
     const spec = saved?.spec ?? specFromName(name);
     const kg = saved?.kgPerCarton ?? (spec ? kgFromSpec(spec) : undefined);
     lineOfProduct.set(a.id, line.value);
-    if (pallet.value) sizeOfProduct.set(a.id, pallet.value);
+    if (pallet.value && (pallet.source === "user" || pallet.reliable)) sizeOfProduct.set(a.id, pallet.value); // only sizes that can be trusted convert cartons to pallets
     products.push({
       id: a.id,
       name,
@@ -229,10 +243,13 @@ function learnLines(accs: Map<string, Acc>, weeks: { monday: string }[], lineOf:
     if (line) (knownSizes.get(line) ?? knownSizes.set(line, []).get(line)!).push(size);
   }
   const fallbackSize = (line: LineId) => medianOf(knownSizes.get(line) ?? []);
+  const knownCartons = new Map<LineId, number>();
+  const totalCartons = new Map<LineId, number>();
   for (const a of accs.values()) {
     const line = lineOf.get(a.id);
     if (!line) continue;
-    const size = sizeOf.get(a.id) ?? fallbackSize(line);
+    const ownSize = sizeOf.get(a.id);
+    const size = ownSize ?? fallbackSize(line);
     const group = resolveInfo(register, a.id, a.name).group;
     a.weeks.forEach((w, k) => {
       for (const [wd, d] of Object.entries(w.days) as [string, DayFigures | undefined][]) {
@@ -240,6 +257,8 @@ function learnLines(accs: Map<string, Acc>, weeks: { monday: string }[], lineOf:
         const day = `${a.weekIdx[k]}|${wd}`;
         const c = cartons.get(line) ?? cartons.set(line, new Map()).get(line)!;
         c.set(day, (c.get(day) ?? 0) + d.plan);
+        totalCartons.set(line, (totalCartons.get(line) ?? 0) + d.plan);
+        if (ownSize) knownCartons.set(line, (knownCartons.get(line) ?? 0) + d.plan);
         if (size) {
           const p = pallets.get(line) ?? pallets.set(line, new Map()).get(line)!;
           p.set(day, (p.get(day) ?? 0) + d.plan / size);
@@ -257,7 +276,9 @@ function learnLines(accs: Map<string, Acc>, weeks: { monday: string }[], lineOf:
     const c = cartons.get(line);
     if (!c || c.size === 0) continue;
     const dayCartons = [...c.values()];
-    const dayPallets = [...(pallets.get(line)?.values() ?? [])];
+    // pallets only where most of the line's cartons belong to products with a trusted pallet size; otherwise no pallet figures (cartons stay)
+    const sizeKnown = (knownCartons.get(line) ?? 0) / (totalCartons.get(line) ?? 1) >= MIN_KNOWN_SIZE_SHARE;
+    const dayPallets = sizeKnown ? [...(pallets.get(line)?.values() ?? [])] : [];
     const twoShift = (v: number, base: number) => v > TWO_SHIFT_FACTOR * base;
     const lowMedian = (v: number[]) => medianOf(v.filter((x) => x <= (medianOf(v) ?? 0))) ?? 0;
     const enough = dayCartons.length >= 8;
@@ -389,6 +410,22 @@ export function acceptLearned(store: LearnedStore, key: AcceptKey): LearnedStore
   return { ...store, lines: store.lines.map((l) => (l.line === key.line ? { ...l, [key.field]: accept(l[key.field] as Learned<unknown>) } : l)) };
 }
 
+/** The user types a value for a learned parameter: it becomes the user's value (never overwritten by learning). Unknown product / line: unchanged. */
+export function setUserValue(store: LearnedStore, key: AcceptKey, value: number): LearnedStore {
+  const set = <T extends number>(l: Learned<T>): Learned<T> => ({ value: value as T, source: "user", reliable: true, ...(l.evidence ? { evidence: l.evidence } : {}) });
+  if (key.kind === "product") return { ...store, products: store.products.map((p) => (p.id === key.id ? { ...p, [key.field]: set(p[key.field] as Learned<number>) } : p)) };
+  return { ...store, lines: store.lines.map((l) => (l.line === key.line ? { ...l, [key.field]: set(l[key.field] as Learned<number>) } : l)) };
+}
+
+/** Register rows for the learned products (id, full name, line, spec, kg per carton), so the register fills without typing.
+ *  Only the line is included when it has a value (a suggestion or the user's); pallet size / reserve are NOT copied (they stay learned, flagged assumed).
+ *  Inactive products are included unless `activeOnly`. */
+export function learnedRegisterRows(store: LearnedStore | undefined | null, opts: { activeOnly?: boolean } = {}): RegisterRow[] {
+  return (store?.products ?? [])
+    .filter((p) => !opts.activeOnly || p.active)
+    .map((p) => ({ id: p.id, name: p.name, ...(p.line.value !== null ? { line: p.line.value } : {}), ...(p.spec ? { spec: p.spec } : {}), ...(p.kgPerCarton !== undefined ? { kgPerCarton: p.kgPerCarton } : {}) }));
+}
+
 // ---------- explanations (sv / en) ----------
 
 /** One sentence about where a learned value comes from. */
@@ -396,7 +433,9 @@ export function explainLearned(l: Learned<number | string>, lang: "en" | "sv"): 
   const sv = lang === "sv";
   if (l.source === "user") return sv ? "Satt av dig." : "Set by you.";
   if (l.value === null) {
-    return l.reason === "too_few_events" ? (sv ? "För få observationer för ett förslag." : "Too few observations for a suggestion.") : sv ? "Inget kunde läras från historiken." : "Nothing could be learned from the history.";
+    if (l.reason === "too_few_events") return sv ? "För få observationer för ett förslag." : "Too few observations for a suggestion.";
+    if (l.reason === "no_pattern") return sv ? "Produktionsmängderna visar inget pallmönster, så ingen pallstorlek föreslås." : "The production quantities show no pallet pattern, so no pallet size is suggested.";
+    return sv ? "Inget kunde läras från historiken." : "Nothing could be learned from the history.";
   }
   const e = l.evidence;
   const parts: string[] = [];

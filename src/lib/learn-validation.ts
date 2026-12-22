@@ -7,7 +7,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const own = (o: Record<string, unknown>, k: string) => (Object.hasOwn(o, k) ? o[k] : undefined);
 const WEEK_KEY = /^(\d{4}-W\d{2})?$/;
 const ID = /^[\w.-]{1,30}$/;
-const REASONS: LearnReason[] = ["too_few_events", "too_few_weeks", "no_data", "inactive"];
+const REASONS: LearnReason[] = ["too_few_events", "too_few_weeks", "no_data", "no_pattern", "inactive"];
 const MAX_VALUE = 1_000_000_000;
 
 export function sanitizeLearned(input: unknown): { learned: LearnedStore | undefined; errors: SettingsError[] } {

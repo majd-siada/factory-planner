@@ -193,7 +193,7 @@ describe("batch rounding: whole pallets from cartons per pallet (cartonCount)", 
     db = await import("@/lib/db"); svc = await import("@/lib/inventory-service");
   };
 
-  it.fails("PENDING Back end (remove .fails when landed): need is rounded UP to whole pallets of cartonCount (e.g. need 4300, 144 per pallet -> 4320)", async () => {
+  it("need is rounded UP to whole pallets of cartonCount (e.g. need 4300, 144 per pallet -> 4320)", async () => {
     await setup();
     const base = await item();
     // force a requirement: reserve = on hand + 300 makes available negative
@@ -211,7 +211,7 @@ describe("batch rounding: whole pallets from cartons per pallet (cartonCount)", 
     expect(i.params.batchSize).toMatchObject({ value: 144, assumed: false });
     expect(i.explanation).toContain(String(i.recommended));
   });
-  it.fails("PENDING Back end (remove .fails when landed): exactly a whole number of pallets needs no extra pallet; zero need makes nothing", async () => {
+  it("exactly a whole number of pallets needs no extra pallet; zero need makes nothing", async () => {
     await setup();
     const base = await item();
     db.saveRegister({ "100101": { line: 1, cartonCount: 100 } });
@@ -302,5 +302,68 @@ describe("POST /api/trial/plan: odd date inputs and falafel spec variants", () =
   it("a non-falafel 2kgx2 product does not get the falafel group", () => {
     expect(defaultsFromName("Tahinisås 2kgx2").group).not.toBe("Large");
     expect(defaultsFromName("Hummus Original 2kgx2").group).not.toBe("Large"); // hummus keeps its own size rule
+  });
+});
+
+describe("pallet rounding through computeInventory (cartonCounts)", () => {
+  // Monday: on hand 700, reserve 1000, orders 4000 -> need 4300.
+  const sheets = [week("652", 1, "Hummus", 700, [4000, 0, 0, 0, 0, 0, 0])];
+  const run = (cartonCounts: Record<string, number>, params: ProductParams, movements: Movement[] = []) =>
+    computeInventory({ ...base, sheets, date: "2026-12-21", params: { "1": params }, movements, cartonCounts } as Parameters<typeof computeInventory>[0]).items[0];
+  const P1 = P({ reserve: 1000, safety: 0, coverageDays: 1 });
+
+  it("worked example: need 4300, 144 per pallet -> 4320 = 30 pallets, source register, not assumed", () => {
+    const i = run({ "1": 144 }, P1);
+    expect(i).toMatchObject({ netRequirement: 4300, recommended: 4320, batches: 30 });
+    expect(i.params.batchSize).toMatchObject({ value: 144, assumed: false, source: "register" });
+    expect(i.explanation).toContain("4300");
+    expect(i.explanation).toContain("4320");
+    expect(i.explanation).toMatch(/30 pallet/);
+  });
+  it("an exact multiple adds no pallet; one carton over adds a whole pallet", () => {
+    expect(run({ "1": 4300 }, P1).recommended).toBe(4300);
+    expect(run({ "1": 4299 }, P1).recommended).toBe(8598);
+    expect(run({ "1": 100 }, P1).recommended).toBe(4300);
+    expect(run({ "1": 101 }, P1).recommended).toBe(4343);
+  });
+  it("cartonCount 0 or missing is ignored: data-derived batch, assumed", () => {
+    for (const cc of [{ "1": 0 }, {}, { "1": NaN }, { "1": -5 }]) {
+      const i = run(cc as Record<string, number>, P1);
+      expect(i.params.batchSize.assumed, JSON.stringify(cc)).toBe(true);
+      expect(i.params.batchSize.source).toBe("default");
+      expect(i.recommended).toBeGreaterThanOrEqual(i.netRequirement);
+    }
+  });
+  it("an explicit batchSize setting wins over the register's cartonCount (source setting)", () => {
+    const i = run({ "1": 144 }, { ...P1, batchSize: 100 });
+    expect(i.params.batchSize).toMatchObject({ value: 100, assumed: false, source: "setting" });
+    expect(i.recommended).toBe(4300);
+  });
+  it("capacity below one pallet gives a cap that never exceeds capacity", () => {
+    const i = run({ "1": 144 }, { ...P1, capacity: 100 });
+    expect(i.recommended).toBeLessThanOrEqual(144);
+    expect(i.recommended).toBeGreaterThanOrEqual(0);
+    expect(Number.isFinite(i.batches)).toBe(true);
+  });
+  it("capacity of several pallets is capped in whole pallets", () => {
+    const i = run({ "1": 144 }, { ...P1, capacity: 1000 });
+    expect(i.recommended).toBe(864); // 6 pallets
+    expect(i.recommended % 144).toBe(0);
+    expect(i.batches).toBe(6);
+  });
+  it("with a receipt in the window the need drops before rounding", () => {
+    const i = run({ "1": 144 }, P1, [{ productId: "1", date: "2026-12-21", kind: "receipt", quantity: 500 }]);
+    expect(i.netRequirement).toBe(3800);
+    expect(i.recommended).toBe(Math.ceil(3800 / 144) * 144); // 3888
+  });
+  it("no need means no pallet", () => {
+    const i = computeInventory({ ...base, sheets: [week("652", 1, "Hummus", 5000, [10, 0, 0, 0, 0, 0, 0])], date: "2026-12-21", params: { "1": P({ safety: 0, coverageDays: 1 }) }, movements: [], cartonCounts: { "1": 144 } } as Parameters<typeof computeInventory>[0]).items[0];
+    expect(i).toMatchObject({ netRequirement: 0, recommended: 0, batches: 0 });
+  });
+  it("Swedish explanation uses pallar", async () => {
+    const { explain } = await import("@/lib/inventory");
+    const sv = explain({ position: -300, onHand: 700, reserved: 0, incoming: 0, coverageDays: 1, forecast: 4000, forecastConfirmed: 4000, forecastEstimated: 0, safety: 0, target: 4000, net: 4300, recommended: 4320, batchSize: 144, capped: false, reserve: 1000 } as Parameters<typeof explain>[0], "sv");
+    expect(sv).toMatch(/30 pallar/);
+    expect(sv).toContain("4320");
   });
 });

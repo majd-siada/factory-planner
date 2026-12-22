@@ -3,6 +3,8 @@ import { t } from "@/lib/i18n";
 import { loadDashboard } from "@/lib/inventory-source";
 import type { InventoryItem, ParamKey } from "@/lib/inventory-types";
 import { ProjectionChart } from "./projection-chart";
+import { PageHeader } from "../components/PageHeader";
+import { Chip } from "../components/Chip";
 import { KpiPanel } from "./kpi-panel";
 import { isTrialMode } from "@/lib/mode";
 import { addDays, factoryNow } from "@/lib/dates";
@@ -16,12 +18,12 @@ export default async function DashboardPage() {
   const today = factoryNow().date;
   const kpi = <KpiPanel tr={trialLabels(lang)} lang={lang} trial={isTrialMode()} defaultFrom={addDays(today, -90)} defaultTo={today} />;
   // The trial has no database, so only the key figures (from an uploaded file) are available there.
-  if (isTrialMode()) return (<><h1>{tr.dashTitle}</h1>{kpi}</>);
+  if (isTrialMode()) return (<><PageHeader eyebrow={tr.shellEyebrow} title={tr.dashTitle} subtitle={tr.dashSubtitle} />{kpi}</>);
   const data = await loadDashboard(lang);
   if (!data.ok) {
     return (
       <>
-        <h1>{tr.dashTitle}</h1>
+        <PageHeader eyebrow={tr.shellEyebrow} title={tr.dashTitle} />
         <div className="alert error" role="alert"><strong>{tr.dashLoadFailed}:</strong> {data.error}</div>
       </>
     );
@@ -89,12 +91,7 @@ export default async function DashboardPage() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>{tr.dashTitle}</h1>
-          <p className="muted">{tr.dashAsOf} {inventory.date}</p>
-        </div>
-      </div>
+      <PageHeader eyebrow={tr.shellEyebrow} title={tr.dashTitle} subtitle={tr.dashSubtitle} status={<Chip>{tr.dashAsOf} {inventory.date}</Chip>} />
       {[...new Set([...inventory.problems, ...(projection.problems ?? [])])].length > 0 && (
         <section className="alert warn" aria-labelledby="dprob">
           <h2 id="dprob">{tr.problems}</h2>

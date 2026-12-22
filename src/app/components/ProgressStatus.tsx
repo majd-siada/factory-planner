@@ -12,7 +12,7 @@ export function ProgressStatus({ labels }: { labels: ProgressLabels }) {
   const text = !p ? "" : p.phase === "read" ? labels.reading.replace("{name}", p.fileName ?? "").replace("{s}", String(Math.max(0, Math.round((now - p.startedAt) / 1000)))) : p.phase === "plan" ? labels.planning : p.phase === "kpi" ? labels.kpi : labels.pdf;
   return (
     <div role="status" aria-live="polite" className={p ? "progress-status" : "sr-only"}>
-      {p && <span className="spinner" aria-hidden="true" />}
+      {p && <progress className="progress-bar" aria-label={text} aria-busy="true" />}
       {text}
     </div>
   );

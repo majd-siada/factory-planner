@@ -1,7 +1,7 @@
 "use client";
 // Main-thread side of the local engine: one Web Worker (parse + plan + PDF off the main thread),
 // with a main-thread fallback when workers are not available. The workbook never leaves the browser.
-import type { EngineResult, PlanInput } from "@/lib/plan-engine";
+import type { EngineResult } from "@/lib/plan-engine";
 import type { Job } from "./core";
 import { setProgress } from "./progress";
 
@@ -88,4 +88,3 @@ export async function headRowsLocal(sheet: string): Promise<unknown[][]> {
   return (await send<unknown[][]>({ kind: "head", sheet })).result;
 }
 
-export type { PlanInput };

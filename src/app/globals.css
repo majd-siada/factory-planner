@@ -327,3 +327,4 @@ input[type="date"]:focus-within, input[type="time"]:focus-within, input[type="fi
 .progress-status { display: flex; align-items: center; gap: 10px; background: var(--brand-soft); border: 1px solid var(--brand-line); color: var(--brand-dark); border-radius: 10px; padding: 8px 14px; margin: 0 0 16px; font-weight: 600; font-size: 0.9rem; }
 .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--brand-line); border-top-color: var(--brand); animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.progress-bar { width: 120px; height: 8px; accent-color: var(--brand); }

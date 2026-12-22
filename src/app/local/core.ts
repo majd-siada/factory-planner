@@ -1,7 +1,8 @@
 // The local engine's work, shared by the Web Worker and the main-thread fallback:
 // parse the xlsx, keep the sheets in IndexedDB, and run the plan / key figures / PDF from them.
 import type { Cell } from "@/lib/planning";
-import { buildKpiResponse, buildPlanPdf, buildPlanResponse, type EngineResult, type EngineSheet, type PlanInput } from "@/lib/plan-engine";
+import { tryKpiResponse, tryPlanResponse, type EngineResult, type Sheet as EngineSheet } from "@/lib/plan-engine";
+import { tryPlanPdf } from "@/lib/pdf";
 import { loadWorkbook, saveWorkbook } from "./idb";
 
 let cached: EngineSheet[] | null = null; // the parsed sheets stay in memory inside the worker
@@ -26,15 +27,25 @@ async function sheetsOrLoad(): Promise<EngineSheet[] | null> {
   return cached;
 }
 
-export type Job = { type: "plan" | "kpi" | "pdf"; input: Omit<PlanInput, "sheets"> & { query?: { from: string; to: string; line?: number } } };
+/** What the pages ask for. `fields` are the plan form values (date, lookahead, basis, group overrides). */
+export interface JobInput {
+  fields: Record<string, string>;
+  register?: unknown;
+  settings?: unknown;
+  columnMap?: unknown;
+  lang: "sv" | "en";
+  sourceLabel?: string;
+  query?: { from: string; to: string; line?: number };
+}
+export type Job = { type: "plan" | "kpi" | "pdf"; input: JobInput };
 
 export async function runJob(job: Job): Promise<EngineResult<unknown>> {
   const sheets = await sheetsOrLoad();
   if (!sheets) return { ok: false, status: 400, error: "no_file" };
-  const input = { ...job.input, sheets } as PlanInput & { query: { from: string; to: string; line?: number } };
-  if (job.type === "plan") return buildPlanResponse(input);
-  if (job.type === "kpi") return buildKpiResponse(input);
-  return buildPlanPdf(input);
+  const { fields: f, register, settings, columnMap, lang, sourceLabel, query } = job.input;
+  if (job.type === "kpi") return tryKpiResponse({ sheets, from: query?.from ?? "", to: query?.to ?? "", line: query?.line ?? null, lang, register, settings });
+  const plan = { sheets, date: f.date, lookahead: f.lookahead, basis: f.basis, groupOverride1: f.groupOverride1, groupOverride2: f.groupOverride2, register, settings, columnMap, lang, sourceLabel };
+  return job.type === "plan" ? tryPlanResponse(plan) : tryPlanPdf(plan);
 }
 
 /** The first rows of one sheet, for the manual column mapping. */

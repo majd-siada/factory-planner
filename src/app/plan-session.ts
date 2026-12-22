@@ -90,8 +90,8 @@ export async function runTrialPlan({ file, fields, lang, tr }: { file?: File | n
   const settings = readSettings();
   const settingsJson = JSON.stringify(settings);
   try {
-    const r = await runLocal<PlanResponse>("plan", engineInput(fields, lang, settings));
-    if (!r.ok) return { error: failureFromBody(r.status, r, tr) };
+    const r = await runLocal<PlanResponse>("plan", { ...engineInput(fields, lang, settings), sourceLabel: (await workbookInfo())?.name });
+    if (!r.ok) return { error: failureFromBody(r.status, { error: r.error, errors: r.errors as FailBody["errors"] }, tr) };
     try { sessionStorage.setItem(FORM_KEY, JSON.stringify(fields)); } catch { /* ignore */ }
     if (r.value.products.length > 0) rememberProducts(r.value.products);
     storePlan(r.value, settingsJson);
@@ -109,7 +109,7 @@ export async function downloadTrialPdf({ lang, tr }: { lang: string; tr: TrialLa
   try { settings = JSON.parse(storedSettingsKey() ?? "null") ?? readSettings(); } catch { settings = readSettings(); }
   try {
     const r = await runLocal<Uint8Array>("pdf", engineInput(fields, lang, settings));
-    if (!r.ok) return failureFromBody(r.status, r, tr);
+    if (!r.ok) return failureFromBody(r.status, { error: r.error, errors: r.errors as FailBody["errors"] }, tr);
     const date = readPlan()?.date ?? fields.date ?? "";
     saveBlob(new Blob([r.value as BlobPart], { type: "application/pdf" }), `PlayPlan_${date}.pdf`);
     return null;

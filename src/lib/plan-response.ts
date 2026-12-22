@@ -15,6 +15,8 @@ export function planResponseBody(run: PlanRun, lang: Lang) {
     lines: result.lines.map((l) => ({ ...l, items: l.items.map(localised) })),
     totalCartons: result.totalCartons,
     problems: result.problems.map((p) => tr.problem(p)),
+    /** The same problems, typed (header_missing {sheet, column}, sheet_missing, invalid_number {row, product, column, value}, day_missing, duplicate_product, columns_dropped, unknown_product ...) for UI such as a manual column-mapping step. Warnings never block the plan. */
+    problemsDetail: result.problems,
     ruleText: tr.ruleExplain(result.lookaheadDays),
     products: result.products,
     repack: (result.lines.find((l) => l.line === 4)?.items ?? []).map(localised), // line 4 as its own section (also still in `lines`)

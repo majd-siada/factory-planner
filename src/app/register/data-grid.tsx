@@ -23,13 +23,14 @@ export interface GridRow {
   values: Record<string, string | number | boolean | undefined>;
 }
 
-export function DataGrid({ columns, rows, errors, onChange, onCommit, caption, footer, idPrefix }: {
+export function DataGrid({ columns, rows, errors, onChange, onCommit, caption, suffix, footer, idPrefix }: {
   columns: GridColumn[];
   rows: GridRow[];
   errors: Record<string, string>; // key = `${rowId}:${columnKey}`
   onChange: (rowId: string, key: string, value: string | boolean) => void;
   onCommit?: (rowId: string, key: string) => void; // the cell lost focus
   caption: string;
+  suffix: string;
   footer?: Record<string, string | number>; // totals row, by column key
   idPrefix: string;
 }) {
@@ -62,7 +63,7 @@ export function DataGrid({ columns, rows, errors, onChange, onCommit, caption, f
   }
 
   return (
-    <div className="table-scroll grid-wrap">
+    <div className="table-scroll grid-wrap" role="region" aria-label={`${caption} – ${suffix}`} tabIndex={0}>
       <table ref={grid} className="register data-grid" role="grid" aria-label={caption}>
         <caption className="sr-only">{caption}</caption>
         <thead>

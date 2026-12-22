@@ -4,6 +4,7 @@
 // shows the answer. No figure is calculated here; each carries the server's explanation.
 import { useState } from "react";
 import type { TrialLabels } from "@/lib/i18n";
+import { ScrollRegion } from "../components/ScrollRegion";
 import { LINE_IDS, type KpiResult, type LineId, type SettingsError } from "@/lib/settings-types";
 import { describeSettingsErrors } from "../settings-errors";
 import { readSettings } from "../settings-store";
@@ -84,13 +85,13 @@ function ByTable({ title, data, tr, fmt = (v: number) => String(v) }: { title: s
   const rows = Object.entries(data).sort(([a], [b]) => a.localeCompare(b));
   if (rows.length === 0) return null;
   return (
-    <div className="table-scroll">
+    <ScrollRegion label={title} suffix={tr.scrollTable}>
       <table>
         <caption className="sr-only">{title}</caption>
         <thead><tr><th scope="col">{title}</th><th scope="col" className="num">{tr.kpiTotal}</th></tr></thead>
         <tbody>{rows.map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td className="num plain">{fmt(v)}</td></tr>)}</tbody>
       </table>
-    </div>
+    </ScrollRegion>
   );
 }
 
@@ -103,6 +104,7 @@ function KpiResults({ kpi, tr }: { kpi: KpiResult; tr: TrialLabels }) {
         <div className="stat"><dt>{tr.kpiShortages}</dt><dd>{kpi.shortages.count}</dd></div>
         <div className="stat"><dt>{tr.kpiExcess}</dt><dd>{kpi.excessDays.count}</dd></div>
         <div className="stat"><dt>{tr.kpiNotProduced}</dt><dd>{kpi.notProducedCartons.total}</dd></div>
+        <div className="stat"><dt>{tr.ovAccuracyTitle}</dt><dd>{pct(kpi.forecastAccuracy.accuracyPct)}</dd></div>
         <div className="stat"><dt>{tr.kpiAccuracy}</dt><dd>{pct(kpi.forecastAccuracy.wape)}</dd></div>
         <div className="stat"><dt>{tr.kpiPlanMatch}</dt><dd>{pct(kpi.planMatchPct.overall)}</dd></div>
       </dl>
@@ -114,12 +116,12 @@ function KpiResults({ kpi, tr }: { kpi: KpiResult; tr: TrialLabels }) {
         <ByTable title={tr.kpiByWeek} data={kpi.shortages.byWeek} tr={tr} />
       </div>
       {kpi.shortages.rows.length === 0 ? <p className="muted">{tr.kpiNoData}</p> : (
-        <div className="table-scroll">
+        <ScrollRegion label={tr.kpiShortages} suffix={tr.scrollTable}>
           <table>
             <thead><tr><th scope="col">{tr.kpiDate}</th><th scope="col">{tr.product}</th><th scope="col">{tr.line}</th><th scope="col" className="num">{tr.kpiUnmet}</th></tr></thead>
             <tbody>{kpi.shortages.rows.slice(0, 200).map((r, i) => <tr key={i}><td>{r.date}</td><td>{r.productId}</td><td>{r.line ?? "–"}</td><td className="num plain negative">{r.unmet}</td></tr>)}</tbody>
           </table>
-        </div>
+        </ScrollRegion>
       )}
 
       <h3>{tr.kpiExcess}</h3>
@@ -142,20 +144,20 @@ function KpiResults({ kpi, tr }: { kpi: KpiResult; tr: TrialLabels }) {
         {([["byWeek", tr.kpiByWeek], ["byLine", tr.kpiByLine]] as const).map(([k, title]) => {
           const rows = Object.entries(kpi.plannedVsRequired[k]);
           return rows.length === 0 ? null : (
-            <div className="table-scroll" key={k}>
+            <ScrollRegion key={k} label={`${tr.kpiPlannedVsRequired}: ${title}`} suffix={tr.scrollTable}>
               <table>
                 <caption className="sr-only">{title}</caption>
                 <thead><tr><th scope="col">{title}</th><th scope="col" className="num">{tr.kpiPlanned}</th><th scope="col" className="num">{tr.kpiRequired}</th></tr></thead>
                 <tbody>{rows.map(([key, v]) => <tr key={key}><th scope="row">{k === "byLine" ? lineName(key) : key}</th><td className="num plain">{v.planned}</td><td className="num plain">{v.required}</td></tr>)}</tbody>
               </table>
-            </div>
+            </ScrollRegion>
           );
         })}
       </div>
 
       <h3>{tr.kpiUtilisation}</h3>
       <Why text={kpi.utilisation.explanation} tr={tr} />
-      <div className="table-scroll">
+      <ScrollRegion label={tr.kpiUtilisation} suffix={tr.scrollTable}>
         <table>
           <thead><tr><th scope="col">{tr.line}</th><th scope="col" className="num">{tr.kpiPallets}</th><th scope="col" className="num">{tr.kpiCapacity}</th><th scope="col" className="num">{tr.kpiShare}</th></tr></thead>
           <tbody>
@@ -168,13 +170,13 @@ function KpiResults({ kpi, tr }: { kpi: KpiResult; tr: TrialLabels }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
 
-      <h3>{tr.kpiAccuracy}</h3>
+      <h3>{tr.ovAccuracyTitle}</h3>
       <Why text={kpi.forecastAccuracy.explanation} tr={tr} />
       <div className="group-grid">
-        <ByTable title={tr.kpiByLine} data={byLine(kpi.forecastAccuracy.byLine)} tr={tr} fmt={(v) => `${v} %`} />
-        <ByTable title={tr.kpiByWeek} data={kpi.forecastAccuracy.byWeek} tr={tr} fmt={(v) => `${v} %`} />
+        <ByTable title={tr.kpiByLine} data={byLine(kpi.forecastAccuracy.accuracyPctByLine ?? {})} tr={tr} fmt={(v) => `${v} %`} />
+        <ByTable title={tr.kpiByWeek} data={kpi.forecastAccuracy.accuracyPctByWeek ?? {}} tr={tr} fmt={(v) => `${v} %`} />
       </div>
 
       <h3>{tr.kpiPlanMatch}</h3>

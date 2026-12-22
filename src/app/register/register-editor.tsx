@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import type { TrialLabels } from "@/lib/i18n";
 import { validateCell } from "@/lib/register-validation";
 import type { RegisterError, RegisterField, RegisterRow } from "@/lib/register-types";
+import { InfoNote } from "../components/InfoNote";
 import { DataGrid, type GridColumn, type GridRow } from "./data-grid";
 
 // Order of the columns: the six the planner asked for first, then the rest.
@@ -46,7 +47,7 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
     key: f,
     label: tr.regCols[f] ?? f,
     kind: f === "flexible" ? "checkbox" : NUMERIC.includes(f) ? "number" : "text",
-    width: f === "name" ? "14em" : undefined,
+    width: f === "name" ? "18em" : f === "id" ? "8em" : undefined,
     readOnly: f === "id", // the article number is the row key and cannot be changed
     align: f === "reserve" || f === "cartonCount" ? "num" : undefined,
     list: f === "group" ? groupNames : f === "line" ? ["1", "2", "3", "4", "5"] : f === "unit" ? ["dfp", "kg"] : f === "marking" ? ["Konventionell", "EKO"] : undefined,
@@ -108,13 +109,11 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
 
   return (
     <>
-      <p className="muted small">{tr.regIntro}</p>
-      <p className="muted small">{tr.regCartonNote}</p>
-      <p className="muted small">{tr.regGroupHelp}</p>
       {rows.length === 0 ? <p>{tr.regEmpty}</p> : (
         <DataGrid
           idPrefix="reg"
           caption={tr.regTitle}
+          suffix={tr.scrollTable}
           columns={columns}
           rows={gridRows}
           errors={errors}
@@ -131,6 +130,9 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
           {addError && <span id="add-err" className="cell-msg" role="alert">{addError}</span>}
         </form>
       )}
+      <InfoNote>{tr.regIntro}</InfoNote>
+      <InfoNote>{tr.regCartonNote}</InfoNote>
+      <InfoNote>{tr.regGroupHelp}</InfoNote>
       <p className="small" role="status" aria-live="polite">
         {status === "saving" ? tr.regSaving : status === "saved" ? tr.regSaved : status === "failed" ? tr.regSaveFailed : ""}
       </p>

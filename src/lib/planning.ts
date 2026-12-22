@@ -11,8 +11,10 @@
 //     customer columns hold ordered cartons. The block ends at the next "Ordersum.".
 // Column positions change from week to week, so everything is found by header text.
 
+import { explainFinal } from "./final-quantities";
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
+import type { ColumnMap, ColumnMapField } from "./column-map";
 import { computeInventory } from "./inventory-model";
 import { explainFill } from "./capacity";
 import { HINKAR_LINE, isHinkarName } from "./lines";
@@ -37,6 +39,8 @@ export type Problem =
   /** Headers after a stop-word header (e.g. "Order", "Pris") that look like customers but were not read. */
   /** The same article number is on two rows of the sheet: only the first is planned. */
   | { kind: "duplicate_product"; sheet: string; product: string }
+  /** A manual column mapping (columnMap) names a column this sheet does not have: warning only, the plan is still made. */
+  | { kind: "column_map_unmatched"; sheet: string; field: ColumnMapField; value: string }
   | { kind: "columns_dropped"; sheet: string; after: string; columns: string[] };
 
 export interface ProductRef {
@@ -93,10 +97,22 @@ export interface PlanItem {
   safety?: number;
   forecast?: number; // demand over the coverage period
   forecastEstimated?: number; // part of `forecast` estimated from history
+  forecastConfirmed?: number; // confirmed (order-based) part of `forecast`: forecast = forecastConfirmed + forecastEstimated
   coverageDays?: number;
   capped?: boolean; // production was capped by capacity
   /** First date the projected stock goes below zero if nothing more is made (null = none in the horizon). Used to order work by urgency. */
   shortageDate?: string | null;
+  // ---- final plan override (see FinalQuantity in settings-types.ts; all optional, only present when an override exists) ----
+  /** The engine's quantity for this product and date (what `quantity` was before the override). NEVER changed by an override. */
+  suggested?: number;
+  /** The planner's final quantity (= `quantity` when overridden). */
+  finalQuantity?: number;
+  /** true = `quantity` is the planner's final quantity, not the engine's suggestion. */
+  overridden?: boolean;
+  /** finalQuantity - suggested (signed cartons). */
+  difference?: number;
+  /** finalQuantity / palletSize (fractional pallets; the final quantity need not be a whole pallet). */
+  finalPallets?: number;
   /** true = the planner explicitly added this product from the fill suggestions (a shiftMoves entry for it): one whole pallet. */
   addedFromSuggestion?: boolean;
   /** Set to "orders" when `quantity` is the day's orders (setting) instead of the calculated production. */
@@ -167,18 +183,37 @@ const NON_CUSTOMER_HEADER = /^(order|ordersum(ma)?\.?|total(t)?|tot\.?|summa|sum
 /** Where the trailing block of price / sum / weight columns starts (right of the weekly "Order" total). Customers never come after it. */
 const TRAILING_BLOCK_START = /^(utpris|ny\s*pris|pris|summa|sum|kg|anm\w*)\b/i;
 
-export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: ProductWeek[]; problems: Problem[] } {
+export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: ColumnMap): { products: ProductWeek[]; problems: Problem[] } {
   const problems: Problem[] = [];
-  const headerIndex = rows.findIndex((r) => r.some((c) => lower(c) === "artikelnr"));
+  let headerIndex = rows.findIndex((r) => r.some((c) => lower(c) === "artikelnr"));
+  // Without an "Artikelnr" header the manual mapping can still find the header row: the row with a day header or a mapped header text.
+  if (headerIndex === -1 && columnMap && Object.keys(columnMap).length > 0) {
+    const texts = Object.values(columnMap).filter((v): v is string => typeof v === "string").map((v) => v.toLowerCase());
+    headerIndex = rows.findIndex((r) => r.some((c) => planHeaderDay(c) !== null || texts.includes(lower(c))));
+  }
   if (headerIndex === -1) return { products: [], problems: [{ kind: "header_missing", sheet: sheetName, column: "Artikelnr" }] };
   const header = rows[headerIndex];
   const find = (test: (h: string) => boolean) => header.findIndex((c) => test(lower(c)));
 
-  const idCol = find((h) => h === "artikelnr");
-  const nameCol = find((h) => h === "artikel");
-  const stockCol = find((h) => /^inv\.?\s*jeeves/.test(h));
-  if (nameCol === -1) problems.push({ kind: "header_missing", sheet: sheetName, column: "Artikel" });
-  if (stockCol === -1) problems.push({ kind: "header_missing", sheet: sheetName, column: "Inv. Jeeves" });
+  // Automatic detection by header text is the default and wins; the manual map is used only where it finds nothing.
+  const unmatched = new Set<ColumnMapField>();
+  const mapped = (field: ColumnMapField, auto: number): number => {
+    if (auto !== -1) return auto;
+    const m = columnMap?.[field];
+    if (m === undefined) return -1;
+    const index = typeof m === "number" ? (m < header.length ? m : -1) : header.findIndex((c) => lower(c) === m.toLowerCase());
+    if (index === -1) {
+      unmatched.add(field);
+      problems.push({ kind: "column_map_unmatched", sheet: sheetName, field, value: String(m) });
+    }
+    return index;
+  };
+  const idCol = mapped("id", find((h) => h === "artikelnr"));
+  const nameCol = mapped("name", find((h) => h === "artikel"));
+  const stockCol = mapped("stock", find((h) => /^inv\.?\s*jeeves/.test(h)));
+  if (idCol === -1) return { products: [], problems: unmatched.has("id") ? problems : [{ kind: "header_missing", sheet: sheetName, column: "Artikelnr" }, ...problems] };
+  if (nameCol === -1 && !unmatched.has("name")) problems.push({ kind: "header_missing", sheet: sheetName, column: "Artikel" });
+  if (stockCol === -1 && !unmatched.has("stock")) problems.push({ kind: "header_missing", sheet: sheetName, column: "Inv. Jeeves" });
   if (nameCol === -1) return { products: [], problems };
 
   // Day blocks: from each "Plan <DAY>" column, customers run until the next "Ordersum." column.
@@ -284,6 +319,8 @@ export interface PlanInventoryData {
   cartonCounts?: Record<string, number>;
   /** Manual forecast adjustments (the browser's settings): the same ones the inventory view uses. */
   adjustments?: Adjustment[];
+  /** Manual column mapping for sheets whose headers are not found automatically (see column-map.ts). */
+  columnMap?: ColumnMap;
 }
 
 /**
@@ -318,7 +355,7 @@ export function planForDateDetailed(
   const empty = { lines: LINES.map((line) => ({ line, items: [] })), totalCartons: 0, products: [], lookaheadDays, quantityBasis };
   if (!sheet) return { result: { ...empty, problems: [{ kind: "sheet_missing", sheet: sheetName }] }, candidates: [] };
 
-  const parsed = parseWeekSheet(sheet.name, sheet.rows);
+  const parsed = parseWeekSheet(sheet.name, sheet.rows, inventory.columnMap);
   const problems = [...parsed.problems];
   const weekday = weekdayOf(planDate);
   const dayInFile = parsed.products.some((p) => p.days[weekday] !== undefined);
@@ -337,6 +374,7 @@ export function planForDateDetailed(
     horizonDays: 1,
     cartonCounts: inventory.cartonCounts,
     adjustments: inventory.adjustments,
+    columnMap: inventory.columnMap,
     lineFor: (id) => infoByProduct(id),
     lang: "en",
   });
@@ -386,6 +424,7 @@ export function planForDateDetailed(
         target: inv.target,
         safety: inv.params.safety.value ?? 0,
         forecast: inv.forecast.total,
+        forecastConfirmed: inv.forecast.confirmed,
         forecastEstimated: inv.forecast.estimated,
         coverageDays: inv.forecast.days.length,
         capped: inv.capped,
@@ -427,6 +466,7 @@ export function planForDateDetailed(
  * pallet-aware text; old stored runs fall back to the old text.
  */
 export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en" | "sv" = "en"): string {
+  if (item.overridden) return `${explainFinal(item, lang)} ${explainPlanItem({ ...item, quantity: item.suggested ?? 0, overridden: false }, lookaheadDays, lang)}`;
   if (item.addedFromSuggestion) return explainFill(item, lang);
   if (item.netRequirement === undefined || item.rounded === undefined) return explainSuggestion(item, lookaheadDays, lang);
   // With the "orders" basis the PlayPlan quantity is the day's orders, not the calculated production.
@@ -442,7 +482,7 @@ export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en
       incoming: item.incoming ?? 0,
       coverageDays: item.coverageDays ?? lookaheadDays + 1,
       forecast: item.forecast ?? item.orders + item.ordersAhead,
-      forecastConfirmed: (item.forecast ?? item.orders + item.ordersAhead) - (item.forecastEstimated ?? 0),
+      forecastConfirmed: item.forecastConfirmed ?? (item.forecast ?? item.orders + item.ordersAhead) - (item.forecastEstimated ?? 0),
       forecastEstimated: item.forecastEstimated ?? 0,
       safety: item.safety ?? 0,
       target: item.target ?? 0,

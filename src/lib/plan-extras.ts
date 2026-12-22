@@ -1,6 +1,7 @@
 // The plan with the register and the settings applied: production groups on lines 1 and 2, the upload check against
 // the register, the day-picker facts, and (PPIC) shifts with capacity, fill suggestions and allergen order per line.
 // Used by the daily run and the trial. All the new PlanResult fields are optional.
+import { applyFinalQuantities, itemFromOverride, overridesOn } from "./final-quantities";
 import { allergenKey, explainAllergen, sequenceByAllergen } from "./allergen-sequence";
 import { capacityExplanation, explainFill, fillSuggestions, shiftsFor, splitShifts } from "./capacity";
 import { weekdayOf } from "./dates";
@@ -26,10 +27,11 @@ export function buildShifts(lines: PlanResult["lines"], candidates: PlanItem[], 
   return LINE_IDS.map((line: LineId) => {
     const items = lines.find((l) => l.line === line)?.items ?? [];
     const capacity = settings.capacity.lines[line];
-    // Hinkar is standalone: outside capacity and shifts.
+    // Hinkar (line 5) has its OWN capacity and shifts (its own row in the capacity table); it stays outside the hummus capacity,
+    // groups and needsManualAdd, and over capacity never drops its quantity.
     const isHinkar = line === HINKAR_LINE;
-    const count = isHinkar ? 1 : shiftsFor(settings, line, date);
-    const split = splitShifts(items, line, count, isHinkar ? null : capacity.palletsPerShift, isHinkar ? [] : settings.shiftMoves, { date });
+    const count = shiftsFor(settings, line, date);
+    const split = splitShifts(items, line, count, capacity.palletsPerShift, settings.shiftMoves, { date });
 
     const order = (shift: ShiftName, list: PlanItem[]) => {
       const seq = sequenceByAllergen(list, (i) => i.info.allergen);
@@ -59,19 +61,20 @@ export function buildShifts(lines: PlanResult["lines"], candidates: PlanItem[], 
     return {
       line,
       count,
-      palletsPerShift: isHinkar ? null : capacity.palletsPerShift,
+      palletsPerShift: capacity.palletsPerShift,
       day: day.sorted,
       evening: evening.sorted,
       usedPallets: split.usedPallets,
+      usedCartons: { day: day.sorted.reduce((s, i) => s + i.quantity, 0), evening: evening.sorted.reduce((s, i) => s + i.quantity, 0) },
       over: split.over,
       overBy: split.overBy,
       capacityPallets: split.capacityPallets,
-      warning: isHinkar ? null : split.warning,
+      warning: split.warning,
       spare: split.spare,
       fillSuggestions: fill,
       allergenOrder,
       assumedPallets: items.filter((i) => i.assumed).map((i) => i.id),
-      explanation: isHinkar ? undefined : capacityExplanation(split, "en"),
+      explanation: capacityExplanation(split, "en"),
     };
   });
 }
@@ -86,7 +89,7 @@ function allergenText(changes: { day: number; evening: number }, before: { day: 
 export function localiseShifts(shifts: LineShifts[], lang: "en" | "sv"): LineShifts[] {
   return shifts.map((s) => ({
     ...s,
-    explanation: s.line === HINKAR_LINE ? undefined : capacityExplanation({ usedPallets: s.usedPallets, capacityPallets: s.capacityPallets, over: s.over, overBy: s.overBy, spare: s.spare, perShift: s.palletsPerShift }, lang),
+    explanation: capacityExplanation({ usedPallets: s.usedPallets, capacityPallets: s.capacityPallets, over: s.over, overBy: s.overBy, spare: s.spare, perShift: s.palletsPerShift }, lang),
     fillSuggestions: s.fillSuggestions.map((i) => ({ ...i, explanation: explainFill(i, lang) })),
     allergenOrder: { ...s.allergenOrder, explanation: allergenText(s.allergenOrder.changes, s.allergenOrder.before, s.count, lang) },
   }));
@@ -126,6 +129,17 @@ export function planWithRegister(
     lines[c.info.line! - 1].items.push(added);
     onPlan.add(c.id);
   }
+  // Final plan override: the planner's own quantities replace the suggestions on the plan (the suggestion is kept in `suggested`).
+  // An override > 0 for a product that is not on the plan puts it on the plan (suggested 0); 0 keeps the row visible but out of the shifts.
+  for (const f of overridesOn(settings, planDate)) {
+    if (onPlan.has(f.productId) || f.quantity <= 0) continue;
+    const c = candidates.find((x) => x.id === f.productId && x.info.line);
+    if (!c) continue;
+    lines[c.info.line! - 1].items.push(itemFromOverride(c));
+    onPlan.add(c.id);
+  }
+  for (const l of lines) l.items = applyFinalQuantities(l.items, settings, planDate);
+  const shiftLines = lines.map((l) => ({ line: l.line, items: l.items.filter((i) => !(i.overridden && i.quantity === 0)) }));
   return {
     ...base,
     ...extras,
@@ -134,6 +148,6 @@ export function planWithRegister(
     registerCheck: compareRegister(base.products, register),
     groups: groups.perLine,
     needsManualAdd: groups.needsManualAdd,
-    shifts: buildShifts(lines, candidates.filter((c) => !onPlan.has(c.id)), groups.perLine, settings, planDate),
+    shifts: buildShifts(shiftLines, candidates.filter((c) => !onPlan.has(c.id)), groups.perLine, settings, planDate),
   };
 }

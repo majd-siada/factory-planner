@@ -38,7 +38,7 @@ describe("PlayPlan PDF with shifts", () => {
     const pages = await pagesText(await planPdf(make(settings({})), "sv"));
     const all = pages.join("\n");
     const day = pages.findIndex((p) => p.includes("Dagplan"));
-    const evening = pages.findIndex((p) => p.includes("Kväll plan"));
+    const evening = pages.findIndex((p) => p.includes("Kvällsplan"));
     const hinkar = pages.findIndex((p) => p.includes("5 \u00b7 Hinkar"));
     expect(day).toBe(0);
     expect(evening).toBeGreaterThan(day);
@@ -71,5 +71,28 @@ describe("PlayPlan PDF with shifts", () => {
     const all = (await pagesText(await planPdf(make(settings({ palletsPerShift: null })), "sv"))).join("\n");
     expect(all).toContain("ange kapacitet");
     expect(all).toContain("Hummus B");
+  });
+});
+
+describe("restyled PDF: header, group header rows, signature boxes, Hinkar capacity", () => {
+  it("prints the eyebrow, both signature boxes, a group header per line with count and machine set-up, and Hinkar's own over-capacity warning", async () => {
+    const base = settings({});
+    const s: AppSettings = { ...base, capacity: { lines: { ...base.capacity.lines, 5: { shifts: 1, palletsPerShift: 1, shiftOverrides: {} } } } };
+    const pages = await pagesText(await planPdf(make(s), "sv"));
+    const all = pages.join("\n");
+    expect(all).toContain("PRODUKTIONSSTYRNING / VECKA"); // eyebrow: PRODUCTION CONTROL / WEEK nn
+    expect(all).toContain("Signatur-Team Ledare");
+    expect(all).toContain("Signatur-Planerare");
+    expect(pages[0]).toContain("Hummus \u00b7 Small"); // group header: line and group
+    expect(pages[0]).toContain("1 artikel"); // singular for one product
+    expect(all).toContain("Omställning: Small"); // machine set-up
+    const hinkar = pages.find((p) => p.includes("5 \u00b7 Hinkar"))!;
+    expect(hinkar).toContain("! Hinkar"); // 3 pallets of 1: over its own capacity
+    expect(hinkar).toContain("över kapacitet");
+    expect(hinkar).toContain("5 Hinkar");
+  });
+  it("English labels", async () => {
+    const all = (await pagesText(await planPdf(make(settings({})), "en"))).join("\n");
+    for (const w of ["PRODUCTION CONTROL / WEEK", "Signature - planner", "Machine set-up", "products"]) expect(all).toContain(w);
   });
 });

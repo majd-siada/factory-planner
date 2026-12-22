@@ -4,6 +4,7 @@ import { getLang } from "@/lib/lang";
 import { isTrialMode } from "@/lib/mode";
 import { registerGet } from "@/lib/register-service";
 import type { RegisterResponse } from "@/lib/register-types";
+import { PageHeader } from "../components/PageHeader";
 import { SettingsIo } from "../settings-io";
 import { ServerRegister } from "./server-register";
 import { TrialRegister } from "./trial-register";
@@ -19,7 +20,7 @@ export default async function RegisterPage() {
     // No database in the trial: the register is kept in this browser.
     return (
       <>
-        <h1>{tr.regTitle}</h1>
+        <PageHeader eyebrow={tr.shellEyebrow} title={tr.regTitle} subtitle={tr.regSubtitle} />
         <p className="muted small">{tr.registerLocalNote}</p>
         <SettingsIo tr={labels} />
         <TrialRegister tr={labels} />
@@ -31,7 +32,7 @@ export default async function RegisterPage() {
   const { rows } = r.body as RegisterResponse;
   return (
     <>
-      <h1>{tr.regTitle}</h1>
+      <PageHeader eyebrow={tr.shellEyebrow} title={tr.regTitle} subtitle={tr.regSubtitle} />
       <SettingsIo tr={labels} />
       <ServerRegister rows={rows} tr={labels} />
     </>

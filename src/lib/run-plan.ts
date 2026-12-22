@@ -6,13 +6,14 @@ import { own, resolveInfo } from "./products";
 import { getOrderSource } from "./order-source";
 import { cartonCountsOf } from "./inventory-model";
 import { planWithRegister } from "./plan-extras";
+import type { ColumnMap } from "./column-map";
 import type { QuantityBasis } from "./planning";
 import type { GroupOverrides } from "./register-types";
 import { DEFAULT_SETTINGS, type AppSettings } from "./settings-types";
 
 /** Builds a plan from the configured order source and the database (register, parameters, movements) WITHOUT storing it.
  *  `settings` are the browser's AppSettings (capacity, shifts, adjustments ...): the server keeps none of its own. */
-export async function computeServerPlan(opts: { now?: Date; planDate?: string; settings?: AppSettings; groupOverrides?: GroupOverrides; lookaheadDays?: number; quantityBasis?: QuantityBasis } = {}): Promise<PlanRun> {
+export async function computeServerPlan(opts: { now?: Date; planDate?: string; settings?: AppSettings; groupOverrides?: GroupOverrides; lookaheadDays?: number; quantityBasis?: QuantityBasis; columnMap?: ColumnMap } = {}): Promise<PlanRun> {
   const now = opts.now ?? new Date();
   const planDate = opts.planDate ?? nextWorkingDay(factoryNow(now).date);
   const workbook = await getOrderSource().read();
@@ -22,7 +23,7 @@ export async function computeServerPlan(opts: { now?: Date; planDate?: string; s
   const infoFor = (p: { id: string; name: string }) => ({ ...resolveInfo(register, p.id, p.name), line: own(register, p.id)?.line });
   // The same inputs as the inventory view: recorded movements (production completions replace the planner's Plan),
   // product parameters (reserve, batch size ...) and the register's cartons per pallet.
-  const inventory = { movements: listMovements({ from: addDays(planDate, -120), to: addDays(planDate, 30) }), params: getAllParams(), cartonCounts: cartonCountsOf(register) };
+  const inventory = { movements: listMovements({ from: addDays(planDate, -120), to: addDays(planDate, 30) }), params: getAllParams(), cartonCounts: cartonCountsOf(register), columnMap: opts.columnMap };
   const result = planWithRegister(workbook.sheets, planDate, infoFor, opts.lookaheadDays ?? stored.lookaheadDays, opts.quantityBasis ?? stored.quantityBasis, register, opts.groupOverrides ?? getGroupOverrides(planDate), inventory, opts.settings ?? DEFAULT_SETTINGS);
   return { id: 0, createdAt: now.toISOString(), planDate, trigger: "manual", status: "ok", error: null, sourceLabel: workbook.label, sourceVersion: workbook.version, result };
 }

@@ -78,3 +78,14 @@ describe("sanitizeSettings: repeated ids and size caps", () => {
     expect(sanitizeSettings({ capacity: { lines: { 1: { shifts: 1, shiftOverrides: overrides } } } }).errors).toContainEqual({ path: "capacity.lines.1.shiftOverrides", code: "too_many" });
   });
 });
+
+describe("line 5 (Hinkar) has its own capacity row", () => {
+  it("accepts shifts and palletsPerShift for line 5; null = not entered; defaults carry no number", () => {
+    const r = sanitizeSettings({ capacity: { lines: { 5: { shifts: 2, palletsPerShift: 8, shiftOverrides: { "2026-12-24": 1 } } } } });
+    expect(r.errors).toEqual([]);
+    expect(r.settings.capacity.lines[5]).toEqual({ shifts: 2, palletsPerShift: 8, shiftOverrides: { "2026-12-24": 1 } });
+    expect(sanitizeSettings({ capacity: { lines: { 5: { palletsPerShift: null } } } }).settings.capacity.lines[5].palletsPerShift).toBeNull();
+    expect(DEFAULT_SETTINGS.capacity.lines[5]).toEqual({ shifts: 1, palletsPerShift: null, shiftOverrides: {} });
+    expect(sanitizeSettings({ capacity: { lines: { 5: { palletsPerShift: -1 } } } }).errors).toContainEqual({ path: "capacity.lines.5.palletsPerShift", code: "negative" });
+  });
+});

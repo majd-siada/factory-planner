@@ -1,6 +1,7 @@
 // PPIC KPIs from the order workbook alone (all week sheets, no database). The workbook's Plan cells ARE the production
 // (what was produced); a shortage = orders not covered by stock + Plan (a negative Saldo); cartons not produced = that unmet
 // quantity. Pure; every metric carries a plain-language explanation (sv/en).
+import { finalFor } from "./final-quantities";
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import { percentile, requirement } from "./inventory";
 import { findWeekSheet, parseWeekSheet, suggestLine, type Cell, type ProductWeek } from "./planning";
@@ -107,12 +108,15 @@ export function computeKpis(
   }
   excess.explanation = sv ? `${excess.count} produkt-dagar med lager över maxnivån (2 x percentil 75 av produktens egna lagernivåer).` : `${excess.count} product-days with stock above the max level (2 x the 75th percentile of the product's own stock levels).`;
 
+  // The planner's final quantity (settings.finalQuantities) counts as the planned quantity of that product-day.
+  const plannedOf = (d: Day) => finalFor(settings, d.date, d.id) ?? d.plan;
+
   // ---- planned vs required (cartons) ----
   const pvr: KpiResult["plannedVsRequired"] = { byWeek: {}, byLine: {}, explanation: sv ? "Planerat (Plan-cellerna) mot behov (ordrar) i kartonger." : "Planned (the Plan cells) against required (orders), in cartons." };
   for (const d of inRange) {
     for (const [map, key] of [[pvr.byWeek, weekKey(d.date)], [pvr.byLine, lineKey(d.line)]] as const) {
       const e = (map[key] ??= { planned: 0, required: 0 });
-      e.planned += d.plan;
+      e.planned += plannedOf(d);
       e.required += d.orders;
     }
   }
@@ -121,21 +125,21 @@ export function computeKpis(
   const util: KpiResult["utilisation"] = { byLine: {}, byDate: [], explanation: sv ? "Planerade pallar mot linjens kapacitet över alla dagar i perioden (även dagar utan produktion); tomt = kapacitet ej angiven." : "Planned pallets against the line's capacity over ALL days of the period (idle days too); empty = capacity not entered." };
   const cells = new Map<string, { date: string; line: LineId; pallets: number }>();
   for (const d of inRange) {
-    if (d.line === null || d.plan <= 0) continue;
+    if (d.line === null || plannedOf(d) <= 0) continue;
     const c = cells.get(`${d.date}|${d.line}`) ?? { date: d.date, line: d.line, pallets: 0 };
-    c.pallets += d.plan / sizeOf(d.id);
+    c.pallets += plannedOf(d) / sizeOf(d.id);
     cells.set(`${d.date}|${d.line}`, c);
   }
   // Idle days count: a line with entered capacity has a row for EVERY date of the range (0 pallets when it did not run).
   const lineFilter = (l: LineId) => query.line === undefined || query.line === l;
   for (let date = fromDate; date <= toDate; date = addDays(date, 1)) {
-    for (const line of [1, 2, 3, 4] as LineId[]) {
+    for (const line of [1, 2, 3, 4, 5] as LineId[]) {
       if (lineFilter(line) && settings.capacity.lines[line].palletsPerShift !== null && !cells.has(`${date}|${line}`)) cells.set(`${date}|${line}`, { date, line, pallets: 0 });
     }
   }
   for (const c of [...cells.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.line - b.line))) {
     const perShift = settings.capacity.lines[c.line].palletsPerShift;
-    const capacityPallets = c.line === 5 || perShift === null ? null : perShift * shiftsFor(settings, c.line, c.date);
+    const capacityPallets = perShift === null ? null : perShift * shiftsFor(settings, c.line, c.date); // Hinkar (5) has its own capacity too
     const pallets = r1(c.pallets);
     util.byDate.push({ date: c.date, line: c.line, pallets, capacityPallets, pct: capacityPallets === null ? null : r1((pallets / capacityPallets) * 100) });
   }
@@ -167,12 +171,16 @@ export function computeKpis(
     }
   }
   const pct = (e: ByKey, a: ByKey): ByKey => Object.fromEntries(Object.keys(a).filter((k) => a[k] > 0).map((k) => [k, r1((e[k] / a[k]) * 100)]));
+  const accOf = (e: ByKey, a: ByKey): ByKey => Object.fromEntries(Object.keys(a).filter((k) => a[k] > 0).map((k) => [k, r1(Math.min(100, Math.max(0, 100 - (e[k] / a[k]) * 100)))]));
   const accuracy: KpiResult["forecastAccuracy"] = {
     byWeek: pct(acc.err, acc.act),
     byLine: pct(acc.errL, acc.actL),
     wape: acc.actAll > 0 ? r1((acc.errAll / acc.actAll) * 100) : null,
     mape: acc.mapeN > 0 ? r1((acc.mapeSum / acc.mapeN) * 100) : null,
-    explanation: sv ? "Prognosfel i % (WAPE): medelvärdet av samma veckodag de 4 föregående veckorna mot faktiska ordrar. Lägre är bättre." : "Forecast error in % (WAPE): the same weekday's average of the 4 weeks before against the actual orders. Lower is better.",
+    accuracyPctByWeek: accOf(acc.err, acc.act),
+    accuracyPctByLine: accOf(acc.errL, acc.actL),
+    accuracyPct: acc.actAll > 0 ? r1(Math.min(100, Math.max(0, 100 - (acc.errAll / acc.actAll) * 100))) : null,
+    explanation: sv ? "Prognosfel i % (WAPE): medelvärdet av samma veckodag de 4 föregående veckorna mot faktiska ordrar. Lägre är bättre. Träffsäkerhet = max(0, 100 − WAPE)." : "Forecast error in % (WAPE): the same weekday's average of the 4 weeks before against the actual orders. Lower is better. Accuracy = max(0, 100 − WAPE).",
   };
 
   // ---- plan match: engine suggestion within ONE PALLET of the planner's Plan ----

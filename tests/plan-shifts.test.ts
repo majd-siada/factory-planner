@@ -56,9 +56,9 @@ describe("plan shifts", () => {
     expect(line(run(settingsWith({ palletsPerShift: 10, shifts: 1 })), 1).evening).toEqual([]);
     expect(line(run(settingsWith({ palletsPerShift: 10, shiftOverrides: { "2026-12-22": 1 } })), 1).count).toBe(1); // per-date override
   });
-  it("Hinkar (line 5) is outside capacity, shifts and groups", () => {
+  it("Hinkar (line 5) has its own capacity row (not entered here), is outside groups and needsManualAdd", () => {
     const r = run(settingsWith({ palletsPerShift: 1 }));
-    expect(line(r, 5)).toMatchObject({ count: 1, palletsPerShift: null, over: false, warning: null, evening: [], fillSuggestions: [] });
+    expect(line(r, 5)).toMatchObject({ count: 1, palletsPerShift: null, over: false, warning: "capacity_not_entered", evening: [], fillSuggestions: [] });
     expect(ids(line(r, 5).day)).toEqual(["5"]);
     expect(r.needsManualAdd).toEqual([]);
   });
@@ -119,5 +119,40 @@ describe("explicitly adding a fill suggestion (shiftMoves for a product that is 
     const noSize = planWithRegister(sheets, "2026-12-22", infoFor, 0, "suggestion", register, {}, { cartonCounts: { "1": 10 } }, settingsWith({ palletsPerShift: 20 }));
     expect(line(noSize, 1).assumedPallets.sort()).toEqual(["2", "3"]);
     expect(line(run(settingsWith({ palletsPerShift: 20 })), 1).assumedPallets).toEqual([]);
+  });
+});
+
+describe("Hinkar (line 5) own capacity and shifts", () => {
+  const withHinkar = (cap: object, extra: Partial<AppSettings> = {}): AppSettings => ({ ...DEFAULT_SETTINGS, ...extra, capacity: { lines: { ...DEFAULT_SETTINGS.capacity.lines, 5: { shifts: 1, palletsPerShift: null, shiftOverrides: {}, ...cap } } } });
+  it("computes used / capacity / over / spare for line 5 from its own settings", () => {
+    const ok = line(run(withHinkar({ palletsPerShift: 5 })), 5);
+    expect(ok).toMatchObject({ count: 1, palletsPerShift: 5, capacityPallets: 5, over: false, spare: 2, usedPallets: { day: 3, evening: 0 } }); // 30 cartons = 3 pallets
+    expect(ok.explanation).toBe("Day 3 of 5 pallets; evening 0 of 0; spare 2.");
+  });
+  it("over capacity is flagged and the quantity is NEVER dropped; the item stays in the plan", () => {
+    const r = run(withHinkar({ palletsPerShift: 2 }));
+    expect(line(r, 5)).toMatchObject({ over: true, overBy: 1, warning: "over_capacity" });
+    expect(ids(r.lines[4].items)).toEqual(["5"]);
+    expect(r.lines[4].items[0].quantity).toBe(30);
+  });
+  it("two shifts split Hinkar by its own capacity, independently of the hummus line", () => {
+    const r = run({ ...withHinkar({ shifts: 2, palletsPerShift: 2 }), shiftMoves: [] });
+    expect(line(r, 5).count).toBe(2);
+    expect(line(r, 1).usedPallets).toEqual(run(DEFAULT_SETTINGS).shifts!.find((s) => s.line === 1)!.usedPallets); // line 1 unchanged
+  });
+  it("still never in needsManualAdd, still at the bottom, no fill suggestions", () => {
+    const r = run(withHinkar({ palletsPerShift: 50 }));
+    expect(r.needsManualAdd).toEqual([]);
+    expect(r.lines.map((l) => l.line)).toEqual([1, 2, 3, 4, 5]);
+    expect(line(r, 5).fillSuggestions).toEqual([]);
+  });
+});
+
+describe("usedCartons per shift", () => {
+  it("is the sum of the item quantities in each shift", () => {
+    const r = run(settingsWith({ palletsPerShift: 10 }));
+    const l1 = line(r, 1);
+    expect(l1.usedCartons).toEqual({ day: l1.day.reduce((s, i) => s + i.quantity, 0), evening: l1.evening.reduce((s, i) => s + i.quantity, 0) });
+    expect(l1.usedCartons.day + l1.usedCartons.evening).toBe(190);
   });
 });

@@ -1,0 +1,411 @@
+// "Learn from history": pure, browser-safe functions (contract: docs/learn-from-history-contracts.md). No node:*, fs or database imports.
+// learnFromSheets reads up to ~104 week sheets and returns SUGGESTIONS (source "learned"); values the register already holds count as the user's.
+// mergeLearned keeps user / accepted values; acceptLearned turns a suggestion into a user value.
+import { isoWeek, isoWeekYear, addDays, mondayOfIsoWeek, weekdayOf } from "./dates";
+import { deriveStats, percentile, palletSize as palletSizeOf } from "./inventory";
+import {
+  DEFAULT_LEARN_SETTINGS,
+  MAX_LEARN_WEEKS,
+  type AcceptKey,
+  type Learned,
+  type LearnedLine,
+  type LearnedProduct,
+  type LearnedProductField,
+  type LearnedStore,
+  type LearnChange,
+  type LearnEvidence,
+  type LearnResult,
+  type LearnSettings,
+  type LearnSummary,
+  type UserValues,
+} from "./learn-types";
+import { isWeekSheet, parseWeekSheet, suggestLine, type Cell, type DayFigures, type Problem, type ProductWeek } from "./planning";
+import { kgFromSpec, own, resolveInfo, specFromName, type Register } from "./products";
+import { LINE_IDS, type AppSettings, type LineId } from "./settings-types";
+
+/** How many week sheets are read (the most recent ones). */
+export const LEARN_WINDOW_WEEKS = 104;
+/** A weekday counts as a production weekday when at least this share of the product's production weeks has production on it. */
+const WEEKDAY_SHARE = 0.4;
+/** Days with more than this multiple of a normal (lower-half median) day look like two-shift days. */
+const TWO_SHIFT_FACTOR = 1.6;
+/** Observations needed before the capacity suggestions count as reliable. */
+const MIN_LINE_DAYS = 20;
+const MIN_SAFETY_RATIOS = 8; // the existing safety rule's own minimum
+const MIN_STOCK_DAYS = 16;
+
+const medianOf = (v: number[]): number | undefined => percentile(v, 0.5) ?? undefined;
+const round1 = (n: number) => Math.round(n * 10) / 10;
+export const weekKeyOf = (monday: string) => `${isoWeekYear(monday)}-W${String(isoWeek(monday)).padStart(2, "0")}`;
+
+type Sheet = { name: string; rows: Cell[][] };
+
+/** The Monday a week sheet name stands for ("653" = 2026 week 53, "701" = 2027 week 1, "2601" = 2026 week 1); the digit-only form picks the year (ending in that digit) closest to `now`. */
+export function mondayOfSheetName(name: string, now: Date): string | null {
+  const n = name.trim();
+  if (/^\d{4}$/.test(n)) return mondayOfIsoWeek(2000 + Number(n.slice(0, 2)), Number(n.slice(2)));
+  if (!/^\d{3}$/.test(n)) return null;
+  const digit = Number(n[0]);
+  const week = Number(n.slice(1));
+  const nowYear = now.getUTCFullYear();
+  let best: { monday: string; distance: number } | null = null;
+  for (let year = nowYear - 9; year <= nowYear + 1; year++) {
+    if (year % 10 !== digit) continue;
+    const monday = mondayOfIsoWeek(year, week);
+    if (monday === null) continue;
+    const distance = Math.abs(Date.parse(`${monday}T00:00:00Z`) - now.getTime());
+    if (best === null || distance < best.distance) best = { monday, distance };
+  }
+  return best?.monday ?? null;
+}
+
+/** The real week sheets of a workbook, oldest first, at most `limit` (the latest). Helper and template sheets are ignored silently. */
+export function weekSheetsOf(sheets: Sheet[], now: Date, limit = LEARN_WINDOW_WEEKS): { sheet: Sheet; monday: string }[] {
+  const byMonday = new Map<string, Sheet>();
+  for (const sheet of sheets) {
+    if (!isWeekSheet(sheet)) continue;
+    const monday = mondayOfSheetName(sheet.name, now);
+    if (monday !== null && !byMonday.has(monday)) byMonday.set(monday, sheet);
+  }
+  return [...byMonday.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).slice(-Math.min(limit, MAX_LEARN_WEEKS)).map(([monday, sheet]) => ({ sheet, monday }));
+}
+
+const learnedNumber = (value: number | null, evidence: LearnEvidence | undefined, reliable: boolean, reason?: Learned<number>["reason"]): Learned<number> => ({ value, source: "learned", ...(evidence ? { evidence } : {}), reliable, ...(reason ? { reason } : {}) });
+const userValue = <T,>(value: T): Learned<T> => ({ value, source: "user", reliable: true });
+const spread = (values: number[], weeks: number, events = values.length): LearnEvidence => ({ weeks, min: Math.min(...values), median: medianOf(values), max: Math.max(...values), events });
+
+interface Acc {
+  id: string;
+  name: string;
+  weeks: ProductWeek[]; // chronological
+  weekIdx: number[];
+}
+
+/**
+ * Learns from the workbook. `register` values (line, cartons per pallet, reserve) count as set by the user and are never replaced by a suggestion.
+ * `now` fixes the year of the one-digit sheet names. `onProgress(done, total)` is called after each sheet read (the worker shows "Learning from history ...").
+ */
+export function learnFromSheets(
+  sheets: Sheet[],
+  register: Register,
+  _settings: Pick<AppSettings, "capacity"> | undefined,
+  learnSettings: LearnSettings = DEFAULT_LEARN_SETTINGS,
+  now: Date = new Date(),
+  onProgress?: (done: number, total: number) => void,
+): LearnResult {
+  const weeks = weekSheetsOf(sheets, now);
+  const warnings: Problem[] = [];
+  const accs = new Map<string, Acc>();
+  const weeklyTotals: { monday: string; orders: number }[] = [];
+
+  weeks.forEach(({ sheet, monday }, idx) => {
+    const parsed = parseWeekSheet(sheet.name, sheet.rows);
+    for (const p of parsed.problems) if (warnings.length < 200) warnings.push(p);
+    let total = 0;
+    const seen = new Set<string>();
+    for (const p of parsed.products) {
+      if (seen.has(p.id)) continue; // first row of a duplicate article number
+      seen.add(p.id);
+      let a = accs.get(p.id);
+      if (!a) accs.set(p.id, (a = { id: p.id, name: p.name, weeks: [], weekIdx: [] }));
+      a.name = p.name || a.name;
+      a.weeks.push(p);
+      a.weekIdx.push(idx);
+      for (const d of Object.values(p.days) as (DayFigures | undefined)[]) total += d?.orders ?? 0;
+    }
+    weeklyTotals.push({ monday, orders: total });
+    onProgress?.(idx + 1, weeks.length);
+  });
+
+  const lastIdx = weeks.length - 1;
+  const hasRegister = Object.keys(register).length > 0;
+  const products: LearnedProduct[] = [];
+  const lineOfProduct = new Map<string, LineId | null>();
+  const sizeOfProduct = new Map<string, number>();
+
+  for (const a of accs.values()) {
+    const saved = own(register, a.id);
+    const name = saved?.name?.trim() ? saved.name : a.name;
+    let first = -1;
+    let last = -1;
+    let lastOrder = -1;
+    let anyOrder = false;
+    const production = new Map<number, number>(); // weekday -> weeks with production
+    let weeksWithProduction = 0;
+    a.weeks.forEach((w, k) => {
+      const idx = a.weekIdx[k];
+      let active = false;
+      let produced = false;
+      for (const [wd, d] of Object.entries(w.days) as [string, DayFigures | undefined][]) {
+        if (!d) continue;
+        if (d.orders > 0) (anyOrder = true), (lastOrder = idx), (active = true);
+        if (d.plan > 0) {
+          active = true;
+          produced = true;
+          production.set(Number(wd), (production.get(Number(wd)) ?? 0) + 1);
+        }
+      }
+      if (active) {
+        if (first === -1) first = idx;
+        last = idx;
+      }
+      if (produced) weeksWithProduction += 1;
+    });
+    if (first === -1) first = last = a.weekIdx[0] ?? 0; // never active: the weeks it appears in
+    const isActive = anyOrder && weeks.length > 0 && isoWeeksBetween(weeks[lastOrder].monday, weeks[lastIdx].monday) < learnSettings.inactiveAfterWeeks;
+
+    const stats = deriveStats(a.weeks, 1);
+    const w = a.weeks.length;
+    // line: the register's line is the user's; otherwise the existing name rules; otherwise nothing
+    const suggested = suggestLine(name);
+    const line: Learned<LineId> = saved?.line !== undefined ? userValue(saved.line as LineId) : suggested !== undefined ? { value: suggested as LineId, source: "learned", reliable: true } : { value: null, source: "learned", reliable: false, reason: "no_data" };
+    const events = stats.made.length;
+    const found = events >= 3 ? palletSizeOf(stats.made) : 1;
+    const pallet: Learned<number> =
+      saved?.cartonCount !== undefined
+        ? userValue(saved.cartonCount)
+        : found > 1
+          ? learnedNumber(found, spread(stats.made, w), events >= learnSettings.minEventsReliable, events >= learnSettings.minEventsReliable ? undefined : "too_few_events")
+          : learnedNumber(null, events > 0 ? spread(stats.made, w) : undefined, false, events === 0 ? "no_data" : "too_few_events");
+    const safetyValue = stats.ratios.length >= MIN_SAFETY_RATIOS ? stats.params.safety : null;
+    const safety = learnedNumber(safetyValue, { weeks: w, events: stats.ratios.length }, safetyValue !== null, safetyValue !== null ? undefined : stats.ratios.length === 0 ? "no_data" : "too_few_events");
+    const maxValue = stats.params.maxLevel;
+    const maxLevel = learnedNumber(maxValue, stats.positiveEnds.length > 0 ? spread(stats.positiveEnds, w) : undefined, maxValue !== null && stats.positiveEnds.length >= MIN_STOCK_DAYS, maxValue === null ? "no_data" : stats.positiveEnds.length >= MIN_STOCK_DAYS ? undefined : "too_few_events");
+    // the strategic reserve is a policy decision, not something orders reveal: only a register value counts
+    const reserve: Learned<number> = saved?.reserve !== undefined ? userValue(saved.reserve) : learnedNumber(null, undefined, false, "no_data");
+
+    const spec = saved?.spec ?? specFromName(name);
+    const kg = saved?.kgPerCarton ?? (spec ? kgFromSpec(spec) : undefined);
+    lineOfProduct.set(a.id, line.value);
+    if (pallet.value) sizeOfProduct.set(a.id, pallet.value);
+    products.push({
+      id: a.id,
+      name,
+      line,
+      ...(spec ? { spec } : {}),
+      ...(kg !== undefined ? { kgPerCarton: kg } : {}),
+      firstSeenWeek: weekKeyOf(weeks[first].monday),
+      lastSeenWeek: weekKeyOf(weeks[last].monday),
+      active: isActive,
+      isNew: hasRegister && saved === undefined,
+      palletSize: pallet,
+      reserve,
+      safety,
+      maxLevel,
+      productionWeekdays: [...production.entries()].filter(([, n]) => weeksWithProduction > 0 && n / weeksWithProduction >= WEEKDAY_SHARE).map(([wd]) => wd).sort((x, y) => x - y),
+      weeksWithProduction,
+    });
+  }
+  products.sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+
+  const lines = learnLines(accs, weeks, lineOfProduct, sizeOfProduct, register, learnSettings);
+  const byIso = new Map<number, number[]>();
+  for (const t of weeklyTotals) (byIso.get(isoWeek(t.monday)) ?? byIso.set(isoWeek(t.monday), []).get(isoWeek(t.monday))!).push(t.orders);
+  const seasonality = { byWeek: [...byIso.entries()].sort(([x], [y]) => x - y).map(([isoW, v]) => ({ isoWeek: isoW, avgCartons: Math.round(v.reduce((s, x) => s + x, 0) / v.length) })) };
+
+  return {
+    products,
+    lines,
+    seasonality,
+    weeksRead: weeks.length,
+    firstWeek: weeks.length ? weekKeyOf(weeks[0].monday) : "",
+    lastWeek: weeks.length ? weekKeyOf(weeks[lastIdx].monday) : "",
+    summary: { newProducts: products.filter((p) => p.isNew).map((p) => p.id), stoppedProducts: [], reactivated: [], changed: [] },
+    warnings,
+  };
+}
+
+const isoWeeksBetween = (fromMonday: string, toMonday: string) => Math.round((Date.parse(`${toMonday}T00:00:00Z`) - Date.parse(`${fromMonday}T00:00:00Z`)) / (7 * 86_400_000));
+
+function learnLines(accs: Map<string, Acc>, weeks: { monday: string }[], lineOf: Map<string, LineId | null>, sizeOf: Map<string, number>, register: Register, ls: LearnSettings): LearnedLine[] {
+  // cartons produced per line and day; pallets via each product's pallet size (the line's median size where a product has none)
+  const cartons = new Map<LineId, Map<string, number>>();
+  const pallets = new Map<LineId, Map<string, number>>();
+  const groups = new Map<LineId, Map<string, Map<string, number>>>(); // line -> day -> group -> cartons
+  const knownSizes = new Map<LineId, number[]>();
+  for (const [id, size] of sizeOf) {
+    const line = lineOf.get(id);
+    if (line) (knownSizes.get(line) ?? knownSizes.set(line, []).get(line)!).push(size);
+  }
+  const fallbackSize = (line: LineId) => medianOf(knownSizes.get(line) ?? []);
+  for (const a of accs.values()) {
+    const line = lineOf.get(a.id);
+    if (!line) continue;
+    const size = sizeOf.get(a.id) ?? fallbackSize(line);
+    const group = resolveInfo(register, a.id, a.name).group;
+    a.weeks.forEach((w, k) => {
+      for (const [wd, d] of Object.entries(w.days) as [string, DayFigures | undefined][]) {
+        if (!d || d.plan <= 0) continue;
+        const day = `${a.weekIdx[k]}|${wd}`;
+        const c = cartons.get(line) ?? cartons.set(line, new Map()).get(line)!;
+        c.set(day, (c.get(day) ?? 0) + d.plan);
+        if (size) {
+          const p = pallets.get(line) ?? pallets.set(line, new Map()).get(line)!;
+          p.set(day, (p.get(day) ?? 0) + d.plan / size);
+        }
+        if (group && (line === 1 || line === 2)) {
+          const g = groups.get(line) ?? groups.set(line, new Map()).get(line)!;
+          const byGroup = g.get(day) ?? g.set(day, new Map()).get(day)!;
+          byGroup.set(group, (byGroup.get(group) ?? 0) + d.plan);
+        }
+      }
+    });
+  }
+  const out: LearnedLine[] = [];
+  for (const line of LINE_IDS) {
+    const c = cartons.get(line);
+    if (!c || c.size === 0) continue;
+    const dayCartons = [...c.values()];
+    const dayPallets = [...(pallets.get(line)?.values() ?? [])];
+    const twoShift = (v: number, base: number) => v > TWO_SHIFT_FACTOR * base;
+    const lowMedian = (v: number[]) => medianOf(v.filter((x) => x <= (medianOf(v) ?? 0))) ?? 0;
+    const enough = dayCartons.length >= 8;
+    const baseC = lowMedian(dayCartons);
+    const twoC = enough ? dayCartons.filter((v) => twoShift(v, baseC)) : [];
+    const shareTwo = enough ? twoC.length / dayCartons.length : 0;
+    const perShiftC = dayCartons.map((v) => (enough && twoShift(v, baseC) ? v / 2 : v));
+    const basePall = lowMedian(dayPallets);
+    const perShiftP = dayPallets.map((v) => (dayPallets.length >= 8 && twoShift(v, basePall) ? v / 2 : v));
+    const n = dayCartons.length;
+    const reliable = n >= MIN_LINE_DAYS;
+    const capacityValue = perShiftP.length > 0 ? Math.max(1, Math.ceil(percentile(perShiftP, 0.9)!)) : null;
+    out.push({
+      line,
+      typicalCartonsPerDay: Math.round(medianOf(dayCartons)!),
+      maxCartonsPerDay: Math.round(Math.max(...dayCartons)),
+      ...(twoC.length > 0 ? { perShift: { typical: Math.round(medianOf(perShiftC)!), max: Math.round(Math.max(...perShiftC)) } } : {}),
+      ...(perShiftP.length > 0 ? { typicalPalletsPerShift: round1(medianOf(perShiftP)!), maxPalletsPerShift: round1(Math.max(...perShiftP)) } : {}),
+      palletsPerShift: capacityValue === null ? learnedNumber(null, undefined, false, "no_data") : learnedNumber(capacityValue, { weeks: weeks.length, min: round1(Math.min(...perShiftP)), median: round1(medianOf(perShiftP)!), max: round1(Math.max(...perShiftP)), events: perShiftP.length }, reliable, reliable ? undefined : "too_few_events"),
+      shiftsDefault: { value: shareTwo >= 0.5 ? 2 : 1, source: "learned", evidence: { weeks: weeks.length, events: n }, reliable, ...(reliable ? {} : { reason: "too_few_events" as const }) },
+      shareTwoShiftDays: Math.round(shareTwo * 100) / 100,
+      groupByWeekday: groupByWeekday(groups.get(line), weeks),
+    });
+  }
+  void ls;
+  return out;
+}
+
+/** For each weekday the group that most often has the largest production share, with the share of production days it won (information only). */
+function groupByWeekday(days: Map<string, Map<string, number>> | undefined, weeks: { monday: string }[]): LearnedLine["groupByWeekday"] {
+  if (!days) return [];
+  const perWeekday = new Map<number, Map<string, number>>();
+  const totals = new Map<number, number>();
+  for (const [day, byGroup] of days) {
+    const [idx, wd] = day.split("|").map(Number);
+    void weeks[idx];
+    let top = "";
+    let max = -1;
+    for (const [g, v] of byGroup) if (v > max) (max = v), (top = g);
+    const m = perWeekday.get(wd) ?? perWeekday.set(wd, new Map()).get(wd)!;
+    m.set(top, (m.get(top) ?? 0) + 1);
+    totals.set(wd, (totals.get(wd) ?? 0) + 1);
+  }
+  const out: LearnedLine["groupByWeekday"] = [];
+  for (const [wd, m] of [...perWeekday.entries()].sort(([a], [b]) => a - b)) {
+    const [group, count] = [...m.entries()].sort((a, b) => b[1] - a[1])[0];
+    out.push({ weekday: wd, group, share: Math.round((count / totals.get(wd)!) * 100) / 100 });
+  }
+  return out;
+}
+
+// ---------- merge / accept ----------
+
+const PRODUCT_FIELDS: LearnedProductField[] = ["line", "palletSize", "reserve", "safety", "maxLevel"];
+
+function pick<T>(stored: Learned<T> | undefined, fresh: Learned<T>, typed: T | undefined): Learned<T> {
+  if (typed !== undefined) return { value: typed, source: "user", reliable: true }; // typed since: the user's value
+  if (fresh.source === "user") return fresh; // the register holds it now
+  if (stored && stored.source === "user") return stored; // accepted or typed earlier: never overwritten
+  return fresh;
+}
+
+/** Merges a fresh learning run into what is stored: user / accepted values are untouched, learned values are refreshed, nothing is deleted. */
+export function mergeLearned(stored: LearnedStore | null | undefined, fresh: LearnResult, userValues: UserValues = {}, opts: { settings?: LearnSettings; now?: Date } = {}): { store: LearnedStore; summary: LearnSummary } {
+  const summary: LearnSummary = { newProducts: [], stoppedProducts: [], reactivated: [], changed: [] };
+  const prev = new Map((stored?.products ?? []).map((p) => [p.id, p]));
+  const seen = new Set<string>();
+  const products: LearnedProduct[] = [];
+  const changeOf = (id: string, field: string, from: Learned<unknown> | undefined, to: Learned<unknown>) => {
+    if (from && from.source === "learned" && to.source === "learned" && from.value !== to.value) summary.changed.push({ id, field, from: from.value as LearnChange["from"], to: to.value as LearnChange["to"] });
+  };
+  for (const p of fresh.products) {
+    seen.add(p.id);
+    const old = prev.get(p.id);
+    const typed = userValues.products?.[p.id] ?? {};
+    const merged: LearnedProduct = { ...p, isNew: p.isNew && (!old || old.isNew) };
+    for (const f of PRODUCT_FIELDS) {
+      (merged as unknown as Record<string, Learned<unknown>>)[f] = pick(old?.[f] as Learned<unknown> | undefined, p[f] as Learned<unknown>, typed[f]);
+      changeOf(p.id, f, old?.[f] as Learned<unknown> | undefined, merged[f] as Learned<unknown>);
+    }
+    if (stored && !old) summary.newProducts.push(p.id);
+    if (old && old.active && !p.active) summary.stoppedProducts.push(p.id);
+    if (old && !old.active && p.active) summary.reactivated.push(p.id);
+    products.push(merged);
+  }
+  for (const [id, old] of prev) {
+    if (seen.has(id)) continue; // not in the new file: kept (never deleted), and no longer active
+    if (old.active) summary.stoppedProducts.push(id);
+    products.push({ ...old, active: false, isNew: false });
+  }
+  products.sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+
+  const prevLines = new Map((stored?.lines ?? []).map((l) => [l.line, l]));
+  const lines = fresh.lines.map((l) => {
+    const old = prevLines.get(l.line);
+    const typed = userValues.lines?.[l.line] ?? {};
+    const merged: LearnedLine = {
+      ...l,
+      palletsPerShift: pick(old?.palletsPerShift, l.palletsPerShift, typed.palletsPerShift),
+      shiftsDefault: pick(old?.shiftsDefault, l.shiftsDefault, typed.shiftsDefault as 1 | 2 | undefined),
+    };
+    changeOf(`line:${l.line}`, "palletsPerShift", old?.palletsPerShift, merged.palletsPerShift);
+    changeOf(`line:${l.line}`, "shiftsDefault", old?.shiftsDefault, merged.shiftsDefault);
+    return merged;
+  });
+  for (const [line, old] of prevLines) if (!fresh.lines.some((l) => l.line === line)) lines.push(old);
+  lines.sort((a, b) => a.line - b.line);
+
+  const store: LearnedStore = {
+    version: 1,
+    learnedAt: (opts.now ?? new Date()).toISOString(),
+    settings: opts.settings ?? stored?.settings ?? DEFAULT_LEARN_SETTINGS,
+    products,
+    lines,
+    seasonality: fresh.seasonality,
+    weeksRead: fresh.weeksRead,
+    firstWeek: fresh.firstWeek,
+    lastWeek: fresh.lastWeek,
+  };
+  return { store, summary };
+}
+
+/** Turns one learned suggestion into the user's own value (it is then never overwritten by learning). Unchanged when there is no value to accept. */
+export function acceptLearned(store: LearnedStore, key: AcceptKey): LearnedStore {
+  const accept = <T,>(l: Learned<T>): Learned<T> => (l.value === null ? l : { ...l, source: "user", reliable: true, reason: undefined });
+  if (key.kind === "product") {
+    return { ...store, products: store.products.map((p) => (p.id === key.id ? { ...p, [key.field]: accept(p[key.field] as Learned<unknown>) } : p)) };
+  }
+  return { ...store, lines: store.lines.map((l) => (l.line === key.line ? { ...l, [key.field]: accept(l[key.field] as Learned<unknown>) } : l)) };
+}
+
+// ---------- explanations (sv / en) ----------
+
+/** One sentence about where a learned value comes from. */
+export function explainLearned(l: Learned<number | string>, lang: "en" | "sv"): string {
+  const sv = lang === "sv";
+  if (l.source === "user") return sv ? "Satt av dig." : "Set by you.";
+  if (l.value === null) {
+    return l.reason === "too_few_events" ? (sv ? "För få observationer för ett förslag." : "Too few observations for a suggestion.") : sv ? "Inget kunde läras från historiken." : "Nothing could be learned from the history.";
+  }
+  const e = l.evidence;
+  const parts: string[] = [];
+  if (e?.weeks !== undefined) parts.push(sv ? `${e.weeks} veckor` : `${e.weeks} weeks`);
+  if (e?.events !== undefined) parts.push(sv ? `${e.events} observationer` : `${e.events} observations`);
+  if (e?.min !== undefined && e.median !== undefined && e.max !== undefined) parts.push(sv ? `min ${e.min}, median ${e.median}, max ${e.max}` : `min ${e.min}, median ${e.median}, max ${e.max}`);
+  const base = sv ? `Inlärt från historiken (${parts.join("; ")}), antaget: bekräfta.` : `Learned from the history (${parts.join("; ")}), assumed: confirm.`;
+  if (l.reliable) return base;
+  return base + (sv ? " Osäkert: för få observationer." : " Unreliable: too few observations.");
+}
+
+void addDays;
+void weekdayOf;

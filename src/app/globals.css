@@ -353,3 +353,4 @@ input[type="date"]:focus-within, input[type="time"]:focus-within, input[type="fi
 .lh-changed-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .lh-changed-group h3 { font-size: .95rem; margin: 10px 0 4px; }
 .lh-changed-group ul { margin: 0; padding-left: 18px; }
+.link-button { background: none; border: 0; padding: 0; color: var(--brand-dark); text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }

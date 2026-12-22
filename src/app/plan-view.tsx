@@ -21,7 +21,7 @@ export interface PlanViewLabels {
   colWhy?: string;
 }
 
-export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr, titleOf, rowAction, badges, showTotal = true }: {
+export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr, titleOf, rowAction, badges, showTotal = true, hideTitle = false }: {
   lines: { line: Line; items: PlanItem[] }[];
   totalCartons: number;
   problems: string[];
@@ -31,6 +31,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr, 
   rowAction?: { header: string; render: (item: PlanItem) => React.ReactNode }; // e.g. move to the other shift
   badges?: Record<string, string[]>; // article no -> badges such as "+20% promotion"
   showTotal?: boolean;
+  hideTitle?: boolean; // the surrounding section already has the heading
 }) {
   const all = lines.flatMap(({ items }) => items);
   const has = (k: keyof PlanItem) => all.some((i) => i[k] !== undefined);
@@ -48,7 +49,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr, 
       <div className="lines wide">
         {lines.map(({ line, items }) => (
           <section key={line} className="card" aria-labelledby={`line-${line}`}>
-            <h2 id={`line-${line}`}>{titleOf ? titleOf(line) : `${tr.line} ${line} – ${tr.lineNames[line]}`}</h2>
+            <h2 id={`line-${line}`} className={hideTitle ? "sr-only" : undefined}>{titleOf ? titleOf(line) : `${tr.line} ${line} – ${tr.lineNames[line]}`}</h2>
             {items.length === 0 ? (
               <p className="muted">{tr.nothingOnLine}</p>
             ) : (

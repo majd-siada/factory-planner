@@ -50,7 +50,8 @@ export function ShiftPlan({ shifts, labels: tr, onMove, onReorder, badges, busy 
                     ruleText=""
                     labels={tr}
                     showTotal={false}
-                    titleOf={() => title}
+                    titleOf={() => (ls.line === 5 ? tr.lineNames[5] : title)}
+                    hideTitle={ls.line === 5}
                     badges={badges}
                     rowAction={ls.count === 2 && onMove ? {
                       header: "",

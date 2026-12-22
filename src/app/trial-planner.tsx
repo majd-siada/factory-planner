@@ -27,6 +27,15 @@ interface PlanResponse extends PlanExtras, PlanPpicExtras {
   products: ProductRef[];
 }
 
+/** "capacity.lines.1.palletsPerShift" -> "Linje 1, Pallar per skift"; "adjustments.0.value" -> "Prognosjustering 1, Värde". */
+function describeSettingsPath(path: string, tr: TrialLabels): string {
+  const parts = path.split(".");
+  const field = (k: string) => ({ palletsPerShift: tr.capPallets, shifts: tr.capShifts, shiftOverrides: tr.capOverrides, value: tr.adjValue, from: tr.adjFrom, to: tr.adjTo, reason: tr.adjReason, mode: tr.adjMode, scope: tr.adjScope } as Record<string, string>)[k] ?? k;
+  if (parts[0] === "capacity" && parts[1] === "lines") return `${tr.capTitle}: ${tr.line} ${parts[2]}, ${field(parts[3] ?? "")}`;
+  if (parts[0] === "adjustments") return `${tr.adjTitle} ${Number(parts[1]) + 1}, ${field(parts[2] ?? "")}`;
+  return path;
+}
+
 function adjustmentBadges(plan: PlanPpicExtras): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const a of plan.adjustmentsApplied ?? []) (out[a.productId] ??= []).push(a.label);
@@ -37,6 +46,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorLink, setErrorLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Production date (default: tomorrow, Stockholm). The weekday is derived from it and shown read-only.
   const [date, setDate] = useState("");
@@ -68,16 +78,26 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
     }
     setBusy(true);
     setError(null);
+    setErrorLink(null);
     try {
       const res = await fetch("/api/trial/plan", { method: "POST", body: data });
       if (!res.ok) {
         // 413 comes from Vercel itself (request too large), not as JSON from our code.
         const body = res.status === 413 ? { error: "too_large" } : await res.json().catch(() => ({ error: "unreadable" }));
         if (res.status === 422 && Array.isArray(body.errors) && body.errors.length > 0) {
-          // The register kept in this browser has invalid cells: say which ones.
-          const list = (body.errors as { id: string; field: string; code: string }[]).slice(0, 5)
-            .map((e) => `${e.id || "–"} · ${tr.regCols[e.field] ?? e.field}: ${tr.valErrors[e.code] ?? tr.valErrors.invalid}`).join("; ");
-          setError(`${tr.regPlanErrors} ${list} (${tr.navRegister})`);
+          const errs = body.errors as { id?: string; field?: string; path?: string; code: string }[];
+          if (errs.some((e) => typeof e.path === "string")) {
+            // Invalid SETTINGS (capacity, adjustments ...): they carry a path, not a register row.
+            const list = errs.slice(0, 5).map((e) => `${describeSettingsPath(e.path ?? "", tr)}: ${tr.setErrorCodes[e.code] ?? tr.setErrorCodes.invalid}`).join("; ");
+            setError(`${tr.setErrorsTitle} ${list}`);
+            setErrorLink("/capacity");
+          } else {
+            // The register kept in this browser has invalid cells: say which ones.
+            const list = errs.slice(0, 5)
+              .map((e) => `${e.id || "–"} · ${tr.regCols[e.field ?? ""] ?? e.field ?? ""}: ${tr.valErrors[e.code] ?? tr.valErrors.invalid}`).join("; ");
+            setError(`${tr.regPlanErrors} ${list}`);
+            setErrorLink("/register");
+          }
         } else {
           setError(tr.uploadErrors[body.error] ?? tr.uploadErrors.unreadable);
         }
@@ -153,7 +173,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
       </form>
       <p className="muted small">{tr.trialLinesNote}</p>
 
-      {error && <div className="alert error" role="alert">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}{errorLink && <> <a href={errorLink}>{errorLink === "/capacity" ? tr.navCapacity : tr.navRegister}</a></>}</div>}
 
       {plan && (
         <section aria-live="polite">

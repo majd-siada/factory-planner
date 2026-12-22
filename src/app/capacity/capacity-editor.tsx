@@ -16,6 +16,18 @@ export function CapacityEditor({ tr, serverShifts }: { tr: TrialLabels; serverSh
   const [planDate, setPlanDate] = useState<string>("");
   const [added, setAdded] = useState<string[]>([]);
   const [newDate, setNewDate] = useState<Partial<Record<LineId, string>>>({});
+  const [palletDraft, setPalletDraft] = useState<Partial<Record<LineId, string>>>({});
+  const [palletError, setPalletError] = useState<Partial<Record<LineId, boolean>>>({});
+
+  /** Empty = not entered; otherwise a number above 0. A bad value is shown but never saved. */
+  function editPallets(id: LineId, raw: string) {
+    setPalletDraft((d) => ({ ...d, [id]: raw }));
+    if (raw.trim() === "") { setPalletError((e) => ({ ...e, [id]: false })); setLine(id, { palletsPerShift: null }); return; }
+    const n = Number(raw.replace(",", "."));
+    if (!Number.isFinite(n) || n <= 0) { setPalletError((e) => ({ ...e, [id]: true })); return; }
+    setPalletError((e) => ({ ...e, [id]: false }));
+    setLine(id, { palletsPerShift: n });
+  }
 
   useEffect(() => {
     if (serverShifts) return;
@@ -67,15 +79,18 @@ export function CapacityEditor({ tr, serverShifts }: { tr: TrialLabels; serverSh
                     <label>
                       {tr.capPallets}
                       <input
-                        type="number" min="0" step="1" inputMode="numeric"
-                        value={cap.palletsPerShift ?? ""}
+                        type="number" min="1" step="any" inputMode="decimal"
+                        value={palletDraft[id] ?? cap.palletsPerShift ?? ""}
                         placeholder={tr.capEnter}
-                        aria-describedby={cap.palletsPerShift === null ? `cap-${id}-hint` : undefined}
-                        onChange={(e) => setLine(id, { palletsPerShift: e.target.value === "" ? null : Number(e.target.value) })}
+                        aria-invalid={palletError[id] ? true : undefined}
+                        aria-describedby={palletError[id] ? `cap-${id}-err` : cap.palletsPerShift === null ? `cap-${id}-hint` : undefined}
+                        onChange={(e) => editPallets(id, e.target.value)}
+                        onBlur={() => setPalletDraft((d) => (palletError[id] ? d : { ...d, [id]: undefined }))}
                       />
                     </label>
                   </div>
-                  {cap.palletsPerShift === null && <p id={`cap-${id}-hint`} className="badge assumed">{tr.capNotEntered}</p>}
+                  {palletError[id] && <p id={`cap-${id}-err`} className="cell-msg" role="alert">{tr.capPalletsInvalid}</p>}
+                  {cap.palletsPerShift === null && !palletError[id] && <p id={`cap-${id}-hint`} className="badge assumed">{tr.capNotEntered}</p>}
 
                   <h3>{tr.capOverrides}</h3>
                   <ul className="plain-list small">

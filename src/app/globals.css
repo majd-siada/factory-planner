@@ -301,3 +301,4 @@ td.decision { display: table-cell; min-width: 150px; } td.decision > * { margin:
 .kpi-results { margin-top: 22px; } .kpi-results > h3 { margin-top: 22px; font-size: 1.05rem; }
 .data-grid td:first-child input { min-width: 16em; }
 .chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.mapper { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }

@@ -32,6 +32,8 @@ export type Problem =
   | { kind: "invalid_number"; row: number; product: string; column: string; value: string }
   | { kind: "unknown_product"; product: string }
   /** Headers after a stop-word header (e.g. "Order", "Pris") that look like customers but were not read. */
+  /** The same article number is on two rows of the sheet: only the first is planned. */
+  | { kind: "duplicate_product"; sheet: string; product: string }
   | { kind: "columns_dropped"; sheet: string; after: string; columns: string[] };
 
 export interface ProductRef {
@@ -303,7 +305,11 @@ export function planForDate(
   const seen = new Set<string>(); // an article number twice on one sheet is planned once
   for (const p of parsed.products) {
     const inv = byId.get(p.id);
-    if (!inv || seen.has(p.id)) continue;
+    if (!inv) continue;
+    if (seen.has(p.id)) {
+      if (!problems.some((x) => x.kind === "duplicate_product" && x.product === `${p.name} (${p.id})`)) problems.push({ kind: "duplicate_product", sheet: sheet.name, product: `${p.name} (${p.id})` });
+      continue;
+    }
     seen.add(p.id);
     // The day's confirmed orders from the sheet (a history estimate for an unfilled day is not an order), whole cartons.
     const day = inv.forecast.days[0];

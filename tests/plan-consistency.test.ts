@@ -114,3 +114,13 @@ describe("run-plan (database path) and trial give the same numbers as the invent
     expect(cartonCountsOf({ "100101": { cartonCount: 144 }, "2": {} })).toEqual({ "100101": 144 });
   });
 });
+
+describe("duplicate article number on one sheet", () => {
+  it("is planned once and reported as a problem", () => {
+    const sheets = [{ name: "652", rows: [["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1"], [1, "Hummus A", 0, 0, 0, 100], [1, "Hummus A", 0, 0, 0, 100]] as Cell[][] }];
+    const plan = planForDate(sheets, "2026-12-21", () => ({ line: 1 }), 0, "suggestion", {});
+    expect(plan.lines[0].items).toHaveLength(1);
+    expect(plan.totalCartons).toBe(plan.lines[0].items[0].quantity);
+    expect(plan.problems).toEqual([{ kind: "duplicate_product", sheet: "652", product: "Hummus A (1)" }]);
+  });
+});

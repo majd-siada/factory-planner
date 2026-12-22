@@ -278,8 +278,9 @@ describe("POST /api/trial/plan: odd date inputs and falafel spec variants", () =
       expect([r.status, ((await r.json().catch(() => ({}))) as { error?: string }).error], JSON.stringify(date)).toEqual([400, "invalid_date"]);
     }
   });
-  it("year 0000 never crashes (accepted as a plan date with a sheet-missing problem; a sane year range would be better)", async () => {
-    expect([200, 400]).toContain((await send({ date: "0000-01-01" })).status);
+  it("plan dates are limited to years 2000-2100", async () => {
+    for (const date of ["0000-01-01", "1999-12-31", "2101-01-01"]) expect((await send({ date })).status, date).toBe(400);
+    for (const date of ["2000-01-01", "2100-12-31"]) expect((await send({ date })).status, date).toBe(200);
   });
   it("a date far outside the workbook is fine: plan opens with the sheet-missing problem", async () => {
     const r = await send({ date: "2035-06-15", lang: "en" });

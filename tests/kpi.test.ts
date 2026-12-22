@@ -113,3 +113,20 @@ describe("forecastAccuracy.accuracyPct = 100 - wape, clamped", () => {
     expect(kpis("2026-12-14", "2026-12-14").forecastAccuracy.accuracyPct).toBeNull();
   });
 });
+
+describe("forecast accuracyPct", () => {
+  it("overall, per week and per line = max(0, 100 - WAPE) with 1 decimal; null without data; explained", () => {
+    const r = computeKpis(sheets, register, DEFAULT_SETTINGS, { fromDate: "2026-12-21", toDate: "2026-12-27" }, "en");
+    const a = r.forecastAccuracy;
+    if (a.wape === null) expect(a.accuracyPct).toBeNull();
+    else {
+      expect(a.accuracyPct).toBe(Math.round(Math.max(0, 100 - a.wape) * 10) / 10);
+      for (const [k, w] of Object.entries(a.byWeek)) expect(a.accuracyPctByWeek[k]).toBe(Math.round(Math.max(0, 100 - w) * 10) / 10);
+      for (const [k, w] of Object.entries(a.byLine)) expect(a.accuracyPctByLine[k]).toBe(Math.round(Math.max(0, 100 - w) * 10) / 10);
+    }
+    expect(a.explanation).toContain("Accuracy = max(0, 100");
+    const none = computeKpis(sheets, register, DEFAULT_SETTINGS, { fromDate: "2030-01-07", toDate: "2030-01-13" }, "sv").forecastAccuracy;
+    expect(none).toMatchObject({ accuracyPct: null, accuracyPctByWeek: {}, accuracyPctByLine: {} });
+    expect(none.explanation).toContain("Träffsäkerhet");
+  });
+});

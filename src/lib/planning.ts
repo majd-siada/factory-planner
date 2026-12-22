@@ -94,6 +94,8 @@ export interface PlanItem {
   forecastEstimated?: number; // part of `forecast` estimated from history
   coverageDays?: number;
   capped?: boolean; // production was capped by capacity
+  /** First date the projected stock goes below zero if nothing more is made (null = none in the horizon). Used to order work by urgency. */
+  shortageDate?: string | null;
   /** Set to "orders" when `quantity` is the day's orders (setting) instead of the calculated production. */
   quantityBasis?: QuantityBasis;
   /** Labels of the manual forecast adjustments that changed this product's forecast, e.g. "+20% promotion". */
@@ -361,6 +363,7 @@ export function planForDate(
       forecastEstimated: inv.forecast.estimated,
       coverageDays: inv.forecast.days.length,
       capped: inv.capped,
+      shortageDate: inv.shortageDate,
       ...(inv.adjustmentsApplied.length > 0 ? { adjustments: inv.adjustmentsApplied.map((a) => a.label) } : {}),
       ...(quantityBasis === "orders" ? { quantityBasis } : {}),
     };

@@ -52,14 +52,42 @@ export interface ProductWeek extends ProductRef {
 export interface PlanItem {
   id: string;
   product: string;
-  cartons: number; // suggested production
-  stock: number; // expected stock at the start of the day
+  cartons: number; // suggested production = `rounded` (whole pallets) for new plans; the unrounded need for old runs
+  stock: number; // expected physical stock (on hand) at the start of the day
   orders: number; // orders that day
   ordersAhead: number; // orders in the look-ahead days
   plannerPlan: number; // what the planner already wrote for that day
   quantity: number; // what goes on the PlayPlan: `cartons`, or `orders` if quantityBasis is "orders"
   info: ProductInfo; // spec, allergen, brand ... from the product register
-  explanation?: string; // plain-language reason with the numbers (English)
+  explanation?: string; // plain-language reason with the numbers (English); use explainPlanItem(item, lookahead, lang) for sv/en
+
+  // ---- the shared inventory calculation (all optional: runs made before it existed still load) ----
+  /** Strategic reserve in cartons: always deducted from what is available. */
+  reserve?: number;
+  /** onHand - reserve - reserved (can be negative). */
+  available?: number;
+  /** available + incoming. */
+  position?: number;
+  incoming?: number;
+  /** max(0, target - position), before rounding. Identical to the inventory view's netRequirement. */
+  netRequirement?: number;
+  /** Production = netRequirement rounded UP to whole pallets (capacity caps in whole pallets). Identical to the inventory view's `recommended`. */
+  rounded?: number;
+  /** rounded / palletSize (whole pallets). */
+  pallets?: number;
+  /** Cartons per pallet used for the rounding. */
+  palletSize?: number;
+  /** Where palletSize comes from: explicit setting, the register's cartonCount, or a data-derived default. */
+  batchSource?: "setting" | "register" | "default";
+  /** true = palletSize is a data-derived default: show "assumed, confirm". */
+  assumed?: boolean;
+  // numbers behind the explanation
+  target?: number;
+  safety?: number;
+  forecast?: number; // demand over the coverage period
+  forecastEstimated?: number; // part of `forecast` estimated from history
+  coverageDays?: number;
+  capped?: boolean; // production was capped by capacity
 }
 
 /** What the PlayPlan quantity is based on. */

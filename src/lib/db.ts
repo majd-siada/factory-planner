@@ -1,5 +1,6 @@
 // SQLite storage: one small file (data/planner.db). Enough for one factory and
 // a few users; can move to PostgreSQL later if the app becomes multi-factory.
+import type { PlanRun } from "./plan-run-types";
 import Database from "better-sqlite3";
 import path from "node:path";
 import { DEFAULT_LOOKAHEAD_DAYS, type PlanResult, type QuantityBasis } from "./planning";
@@ -107,17 +108,7 @@ export function saveRegister(register: Register): void {
 }
 
 // ---- plan runs ----
-export interface PlanRun {
-  id: number;
-  createdAt: string;
-  planDate: string;
-  trigger: "manual" | "scheduled";
-  status: "ok" | "error";
-  error: string | null;
-  sourceLabel: string | null;
-  sourceVersion: string | null;
-  result: PlanResult | null;
-}
+export type { PlanRun };
 
 /** A manual run within this many ms of the previous manual run for the same plan date replaces it (a burst of register edits stores one plan). */
 const COALESCE_MS = 60_000;

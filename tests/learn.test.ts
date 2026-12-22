@@ -169,3 +169,20 @@ describe("settings: learned is stored, validated and bounded", () => {
     expect(sanitizeSettings({ learned: "x" }).errors).toEqual([{ path: "learned", code: "invalid" }]);
   });
 });
+
+describe("performance", () => {
+  it("104 week sheets x 300 products x 97 columns learn in a few seconds, with progress after every sheet", () => {
+    let s = 11;
+    const rnd = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+    const many = Array.from({ length: 300 }, (_, i) => ({ id: 100 + i, name: `Hummus P${i} 275gx6`, at: () => ({ orders: rnd() < 0.5 ? Math.round(rnd() * 200) : 0, plan: rnd() < 0.3 ? 144 * (1 + Math.floor(rnd() * 5)) : 0 }) }));
+    const big = sheetsFor(many, { weeks: 104, helpers: false });
+    const progress: number[] = [];
+    const t = Date.now();
+    const r = learnFromSheets(big, {}, undefined, DEFAULT_LEARN_SETTINGS, NOW, (done) => progress.push(done));
+    const ms = Date.now() - t;
+    expect(r.products).toHaveLength(300);
+    expect(progress).toHaveLength(104);
+    expect(progress.at(-1)).toBe(104);
+    expect(ms).toBeLessThan(20_000);
+  });
+});

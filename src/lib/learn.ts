@@ -1,7 +1,8 @@
 // "Learn from history": pure, browser-safe functions (contract: docs/learn-from-history-contracts.md). No node:*, fs or database imports.
 // learnFromSheets reads up to ~104 week sheets and returns SUGGESTIONS (source "learned"); values the register already holds count as the user's.
 // mergeLearned keeps user / accepted values; acceptLearned turns a suggestion into a user value.
-import { isoWeek, isoWeekYear, addDays, mondayOfIsoWeek, weekdayOf } from "./dates";
+import { isoWeek, isoWeekYear, mondayOfIsoWeek } from "./dates";
+import type { LearnedParams } from "./inventory-model";
 import { deriveStats, percentile, palletSize as palletSizeOf } from "./inventory";
 import {
   DEFAULT_LEARN_SETTINGS,
@@ -407,5 +408,28 @@ export function explainLearned(l: Learned<number | string>, lang: "en" | "sv"): 
   return base + (sv ? " Osäkert: för få observationer." : " Unreliable: too few observations.");
 }
 
-void addDays;
-void weekdayOf;
+
+// ---------- what the engine takes from the learning ----------
+
+/** The learned / accepted values the plan uses. Precedence is in the engine: explicit setting > register > accepted > learned > data-derived default.
+ *  A learned (not accepted) value is used only when it is reliable; an accepted one always. */
+export function learnedInputs(store: LearnedStore | undefined | null, register: Register): { learnedParams: LearnedParams; lineOf: (id: string) => LineId | undefined } {
+  const learnedParams: LearnedParams = {};
+  const lines = new Map<string, LineId>();
+  for (const p of store?.products ?? []) {
+    const usable = (l: Learned<number>) => l.value !== null && (l.source === "user" || l.reliable);
+    const entry: LearnedParams[string] = {};
+    if (usable(p.palletSize)) entry.batchSize = { value: p.palletSize.value!, assumed: p.palletSize.source !== "user" };
+    if (usable(p.safety)) entry.safety = { value: p.safety.value!, assumed: p.safety.source !== "user" };
+    if (usable(p.maxLevel)) entry.maxLevel = { value: p.maxLevel.value!, assumed: p.maxLevel.source !== "user" };
+    if (Object.keys(entry).length > 0) learnedParams[p.id] = entry;
+    // an ACCEPTED line is the user's; the suggested one is the name rule the engine already applies
+    if (p.line.source === "user" && p.line.value !== null && own(register, p.id)?.line === undefined) lines.set(p.id, p.line.value);
+  }
+  return { learnedParams, lineOf: (id) => lines.get(id) };
+}
+
+/** Article numbers the learning marked inactive (no orders for the set number of weeks). Left out of the plan and the capacity unless they have orders now. */
+export function inactiveIds(store: LearnedStore | undefined | null): Set<string> {
+  return new Set((store?.products ?? []).filter((p) => !p.active).map((p) => p.id));
+}

@@ -270,7 +270,7 @@ export interface ParamValue {
   /** true = not set by anyone, the value is a data-derived default: show "assumed, confirm". */
   assumed: boolean;
   /** Where the value comes from: an explicit setting, the register (cartons per pallet), or a data-derived default. */
-  source?: "setting" | "register" | "default";
+  source?: "setting" | "register" | "learned" | "default";
 }
 export type ResolvedParams = Record<ParamKey, ParamValue>;
 

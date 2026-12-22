@@ -7,6 +7,7 @@ import { DEFAULT_CAPACITY, DEFAULT_SETTINGS, LINE_IDS, type Adjustment, type All
 const MAX_ADJUSTMENTS = 500;
 const MAX_MOVES = 5000;
 const MAX_ORDERS = 1000;
+const MAX_OVERRIDES = 800; // per line: about two years of per-date overrides
 const MAX_ORDER_LEN = 500;
 const PRODUCT_ID = /^[\w.-]{1,30}$/;
 
@@ -58,6 +59,7 @@ export function sanitizeSettings(input: unknown): { settings: AppSettings; error
         const overrides = own(raw, "shiftOverrides");
         if (overrides !== undefined) {
           if (!isObj(overrides)) err(`capacity.lines.${key}.shiftOverrides`, "invalid");
+          else if (Object.keys(overrides).length > MAX_OVERRIDES) err(`capacity.lines.${key}.shiftOverrides`, "too_many");
           else
             for (const [date, v] of Object.entries(overrides)) {
               if (!isValidDate(date)) err(`capacity.lines.${key}.shiftOverrides.${date}`, "bad_date");
@@ -143,7 +145,7 @@ export function sanitizeSettings(input: unknown): { settings: AppSettings; error
         if (!LINE_IDS.includes(raw.line as LineId)) (err(`allergenOrderOverrides.${i}.line`, "invalid"), (ok = false));
         if (raw.shift !== "day" && raw.shift !== "evening") (err(`allergenOrderOverrides.${i}.shift`, "invalid"), (ok = false));
         if (!Array.isArray(raw.order) || raw.order.length > MAX_ORDER_LEN || !raw.order.every((x) => typeof x === "string" && PRODUCT_ID.test(x))) (err(`allergenOrderOverrides.${i}.order`, "invalid"), (ok = false));
-        if (ok) settings.allergenOrderOverrides.push({ date: raw.date as string, line: raw.line as LineId, shift: raw.shift as AllergenOrderOverride["shift"], order: [...(raw.order as string[])] });
+        if (ok) settings.allergenOrderOverrides.push({ date: raw.date as string, line: raw.line as LineId, shift: raw.shift as AllergenOrderOverride["shift"], order: [...new Set(raw.order as string[])] });
       });
   }
   return { settings, errors };

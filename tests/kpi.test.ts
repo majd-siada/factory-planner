@@ -91,3 +91,13 @@ describe("computeKpis on the made-up sample workbook", () => {
     if (r.planMatchPct.overall !== null) expect(r.planMatchPct.overall).toBeGreaterThanOrEqual(0);
   });
 });
+
+describe("a standing backlog is not counted again each day", () => {
+  it("Mon orders 10 Plan 0 (short 10); Tue orders 10 Plan 10 (backlog stays): 1 shortage, 10 cartons", () => {
+    const rows: Cell[][] = [["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1", "Ordersum.", "Plan TIS", "K2", "Ordersum.", "Plan ONS", "K3"], [1, "A", 0, 0, 0, 10, 0, 10, 10, 0, 0, 20]];
+    const r = computeKpis([{ name: "652", rows }], register, DEFAULT_SETTINGS, { fromDate: "2026-12-21", toDate: "2026-12-23" });
+    expect(r.shortages.count).toBe(2); // Mon (+10) and Wed (orders 20, nothing made: +20 capped at the day's orders 20)
+    expect(r.shortages.rows).toEqual([{ date: "2026-12-21", productId: "1", line: 1, unmet: 10 }, { date: "2026-12-23", productId: "1", line: 1, unmet: 20 }]);
+    expect(r.notProducedCartons.total).toBe(30);
+  });
+});

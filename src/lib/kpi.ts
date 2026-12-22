@@ -75,8 +75,8 @@ export function computeKpis(
   const shortages: KpiResult["shortages"] = { count: 0, byLine: {}, byWeek: {}, rows: [], explanation: "" };
   const notProduced: KpiResult["notProducedCartons"] = { total: 0, byLine: {}, byWeek: {}, explanation: "" };
   for (const d of inRange) {
-    if (d.end >= 0) continue;
-    const unmet = Math.min(d.orders, -d.end);
+    // Unmet = how much the deficit GREW that day (capped at the day's orders): a standing backlog is not counted again each day.
+    const unmet = Math.min(d.orders, Math.max(0, -d.end) - Math.max(0, -d.start));
     if (unmet <= 0) continue;
     shortages.count += 1;
     add(shortages.byLine, lineKey(d.line), 1);
@@ -87,8 +87,8 @@ export function computeKpis(
     add(notProduced.byWeek, weekKey(d.date), unmet);
   }
   shortages.explanation = sv
-    ? `${shortages.count} produkt-dagar där ordern inte täcktes av lager + Plan (negativt saldo i arbetsboken).`
-    : `${shortages.count} product-days where orders were not covered by stock + Plan (a negative Saldo in the workbook).`;
+    ? `${shortages.count} produkt-dagar där ordern inte täcktes av lager + Plan (underskottet växte; ett kvarstående underskott räknas inte om).`
+    : `${shortages.count} product-days where orders were not covered by stock + Plan (the deficit grew; a standing backlog is not counted again).`;
   notProduced.explanation = sv ? `${notProduced.total} kartonger som inte täcktes (de saknade kvantiteterna).` : `${notProduced.total} cartons not covered (the unmet quantities).`;
 
   // ---- excess: end-of-day stock above a product's max level (2 x the 75th percentile of its own positive end stocks) ----
@@ -118,7 +118,7 @@ export function computeKpis(
   }
 
   // ---- utilisation: planned pallets against the line's capacity ----
-  const util: KpiResult["utilisation"] = { byLine: {}, byDate: [], explanation: sv ? "Planerade pallar mot linjens kapacitet; tomt = kapacitet ej angiven." : "Planned pallets against the line's capacity; empty = capacity not entered." };
+  const util: KpiResult["utilisation"] = { byLine: {}, byDate: [], explanation: sv ? "Planerade pallar mot linjens kapacitet på produktionsdagar (dagar med Plan); tomt = kapacitet ej angiven." : "Planned pallets against the line's capacity on production days (days with a Plan); empty = capacity not entered." };
   const cells = new Map<string, { date: string; line: LineId; pallets: number }>();
   for (const d of inRange) {
     if (d.line === null || d.plan <= 0) continue;

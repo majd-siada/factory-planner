@@ -177,7 +177,7 @@ describe("forecast adjustments reach the plan AND the inventory view the same wa
 });
 
 describe("review findings, probed", () => {
-  it.fails("BUG (nit) (remove .fails when fixed): an allergen order override with a repeated article number does not list the product twice", () => {
+  it("fixed: an allergen order override with a repeated article number does not list the product twice", () => {
     const prods: Prod[] = [[1, "Hummus A 275gx6", 0, MON(300)], [2, "Hummus B 275gx6", 0, MON(300)]];
     const reg = { "1": { cartonCount: 100, allergen: "Sesam" }, "2": { cartonCount: 100, allergen: "Sesam" } } as Register;
     const o = settings((s) => { s.allergenOrderOverrides = [{ date: "2026-12-21", line: 1, shift: "day", order: ["1", "1", "2"] }]; });

@@ -15,7 +15,7 @@ import { DEFAULT_SETTINGS, LINE_IDS, type AllergenOrder, type AppSettings, type 
 /** Put the items in the planner's own allergen order where an override exists; items it does not name follow in the suggested order. */
 function withOverride(suggested: string[], override: string[] | undefined): string[] {
   if (!override) return suggested;
-  const known = override.filter((id) => suggested.includes(id));
+  const known = [...new Set(override)].filter((id) => suggested.includes(id)); // repeated ids count once
   return [...known, ...suggested.filter((id) => !known.includes(id))];
 }
 

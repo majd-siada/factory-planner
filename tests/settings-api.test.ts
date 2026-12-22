@@ -37,3 +37,33 @@ describe("POST /api/settings/validate: a corrupted import is an error, not the d
     expect((await POST(new Request("http://x/api/settings/validate", { method: "POST", headers: { "content-type": "application/json" }, body: "[1]" }))).status).toBe(400);
   });
 });
+
+describe("request body caps stop a chunked body early", () => {
+  it("readJsonBody cuts a streamed body off at the cap without buffering it all", async () => {
+    const { readJsonBody } = await import("@/lib/http");
+    let pulled = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(new Uint8Array(100_000).fill(32));
+        if (pulled > 200) controller.close();
+      },
+    });
+    const req = new Request("http://x/api/settings/validate", { method: "POST", headers: { "content-type": "application/json" }, body: stream, duplex: "half" } as RequestInit);
+    const r = await readJsonBody(req, 1_000_000);
+    expect(r.ok).toBe(false);
+    expect(pulled).toBeLessThan(20); // stopped after ~1 MB, not 20 MB
+  });
+  it("readFormData reads a multipart body without content-length and refuses an oversized one", async () => {
+    const { readFormData } = await import("@/lib/http");
+    const form = new FormData();
+    form.set("a", "b");
+    const small = await readFormData(new Request("http://x/", { method: "POST", body: form }), 10_000);
+    expect(small.ok && small.form.get("a")).toBe("b");
+    const big = new FormData();
+    big.set("a", "x".repeat(20_000));
+    const refused = await readFormData(new Request("http://x/", { method: "POST", body: big }), 10_000);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.response.status).toBe(413);
+  });
+});

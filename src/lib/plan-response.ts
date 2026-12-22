@@ -1,7 +1,7 @@
 // The JSON a plan request answers with (trial upload and normal-mode POST /api/plan share it). Pure.
 import { isoWeek } from "./dates";
 import { formatPlanDate, t, type Lang } from "./i18n";
-import type { PlanRun } from "./db";
+import type { PlanRun } from "./plan-run-types";
 import { localiseShifts } from "./plan-extras";
 import { explainPlanItem, type PlanItem } from "./planning";
 
@@ -29,10 +29,4 @@ export function planResponseBody(run: PlanRun, lang: Lang) {
     shifts: result.shifts ? localiseShifts(result.shifts, lang).map((s) => ({ ...s, day: s.day.map(localised), evening: s.evening.map(localised) })) : undefined,
     adjustmentsApplied: result.adjustmentsApplied,
   };
-}
-
-export function pdfResponse(bytes: Uint8Array, planDate: string): Response {
-  return new Response(Buffer.from(bytes), {
-    headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="PlayPlan_${planDate}.pdf"`, "Cache-Control": "no-store" },
-  });
 }

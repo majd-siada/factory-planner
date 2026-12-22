@@ -165,7 +165,7 @@ describe("allergen sequencing", () => {
     for (const empty of ["", "  ", "none", "Ingen", "-", undefined, null]) expect(allergenKey(empty as string)).toBe("none");
     expect(allergenKey("Sesam")).not.toBe(allergenKey("Sesam, Mjölk"));
   });
-  it.fails("BUG (low) (remove .fails when fixed): 'N/A' means no allergen, but '/' is a separator so it becomes the two allergens 'a' and 'n'", () => {
+  it("'N/A' means no allergen, but '/' is a separator so it becomes the two allergens 'a' and 'n'", () => {
     expect(allergenKey("N/A")).toBe("none");
     expect(allergenKey("n/a")).toBe("none");
   });

@@ -135,7 +135,7 @@ describe("POST /api/settings/validate", () => {
     const r = await call({ settings: good() });
     expect(r.status).toBe(200);
     expect(((await r.json()) as { settings: AppSettings }).settings).toEqual(good());
-    expect(((await (await call({})).json()) as { settings: AppSettings }).settings).toEqual(DEFAULT_SETTINGS);
+    expect(((await (await call({ settings: null })).json()) as { settings: AppSettings }).settings).toEqual(DEFAULT_SETTINGS); // explicit null = defaults
   });
   it("422 lists every error with its path and saves nothing (stateless)", async () => {
     const r = await call({ settings: { capacity: { lines: { 1: { palletsPerShift: -1 } } }, adjustments: [{ id: "" }] } });
@@ -147,11 +147,11 @@ describe("POST /api/settings/validate", () => {
     expect((await call({ settings: {} }, "text/plain")).status).toBe(415);
     expect((await call({ settings: {}, pad: "x".repeat(1_100_000) })).status).toBe(413);
   });
-  it.fails("BUG (low-medium) (remove .fails when fixed): a body that is not valid JSON is rejected (400/422), not answered 200 with the DEFAULT settings", async () => {
+  it("a body that is not valid JSON is rejected (400/422), not answered 200 with the DEFAULT settings", async () => {
     // A corrupted import file would otherwise come back as 'valid defaults' and could overwrite the planner's saved settings.
     expect([400, 422]).toContain((await call("{not json", "application/json", true)).status);
   });
-  it.fails("BUG (low-medium) (remove .fails when fixed): a body without a `settings` key is rejected, not answered with the defaults", async () => {
+  it("a body without a `settings` key is rejected, not answered with the defaults", async () => {
     expect([400, 422]).toContain((await call({ setting: {} })).status);
   });
   it("works with a null / array / string settings value without throwing", async () => {

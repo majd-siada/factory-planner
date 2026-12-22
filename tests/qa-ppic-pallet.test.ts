@@ -11,13 +11,13 @@ const val = (v: unknown) => { const r = validateCell("cartonCount", v); return r
 describe("cartonCount validation: a POSITIVE whole number; empty = not entered", () => {
   it.each([[144, "ok"], ["144", "ok"], ["1 200", "ok"], ["2.0", "ok"], [1, "ok"], ["", "ok"], [null, "ok"], [undefined, "ok"], ["   ", "ok"]])("%j -> %s", (v, c) => expect(code(v)).toBe(c));
   it.each([[2.5, "not_whole"], ["2,5", "not_whole"], ["abc", "not_whole"], ["1e3", "not_whole"], [NaN, "not_whole"], [Infinity, "not_whole"], [true, "not_whole"], [{}, "not_whole"], [[144], "not_whole"], [10_000_001, "not_whole"]])("%j -> %s", (v, c) => expect(code(v)).toBe(c));
-  it.fails.each([[0, "not_positive"], ["0", "not_positive"], [-1, "not_positive"], ["-3", "not_positive"], ["0.0", "not_positive"], ["-0", "not_positive"]])("%j -> %s", (v, c) => expect(code(v)).toBe(c));
+  it.each([[0, "not_positive"], ["0", "not_positive"], [-1, "not_positive"], ["-3", "not_positive"], ["0.0", "not_positive"], ["-0", "not_positive"]])("%j -> %s", (v, c) => expect(code(v)).toBe(c));
   it("a negative fraction is rejected too", () => expect(code(-0.5)).not.toBe("ok"));
   it("empty clears the cell; a valid string becomes a number", () => { expect(val("")).toBeUndefined(); expect(val("144")).toBe(144); });
 });
 
 describe("cartonCount is rejected by the shared validators everywhere (client and API use the same module)", () => {
-  it.fails("PENDING Back end (remove .fails when landed): validateRows (PUT /api/register body): 0 and negatives give an error with row id and field", () => {
+  it("validateRows (PUT /api/register body): 0 and negatives give an error with row id and field", () => {
     for (const bad of [0, -1, "0"]) {
       const r = validateRows([{ id: "1", name: "A", cartonCount: bad }]);
       expect(r.errors, String(bad)).toEqual([{ id: "1", field: "cartonCount", code: "not_positive" }]);
@@ -26,7 +26,7 @@ describe("cartonCount is rejected by the shared validators everywhere (client an
     expect(validateRows([{ id: "1", name: "A", cartonCount: 144 }]).errors).toEqual([]);
     expect(validateRows([{ id: "1", name: "A" }]).errors).toEqual([]);
   });
-  it.fails("PENDING Back end (remove .fails when landed): validateRegisterMap (trial register sent with a plan): 0 is invalid", () => {
+  it("validateRegisterMap (trial register sent with a plan): 0 is invalid", () => {
     expect(validateRegisterMap({ "1": { name: "A", cartonCount: 0 } })).toEqual([{ id: "1", field: "cartonCount", code: "not_positive" }]);
     expect(validateRegisterMap({ "1": { name: "A", cartonCount: 144 } })).toEqual([]);
   });
@@ -46,7 +46,7 @@ describe("API: PUT / PATCH / POST /api/register and the trial plan answer 422 fo
   const req = (method: string, body: unknown) => new Request("http://x/api/register", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
-  it.fails("PENDING Back end (remove .fails when landed): PATCH cartonCount 0 / -5 / 2.5 / abc -> 422 and nothing saved; 144 and empty -> 200", async () => {
+  it("PATCH cartonCount 0 / -5 / 2.5 / abc -> 422 and nothing saved; 144 and empty -> 200", async () => {
     const { item, db } = await setup();
     for (const [value, c] of [[0, "not_positive"], [-5, "not_positive"], [2.5, "not_whole"], ["abc", "not_whole"]] as const) {
       const r = await item.PATCH(req("PATCH", { field: "cartonCount", value }), ctx("100101"));
@@ -59,14 +59,14 @@ describe("API: PUT / PATCH / POST /api/register and the trial plan answer 422 fo
     expect((await item.PATCH(req("PATCH", { field: "cartonCount", value: "" }), ctx("100101"))).status).toBe(200);
     expect(db.getRegister()["100101"]?.cartonCount).toBeUndefined();
   });
-  it.fails("PENDING Back end (remove .fails when landed): PUT with cartonCount 0 -> 422, nothing saved", async () => {
+  it("PUT with cartonCount 0 -> 422, nothing saved", async () => {
     const { col, db } = await setup();
     const before = JSON.stringify(db.getRegister());
     const r = await col.PUT(req("PUT", { rows: [{ id: "100101", name: "Hummus", cartonCount: 0 }] }));
     expect(r.status).toBe(422);
     expect(JSON.stringify(db.getRegister())).toBe(before);
   });
-  it.fails("PENDING Back end (remove .fails when landed): trial plan with a register that has cartonCount 0 -> 422 errors, no plan", async () => {
+  it("trial plan with a register that has cartonCount 0 -> 422 errors, no plan", async () => {
     process.env.TRIAL_MODE = "1";
     try {
       const { readFileSync: rf } = await import("node:fs");

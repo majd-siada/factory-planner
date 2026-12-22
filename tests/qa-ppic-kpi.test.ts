@@ -176,3 +176,13 @@ describe("robustness", () => {
     expect(Date.now() - t).toBeLessThan(5000);
   });
 });
+
+describe("review findings, probed", () => {
+  it.fails("BUG (important) (remove .fails when fixed): a standing backlog is not counted again on a day whose own orders the Plan covered", () => {
+    // Day 1: stock 0, orders 10, Plan 0 -> end -10 (10 unmet). Day 2: orders 10, Plan 10 -> end stays -10, but day 2 itself was covered.
+    const w = sheet("652", [[1, "Hummus A 275gx6", 0, [10, 10, 0, 0, 0, 0, 0], [0, 10, 0, 0, 0, 0, 0]]]);
+    const k = computeKpis([w], register, settings(), q("2026-12-21", "2026-12-22"));
+    expect(k.notProducedCartons.total).toBe(10);
+    expect(k.shortages.count).toBe(1);
+  });
+});

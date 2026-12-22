@@ -175,3 +175,12 @@ describe("forecast adjustments reach the plan AND the inventory view the same wa
     expect(all(adjusted).find((i) => i.id === "3")!.rounded).toBeGreaterThan(all(base).find((i) => i.id === "3")!.rounded!);
   });
 });
+
+describe("review findings, probed", () => {
+  it.fails("BUG (nit) (remove .fails when fixed): an allergen order override with a repeated article number does not list the product twice", () => {
+    const prods: Prod[] = [[1, "Hummus A 275gx6", 0, MON(300)], [2, "Hummus B 275gx6", 0, MON(300)]];
+    const reg = { "1": { cartonCount: 100, allergen: "Sesam" }, "2": { cartonCount: 100, allergen: "Sesam" } } as Register;
+    const o = settings((s) => { s.allergenOrderOverrides = [{ date: "2026-12-21", line: 1, shift: "day", order: ["1", "1", "2"] }]; });
+    expect(plan(o, prods, reg).shifts![0].allergenOrder.day).toEqual(["1", "2"]);
+  });
+});

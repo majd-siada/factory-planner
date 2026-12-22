@@ -8,6 +8,7 @@ import { MAX_UPLOAD_BYTES } from "@/lib/limits";
 import { addDays, factoryNow, weekdayOf } from "@/lib/dates";
 import type { PlanExtras } from "@/lib/register-types";
 import { PlanView } from "./plan-view";
+import { explainPlanItem } from "@/lib/planning";
 import { GroupPanel, NeedsManualAdd, RegisterCheckPanel } from "./plan-panels";
 import { readTrialRegister, rememberProducts } from "./register/trial-register";
 
@@ -161,7 +162,7 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
               }}
             />
           )}
-          <PlanView lines={plan.lines} totalCartons={plan.totalCartons} problems={plan.problems} ruleText={plan.ruleText} labels={tr} />
+          <PlanView lines={plan.lines.map((l) => ({ ...l, items: l.items.map((i) => ({ ...i, explanation: explainPlanItem(i, Number(shownForm.current?.get("lookahead") ?? 1), lang) })) }))} totalCartons={plan.totalCartons} problems={plan.problems} ruleText={plan.ruleText} labels={tr} />
           {plan.needsManualAdd && <NeedsManualAdd items={plan.needsManualAdd} labels={tr} />}
         </section>
       )}

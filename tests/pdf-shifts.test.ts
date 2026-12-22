@@ -84,7 +84,7 @@ describe("restyled PDF: header, group header rows, signature boxes, Hinkar capac
     expect(all).toContain("Signatur-Team Ledare");
     expect(all).toContain("Signatur-Planerare");
     expect(pages[0]).toContain("Hummus \u00b7 Small"); // group header: line and group
-    expect(pages[0]).toContain("artiklar");
+    expect(pages[0]).toContain("1 artikel"); // singular for one product
     expect(all).toContain("Omställning: Small"); // machine set-up
     const hinkar = pages.find((p) => p.includes("5 \u00b7 Hinkar"))!;
     expect(hinkar).toContain("! Hinkar"); // 3 pallets of 1: over its own capacity

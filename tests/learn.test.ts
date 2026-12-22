@@ -186,3 +186,19 @@ describe("performance", () => {
     expect(ms).toBeLessThan(20_000);
   });
 });
+
+describe("typed values and register rows", () => {
+  it("setUserValue makes a typed value the user's (a later learning run keeps it); learnedRegisterRows fills the register without typing", async () => {
+    const { setUserValue, learnedRegisterRows } = await import("@/lib/learn");
+    const { store } = mergeLearned(null, learn(), {}, { now: NOW });
+    const typed = setUserValue(store, { kind: "product", id: "1", field: "reserve" }, 500);
+    expect(typed.products.find((p) => p.id === "1")!.reserve).toMatchObject({ value: 500, source: "user", reliable: true });
+    const again = mergeLearned(typed, learn(), {}, { now: NOW }).store;
+    expect(again.products.find((p) => p.id === "1")!.reserve).toMatchObject({ value: 500, source: "user" });
+    expect(setUserValue(store, { kind: "line", line: 1, field: "palletsPerShift" }, 14).lines.find((l) => l.line === 1)!.palletsPerShift).toMatchObject({ value: 14, source: "user" });
+    const rows = learnedRegisterRows(store);
+    expect(rows).toHaveLength(9);
+    expect(rows.find((r) => r.id === "1")).toEqual({ id: "1", name: "Hummus Alfa 275gx6", line: 1, spec: "275gx6", kgPerCarton: 1.65 });
+    expect(learnedRegisterRows(store, { activeOnly: true }).map((r) => r.id)).not.toContain("6");
+  });
+});

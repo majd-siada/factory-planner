@@ -3,6 +3,7 @@
 // mergeLearned keeps user / accepted values; acceptLearned turns a suggestion into a user value.
 import { isoWeek, isoWeekYear, mondayOfIsoWeek } from "./dates";
 import type { LearnedParams } from "./inventory-model";
+import type { RegisterRow } from "./register-types";
 import { deriveStats, percentile, palletSize as palletSizeOf } from "./inventory";
 import {
   DEFAULT_LEARN_SETTINGS,
@@ -387,6 +388,22 @@ export function acceptLearned(store: LearnedStore, key: AcceptKey): LearnedStore
     return { ...store, products: store.products.map((p) => (p.id === key.id ? { ...p, [key.field]: accept(p[key.field] as Learned<unknown>) } : p)) };
   }
   return { ...store, lines: store.lines.map((l) => (l.line === key.line ? { ...l, [key.field]: accept(l[key.field] as Learned<unknown>) } : l)) };
+}
+
+/** The user types a value for a learned parameter: it becomes the user's value (never overwritten by learning). Unknown product / line: unchanged. */
+export function setUserValue(store: LearnedStore, key: AcceptKey, value: number): LearnedStore {
+  const set = <T extends number>(l: Learned<T>): Learned<T> => ({ value: value as T, source: "user", reliable: true, ...(l.evidence ? { evidence: l.evidence } : {}) });
+  if (key.kind === "product") return { ...store, products: store.products.map((p) => (p.id === key.id ? { ...p, [key.field]: set(p[key.field] as Learned<number>) } : p)) };
+  return { ...store, lines: store.lines.map((l) => (l.line === key.line ? { ...l, [key.field]: set(l[key.field] as Learned<number>) } : l)) };
+}
+
+/** Register rows for the learned products (id, full name, line, spec, kg per carton), so the register fills without typing.
+ *  Only the line is included when it has a value (a suggestion or the user's); pallet size / reserve are NOT copied (they stay learned, flagged assumed).
+ *  Inactive products are included unless `activeOnly`. */
+export function learnedRegisterRows(store: LearnedStore | undefined | null, opts: { activeOnly?: boolean } = {}): RegisterRow[] {
+  return (store?.products ?? [])
+    .filter((p) => !opts.activeOnly || p.active)
+    .map((p) => ({ id: p.id, name: p.name, ...(p.line.value !== null ? { line: p.line.value } : {}), ...(p.spec ? { spec: p.spec } : {}), ...(p.kgPerCarton !== undefined ? { kgPerCarton: p.kgPerCarton } : {}) }));
 }
 
 // ---------- explanations (sv / en) ----------

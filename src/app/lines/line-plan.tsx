@@ -216,6 +216,7 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
                   ...(item.incoming ? [{ label: tr.lnIncoming, value: String(item.incoming), sign: "+" as const }] : []),
                   ...(item.position !== undefined ? [{ label: tr.lnPosition, value: String(item.position), sign: "=" as const }] : []),
                   ...(item.forecast !== undefined ? [{ label: tr.lnForecast, value: String(item.forecast) }] : []),
+                  ...(item.forecastEstimated ? [{ label: tr.lnEstimated, value: String(item.forecastEstimated) }] : []),
                   ...(item.safety !== undefined ? [{ label: tr.lnSafety, value: String(item.safety), sign: "+" as const }] : []),
                   ...(item.target !== undefined ? [{ label: tr.lnTarget, value: String(item.target), sign: "=" as const }] : []),
                   ...(item.netRequirement !== undefined ? [{ label: tr.lnNeeded, value: String(item.netRequirement) }] : []),

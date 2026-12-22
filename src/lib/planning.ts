@@ -178,7 +178,7 @@ export function parseCartons(v: Cell): number | null {
 
 /** Headers right of the last day block that are not customers: weekly totals, prices, kg figures.
  *  Whole-word matches only, so a customer called "Prisma" or "Totalt Mat" is still a customer. */
-const NON_CUSTOMER_HEADER = /^(order|order\s*total(t)?\.?|total(t)?\s*order|ordersum(ma)?\.?|total(t)?|tot\.?|summa|sum|utpris|pris|pris\/?kg|prislista|kg|kg\/(kartong|dfp|st)|vikt|vikt\/(kartong|dfp)|saldo( \w+)?|inv\.?( \w+)?|plan( \w+)?|v[äa]rde|cd)$/i;
+const NON_CUSTOMER_HEADER = /^(antal|order|order\s*total(t)?\.?|total(t)?\s*order|ordersum(ma)?\.?|total(t)?|tot\.?|summa|sum|utpris|pris|pris\/?kg|prislista|kg|kg\/(kartong|dfp|st)|vikt|vikt\/(kartong|dfp)|saldo( \w+)?|inv\.?( \w+)?|plan( \w+)?|v[äa]rde|cd)$/i;
 
 /** Where the trailing block of price / sum / weight columns starts (right of the weekly "Order" total). Customers never come after it. */
 const TRAILING_BLOCK_START = /^(utpris|ny\s*pris|pris|summa|sum|kg|anm\w*)\b/i;

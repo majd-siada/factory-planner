@@ -6,6 +6,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import { isoWeek } from "./dates";
 import type { PlanRun } from "./db";
 import { formatTimestamp, t, type Lang } from "./i18n";
+import { localiseShifts } from "./plan-extras";
 import type { PlanItem } from "./planning";
 import { formatQuantity } from "./products";
 
@@ -82,7 +83,29 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
     y -= HEAD_H;
   };
 
-  const newPage = (first: boolean) => {
+  // Sections: with two-shift lines the plan has a Day plan, then a Kväll (evening) plan, each on its own pages, then Hinkar (line 5) last.
+  interface Section {
+    title: string | null;
+    notes: { text: string; warn?: boolean }[];
+    groups: { line: number; items: PlanItem[] }[];
+  }
+  let current: Section | null = null;
+  const sectionHead = (sec: Section | null, repeat: boolean) => {
+    if (!sec) return;
+    if (sec.title) {
+      text(repeat ? `${sec.title} (${tr.ppContinued})` : sec.title, MARGIN, y - 12, 13, bold);
+      y -= 20;
+    }
+    if (!repeat) {
+      for (const n of sec.notes) {
+        text(fit(regular, n.text, 8, tableW), MARGIN, y - 8, 8, n.warn ? bold : regular, n.warn ? rgb(0.7, 0.1, 0.1) : rgb(0.25, 0.25, 0.25));
+        y -= 11;
+      }
+      if (sec.notes.length > 0) y -= 3;
+    }
+  };
+
+  const newPage = (first: boolean, sec: Section | null = current, repeat = false) => {
     page = doc.addPage(PAGE);
     y = PAGE[1] - MARGIN;
     if (first) {
@@ -98,11 +121,12 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
       text(`PlayPlan \u00b7 ${run.planDate}`, MARGIN, y - 12, 10, bold);
       y -= 20;
     }
+    sectionHead(sec, repeat);
     tableHeader();
   };
 
   const ensureRow = () => {
-    if (y - ROW_H < MARGIN + 20) newPage(false);
+    if (y - ROW_H < MARGIN + 20) newPage(false, current, true);
   };
 
   let stripe = false;
@@ -126,32 +150,63 @@ export async function planPdf(run: PlanRun, lang: Lang): Promise<Uint8Array> {
     y -= ROW_H;
   };
 
-  newPage(true);
-
-  // One row per product to make, grouped by line; order number restarts on each line.
-  let any = false;
-  for (const { line, items } of result.lines) {
-    // Hinkar (line 5) is always listed, even with a quantity of 0; the other lines only list what is to be made.
-    const toMake = items.filter((i: PlanItem) => line === 5 || (i.quantity ?? i.cartons) > 0);
-    toMake.forEach((i, n) => {
-      any = true;
-      const info = i.info ?? {};
-      row([
-        i.id,
-        String(n + 1),
-        i.product,
-        tr.ppLineNames[line],
-        info.spec ?? "",
-        formatQuantity(i.quantity ?? i.cartons, info),
-        info.allergen ?? "",
-        info.brand ?? "",
-        info.marking ?? "",
-        "",
-        "",
-        "",
-      ], { bold: true, box: true });
-    });
+  // ---- sections ----
+  const shifts = result.shifts ? localiseShifts(result.shifts, lang) : undefined;
+  const lineName = (l: number) => tr.ppLineNames[l];
+  const notesFor = (lines: number[], shiftName: "day" | "evening" | null): Section["notes"] => {
+    const out: Section["notes"] = [];
+    for (const s of shifts ?? []) {
+      if (!lines.includes(s.line) || s.line === 5) continue;
+      const list = shiftName === "evening" ? s.allergenOrder.evening : s.allergenOrder.day;
+      if (list.length > 1) out.push({ text: `${tr.ppAllergenOrder} ${lineName(s.line)}: ${list.join(" > ")} (${shiftName === "evening" ? s.allergenOrder.changes.evening : s.allergenOrder.changes.day} ${tr.ppAllergenChanges})` });
+      if (s.over) out.push({ text: `! ${lineName(s.line)}: ${s.explanation ?? tr.ppOverCapacity}`, warn: true });
+      else if (s.warning === "capacity_not_entered" && s.count === 2) out.push({ text: `${lineName(s.line)}: ${s.explanation ?? ""}` });
+    }
+    return out;
+  };
+  const twoShift = !!shifts && shifts.some((s) => s.line !== 5 && s.count === 2 && s.day.length + s.evening.length > 0); // only lines that have work this day
+  let sections: Section[];
+  if (shifts && twoShift) {
+    const dayGroups = shifts.filter((s) => s.line !== 5).map((s) => ({ line: s.line, items: s.day }));
+    const eveningGroups = shifts.filter((s) => s.line !== 5 && s.count === 2 && s.evening.length > 0).map((s) => ({ line: s.line, items: s.evening }));
+    const lineIds = [1, 2, 3, 4];
+    sections = [{ title: tr.ppDayPlan, notes: notesFor(lineIds, "day"), groups: dayGroups }];
+    if (eveningGroups.length > 0) sections.push({ title: tr.ppEveningPlan, notes: notesFor(eveningGroups.map((g) => g.line), "evening"), groups: eveningGroups });
+    const hinkar = result.lines.find((l) => l.line === 5);
+    if (hinkar && hinkar.items.length > 0) sections.push({ title: `5 \u00b7 ${lineName(5)}`, notes: [], groups: [{ line: 5, items: hinkar.items }] });
+  } else {
+    sections = [{ title: null, notes: shifts ? notesFor([1, 2, 3, 4], "day").filter((n) => n.warn) : [], groups: result.lines }];
   }
+
+  let any = false;
+  sections.forEach((sec, si) => {
+    current = sec;
+    if (si === 0) newPage(true, sec);
+    else newPage(false, sec);
+    // One row per product to make, grouped by line; order number restarts on each line.
+    for (const { line, items } of sec.groups) {
+      // Hinkar (line 5) is always listed, even with a quantity of 0; the other lines only list what is to be made.
+      const toMake = items.filter((i: PlanItem) => line === 5 || (i.quantity ?? i.cartons) > 0);
+      toMake.forEach((i, n) => {
+        any = true;
+        const info = i.info ?? {};
+        row([
+          i.id,
+          String(n + 1),
+          i.product,
+          line === 5 ? `5 ${lineName(5)}` : lineName(line),
+          info.spec ?? "",
+          formatQuantity(i.quantity ?? i.cartons, info),
+          info.allergen ?? "",
+          info.brand ?? "",
+          info.marking ?? "",
+          "",
+          "",
+          "",
+        ], { bold: true, box: true });
+      });
+    }
+  });
   if (!any) row(["", "", tr.nothingOnLine, "", "", "", "", "", "", "", "", ""]);
 
   // Free rows for test runs and anything added by hand.

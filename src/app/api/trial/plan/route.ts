@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "unreadable" }, { status: 500 });
   }
 
-  if (form.get("format") === "pdf") {
+  if (form.get("format") === "pdf" || new URL(request.url).searchParams.get("format") === "pdf") {
     const bytes = await planPdf(run, lang);
     return new Response(Buffer.from(bytes), {
       headers: {

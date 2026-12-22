@@ -69,6 +69,6 @@ export async function runLearn(input: LearnInput): Promise<LearnOutput> {
   const stored = input.settings?.learned ?? null;
   const learnSettings = input.learnSettings ?? stored?.settings ?? DEFAULT_LEARN_SETTINGS;
   const fresh = learnFromSheets(sheets, (input.register ?? []) as never, (input.settings ?? {}) as never, learnSettings, new Date(input.nowIso));
-  const merged = mergeLearned(stored, fresh, input.userValues);
+  const merged = mergeLearned(stored, fresh, input.userValues, { settings: learnSettings, now: new Date(input.nowIso) });
   return { ok: true, store: merged.store, summary: merged.summary, warnings: fresh.warnings };
 }

@@ -13,7 +13,7 @@ export function LearnChanged({ tr, link }: { tr: TrialLabels; link?: "register" 
   const [settings] = useSettings();
   if (!note) return null;
   const names = new Map((settings.learned?.products ?? []).map((p) => [p.id, p.name]));
-  const nameOf = (id: string) => names.get(id) ?? id;
+  const nameOf = (id: string) => (id.startsWith("line:") ? `${tr.line} ${id.slice(5)} – ${tr.lineNames[Number(id.slice(5))] ?? ""}` : names.get(id) ?? id);
   const { newProducts, stoppedProducts, reactivated, changed } = note.summary;
   const none = !note.failed && newProducts.length + stoppedProducts.length + reactivated.length + changed.length === 0;
   const fields = tr.lhFields as Record<string, string>;

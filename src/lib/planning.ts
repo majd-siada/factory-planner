@@ -15,7 +15,7 @@ import { explainFinal } from "./final-quantities";
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
 import type { ColumnMap, ColumnMapField } from "./column-map";
-import { computeInventory } from "./inventory-model";
+import { computeInventory, type LearnedParams } from "./inventory-model";
 import { explainFill } from "./capacity";
 import { HINKAR_LINE, isHinkarName } from "./lines";
 import { explain, type Movement, type ProductParams } from "./inventory";
@@ -89,7 +89,7 @@ export interface PlanItem {
   /** Cartons per pallet used for the rounding. */
   palletSize?: number;
   /** Where palletSize comes from: explicit setting, the register's cartonCount, or a data-derived default. */
-  batchSource?: "setting" | "register" | "default";
+  batchSource?: "setting" | "register" | "learned" | "default";
   /** true = palletSize is a data-derived default: show "assumed, confirm". */
   assumed?: boolean;
   // numbers behind the explanation
@@ -317,6 +317,8 @@ export interface PlanInventoryData {
   params?: Record<string, ProductParams>;
   /** The register's cartons per pallet by article number: production is rounded UP to whole pallets of this size. */
   cartonCounts?: Record<string, number>;
+  /** Learned / accepted parameters from the history (precedence in inventory-model.ts). */
+  learnedParams?: LearnedParams;
   /** Manual forecast adjustments (the browser's settings): the same ones the inventory view uses. */
   adjustments?: Adjustment[];
   /** Manual column mapping for sheets whose headers are not found automatically (see column-map.ts). */
@@ -373,6 +375,7 @@ export function planForDateDetailed(
     defaultCoverageDays: lookaheadDays + 1,
     horizonDays: 1,
     cartonCounts: inventory.cartonCounts,
+    learnedParams: inventory.learnedParams,
     adjustments: inventory.adjustments,
     columnMap: inventory.columnMap,
     lineFor: (id) => infoByProduct(id),

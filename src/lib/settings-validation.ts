@@ -2,6 +2,7 @@
 // forms) and the server (POST /api/settings/validate, plan and KPI requests). Pure. Nothing is invented: a missing
 // capacity stays null, missing parts are the defaults.
 import { isValidDate } from "./dates";
+import { sanitizeLearned } from "./learn-validation";
 import { MAX_FINAL_QUANTITIES, MAX_FINAL_QUANTITY, DEFAULT_CAPACITY, DEFAULT_SETTINGS, LINE_IDS, type Adjustment, type AllergenOrderOverride, type AppSettings, type CapacitySettings, type LineCapacity, type LineId, type SettingsError, type SettingsErrorCode, type ShiftCount, type ShiftMove } from "./settings-types";
 
 const MAX_ADJUSTMENTS = 500;
@@ -176,6 +177,14 @@ export function sanitizeSettings(input: unknown): { settings: AppSettings; error
         settings.finalQuantities!.push({ date: date as string, productId: productId as string, quantity: q as number });
       });
     }
+  }
+
+  // ---- learned from history (the stored learning result; user / accepted values inside it) ----
+  const learnedIn = own(input, "learned");
+  if (learnedIn !== undefined && learnedIn !== null) {
+    const l = sanitizeLearned(learnedIn);
+    errors.push(...l.errors);
+    if (l.learned) settings.learned = l.learned;
   }
   return { settings, errors };
 }

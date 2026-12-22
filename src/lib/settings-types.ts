@@ -2,6 +2,8 @@
 // Types and constants only (no logic), so the browser and the server can import them.
 // Everything is counted in cartons (dfp); pallets = cartons / the register's cartonCount.
 // Settings live in the BROWSER (localStorage + JSON export/import); the server never stores them.
+import type { LearnedStore } from "./learn-types";
+
 import type { PlanItem } from "./planning";
 
 /** Production lines. 5 = "Hinkar" (buckets): standalone, no group, outside the hummus capacity; it has its OWN shifts and pallets per shift. */
@@ -85,6 +87,8 @@ export interface AppSettings {
   allergenOrderOverrides: AllergenOrderOverride[];
   /** Final plan override. Optional so settings saved before it existed still load: missing = none (sanitizeSettings always fills it). */
   finalQuantities?: FinalQuantity[];
+  /** "Learn from history": the last learning result with the user's / accepted values (browser-only, in the JSON export). Optional: old settings load without it. */
+  learned?: LearnedStore;
 }
 export const DEFAULT_SETTINGS: AppSettings = { capacity: DEFAULT_CAPACITY, adjustments: [], shiftMoves: [], allergenOrderOverrides: [], finalQuantities: [] };
 export const MAX_FINAL_QUANTITIES = 5000;

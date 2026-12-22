@@ -1,6 +1,8 @@
 // The plan with the register and the settings applied: production groups on lines 1 and 2, the upload check against
 // the register, the day-picker facts, and (PPIC) shifts with capacity, fill suggestions and allergen order per line.
 // Used by the daily run and the trial. All the new PlanResult fields are optional.
+import { finalFor } from "./final-quantities";
+import { inactiveIds } from "./learn";
 import { applyFinalQuantities, itemFromOverride, overridesOn } from "./final-quantities";
 import { allergenKey, explainAllergen, sequenceByAllergen } from "./allergen-sequence";
 import { capacityExplanation, explainFill, fillSuggestions, shiftsFor, splitShifts } from "./capacity";
@@ -108,11 +110,16 @@ export function planWithRegister(
 ): PlanResult {
   // The manual forecast adjustments come from the settings: the inventory view reads the same ones.
   const data: PlanInventoryData = { ...inventory, adjustments: settings.adjustments };
-  const { result: base, candidates } = planForDateDetailed(sheets, planDate, infoFor, lookaheadDays, quantityBasis, data);
+  const { result: base, candidates: allCandidates } = planForDateDetailed(sheets, planDate, infoFor, lookaheadDays, quantityBasis, data);
   const found = findWeekSheet(sheets, planDate);
   const extras = { date: planDate, weekday: weekdayOf(planDate), sheet: { name: found?.name.trim() ?? weekSheetNames(planDate)[0], found: !!found } };
   if (!found) return { ...base, ...extras };
 
+  // Products the learning marked inactive (no orders for the set number of weeks) are left out of the plan and the capacity, unless they have orders now.
+  const inactive = inactiveIds(settings.learned);
+  const skip = (i: PlanItem) => inactive.has(i.id) && i.orders + i.ordersAhead === 0 && finalFor(settings, planDate, i.id) === undefined;
+  base.lines = base.lines.map((l) => ({ line: l.line, items: l.items.filter((i) => !skip(i)) }));
+  const candidates = allCandidates.filter((c) => !inactive.has(c.id));
   const items = base.lines.flatMap((l) => l.items);
   const groups = chooseGroups(items, register, overrides, base.products.map((p) => p.id));
   const keep = new Set<PlanItem>(groups.planItems);

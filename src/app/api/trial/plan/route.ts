@@ -5,7 +5,8 @@ import { MAX_UPLOAD_BYTES } from "@/lib/limits";
 import { isTrialMode } from "@/lib/mode";
 import { planPdf } from "@/lib/pdf";
 import type { GroupOverrides } from "@/lib/register-types";
-import { pdfResponse, planResponseBody } from "@/lib/plan-response";
+import { pdfResponse } from "@/lib/pdf-response";
+import { planResponseBody } from "@/lib/plan-response";
 import { planFromUpload, RegisterInvalidError, SettingsInvalidError, UploadError } from "@/lib/trial";
 
 export const dynamic = "force-dynamic";

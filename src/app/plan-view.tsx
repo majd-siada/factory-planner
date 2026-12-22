@@ -4,6 +4,7 @@ import type { Line, PlanItem } from "@/lib/planning";
 import { formatQuantity } from "@/lib/products";
 
 export interface PlanViewLabels {
+  pvReserve: string; pvAvailable: string; pvNet: string; pvRounded: string; pvPalletsOf: string; pvNegative: string; dAssumed: string; dAssumedHelp: string;
   line: string;
   lineNames: Record<number, string>;
   product: string;
@@ -27,6 +28,9 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
   ruleText: string;
   labels: PlanViewLabels;
 }) {
+  const all = lines.flatMap(({ items }) => items);
+  const has = (k: keyof PlanItem) => all.some((i) => i[k] !== undefined);
+  const withReserve = has("reserve"), withAvail = has("available"), withNet = has("netRequirement"), withRounded = has("rounded");
   const withWhy = lines.some(({ items }) => items.some((i) => i.explanation));
   return (
     <>
@@ -50,8 +54,12 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                   <tr>
                     <th scope="col">{tr.product}</th>
                     <th scope="col" className="num">{tr.colStock}</th>
+                    {withReserve && <th scope="col" className="num">{tr.pvReserve}</th>}
+                    {withAvail && <th scope="col" className="num">{tr.pvAvailable}</th>}
                     <th scope="col" className="num">{tr.colOrders}</th>
                     <th scope="col" className="num">{tr.colAhead}</th>
+                    {withNet && <th scope="col" className="num">{tr.pvNet}</th>}
+                    {withRounded && <th scope="col" className="num">{tr.pvRounded}</th>}
                     <th scope="col" className="num">{tr.colSuggested}</th>
                     <th scope="col" className="num">{tr.colPlanner}</th>
                     <th scope="col" className="num">{tr.colQuantity}</th>
@@ -63,8 +71,25 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                     <tr key={i.id}>
                       <td>{i.product} <span className="muted small">{i.id}</span></td>
                       <td className={`num plain${i.stock < 0 ? " negative" : ""}`}>{i.stock}</td>
+                      {withReserve && <td className="num plain">{i.reserve ?? "–"}</td>}
+                      {withAvail && (
+                        <td className={`num plain${(i.available ?? 0) < 0 ? " negative" : ""}`}>
+                          {i.available ?? "–"}
+                          {(i.available ?? 0) < 0 && <span className="sr-only"> ({tr.pvNegative})</span>}
+                        </td>
+                      )}
                       <td className="num plain">{i.orders}</td>
                       <td className="num plain">{i.ordersAhead}</td>
+                      {withNet && <td className="num plain">{i.netRequirement ?? "–"}</td>}
+                      {withRounded && (
+                        <td className="num plain">
+                          {i.rounded ?? "–"}
+                          {i.pallets !== undefined && i.palletSize !== undefined && (
+                            <span className="small muted block">{tr.pvPalletsOf.replace("{pallets}", String(i.pallets)).replace("{size}", String(i.palletSize))}</span>
+                          )}
+                          {i.assumed && <span className="badge assumed" title={tr.dAssumedHelp}>{tr.dAssumed}</span>}
+                        </td>
+                      )}
                       <td className="num plain">{i.cartons}</td>
                       <td className="num plain muted">{i.plannerPlan || "–"}</td>
                       {/* Plans saved before the register existed have no quantity/info. */}

@@ -129,12 +129,13 @@ describe("chooseGroups: falafel + garlic (line 2), sauce and repack (no groups)"
 
 describe("hummus defaults by size (via resolveInfo)", () => {
   const g = (n: string) => resolveInfo({}, "1", n);
-  it("<=200 g Small, >=275 g Medium/Large, 10 kg flexible, 201-274 none", () => {
+  it("<=200 g Small, >=275 g Medium/Large (10 kg too, no default flexible), 201-274 none", () => {
     expect(g("Hummus Original 150gx6").group).toBe("Small");
     expect(g("Hummus Original 200gx6").group).toBe("Small");
     expect(g("Hummus Original 275gx6").group).toBe("Medium/Large");
     expect(g("Hummus Original 2,5kg").group).toBe("Medium/Large");
-    expect(g("Hummus Original 10kg")).toMatchObject({ flexible: true });
+    expect(g("Hummus Original 10kg")).toMatchObject({ group: "Medium/Large" });
+    expect(g("Hummus Original 10kg").flexible).toBeUndefined();
     expect(g("Hummus Original 250gx6").group).toBeUndefined();
   });
   it("a register value beats the default", () => expect(resolveInfo({ "1": { group: "Small" } }, "1", "Hummus Original 275gx6").group).toBe("Small"));

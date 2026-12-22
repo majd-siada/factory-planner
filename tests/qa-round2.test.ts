@@ -176,7 +176,7 @@ describe("falafel and garlic defaults", () => {
   it("hummus defaults are unchanged", () => {
     expect(d("Hummus Original 150gx6").group).toBe("Small");
     expect(d("Hummus Original 275gx6").group).toBe("Medium/Large");
-    expect(d("Hummus Original 10kg").flexible).toBe(true);
+    expect(d("Hummus Original 10kg").flexible).toBeUndefined(); // the default "10 kg is flexible" rule was removed
   });
 });
 

@@ -14,6 +14,7 @@
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
 import { computeInventory } from "./inventory-model";
+import { HINKAR_LINE, isHinkarName } from "./lines";
 import { explain, type Movement, type ProductParams } from "./inventory";
 import type { PlanExtras } from "./register-types";
 import type { PlanPpicExtras } from "./settings-types";
@@ -23,8 +24,8 @@ export type Cell = string | number | boolean | Date | null | undefined;
 /** Default: also cover the next day's orders (gives a buffer, and Finland/Norway orders cannot be packed and shipped the same day). */
 export const DEFAULT_LOOKAHEAD_DAYS = 1;
 
-export type Line = 1 | 2 | 3 | 4;
-export const LINES: Line[] = [1, 2, 3, 4];
+export type Line = 1 | 2 | 3 | 4 | 5; // 5 = Hinkar (see lines.ts)
+export const LINES: Line[] = [1, 2, 3, 4, 5];
 
 export type Problem =
   | { kind: "sheet_missing"; sheet: string }
@@ -316,10 +317,10 @@ export function planForDate(
     const day = inv.forecast.days[0];
     const orders = day?.source === "confirmed" ? Math.ceil(day.orders) : 0;
     const production = inv.recommended;
-    // Only products to produce go on the plan (like the factory's PlayPlan).
+    // Only products to produce go on the plan (like the factory's PlayPlan); Hinkar (line 5) is ALWAYS on it.
     const quantity = quantityBasis === "orders" ? orders : production;
-    if (quantity === 0) continue;
     const info = infoFor(p);
+    if (quantity === 0 && info.line !== HINKAR_LINE) continue;
     if (!info.line) {
       problems.push({ kind: "unknown_product", product: `${p.name} (${p.id})` });
       continue;
@@ -414,6 +415,7 @@ export function findWeekSheet<T extends { name: string }>(sheets: T[], date: str
  * except in the trial where nothing is saved.
  */
 export function suggestLine(product: string): Line | undefined {
+  if (isHinkarName(product)) return HINKAR_LINE; // buckets: standalone line 5, whatever the product is
   const p = product.toLowerCase();
   if (/(ompack|repack)/.test(p)) return 4;
   if (/(falafel|burgare|borgare|smet|ärtröra fryst)/.test(p)) return 2;

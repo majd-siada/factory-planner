@@ -97,9 +97,10 @@ describe("KPIs over the long range", () => {
     expect(JSON.stringify(k)).not.toMatch(/NaN|Infinity/);
     expect(timings["kpi 400d"]).toBeLessThan(FULL ? 60000 : 10000);
   });
-  // The whole workbook spans 2025 wk 17 .. 2027 wk 1 = 630 days; the KPI period is capped at MAX_KPI_DAYS = 400 (invalid_range).
-  it.fails("the whole workbook period (2025-04-21..2027-01-10, 630 days) can be calculated in one go", () => {
+  // The whole workbook spans 2025 wk 17 .. 2027 wk 1 = 630 days (cap MAX_KPI_DAYS is now 800).
+  it("the whole workbook period (2025-04-21..2027-01-10, 630 days) can be calculated in one go", () => {
     expect(() => buildKpiResponse({ sheets, from: "2025-04-21", to: "2027-01-10", lang: "en" })).not.toThrow();
+    expect(JSON.stringify(buildKpiResponse({ sheets, from: "2025-04-21", to: "2027-01-10", lang: "en" }))).not.toMatch(/NaN|Infinity/);
   });
   it("KPI over the boundary only (2026-12-28..2027-01-10): forecast uses same-weekday history from before the boundary", () => {
     const k = buildKpiResponse({ sheets, from: "2026-12-28", to: "2027-01-10", lang: "en" });

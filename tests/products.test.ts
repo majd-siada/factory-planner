@@ -91,7 +91,7 @@ describe("assumed hummus group defaults", () => {
     ["Sevan Hummus Original 200gx6", { group: "Small" }],
     ["Sevan Hummus Original 275gx6", { group: "Medium/Large" }],
     ["Sevan Hummus Original 400gx6", { group: "Medium/Large" }],
-    ["Sevan Hummus Original 10kg", { flexible: true }],
+    ["Sevan Hummus Original 10kg", { group: "Medium/Large" }], // 10 kg follows its group; no default flexible
     ["Sevan Hummus Original 2,5kg", { group: "Medium/Large" }],
     ["Sevan Hummus Original 250gx6", {}], // between the two: planner decides
     ["Toum vitlökssås 200gx6", {}], // not hummus: stays line 1 without a group

@@ -7,6 +7,8 @@ import {
   productionDate, projectEndStock, requirement, resolveParams, roundToBatch, rollOnHand, stockPosition, targetInventory, targetSeries, weekdayAverages,
   EMPTY_PARAMS, type DemandDay, type ExplainLang, type Movement, type ProductParams, type ResolvedParams,
 } from "./inventory";
+import { applyAdjustments } from "./adjustments";
+import type { Adjustment, AppliedAdjustment, LineId } from "./settings-types";
 import type { Register } from "./products";
 import { findWeekSheet, parseWeekSheet, startStockOf, type Cell, type ProductWeek } from "./planning";
 
@@ -42,6 +44,8 @@ export interface InventoryItem {
   nextCycleDate: string | null;
   excessDate: string | null;
   explanation: string;
+  /** Manual forecast adjustments that changed this product's forecast. */
+  adjustmentsApplied: AppliedAdjustment[];
   explanationParts: { position: number; reserve: number; available: number; forecast: number; safety: number; target: number; net: number; recommended: number; batchSize: number };
   /** One entry per day from `date` (see InventoryResult.dates). */
   series: { stock: number[]; withPlan: number[]; target: number[] };
@@ -72,6 +76,8 @@ export interface InventoryInput {
   lineFor?: (id: string, name: string) => number | null;
   /** Past weeks used for data-derived defaults. */
   lang?: ExplainLang;
+  /** Manual forecast adjustments (from the browser's settings). Applied to the demand days, so every view agrees. */
+  adjustments?: Adjustment[];
   /** The register's cartons per pallet by article number. Production is rounded UP to whole pallets of this size. */
   cartonCounts?: Record<string, number>;
   historyWeeks?: number;
@@ -198,11 +204,12 @@ export function computeInventory(input: InventoryInput): InventoryResult {
 
     const average = weekdayAverages(past, averageWeeks);
     const series = demandSeries(date, horizonDays + Math.ceil(coverage), (d) => (filled.has(d) ? (ordersOn(d) ?? 0) : undefined), average);
-    const forecast = forecastDemand(series, coverage);
+    const adjusted = applyAdjustments(series, input.adjustments ?? [], { id }, (input.lineFor?.(id, now.name) ?? null) as LineId | null, input.lang ?? "en");
+    const forecast = forecastDemand(adjusted.days, coverage);
     const req = requirement({ onHand, reserve, incoming, forecast: forecast.total, safety, minLevel: params.minLevel.value, batchSize, capacity });
     const { target, net, rounded, production: recommended } = req;
 
-    const demand = series.map((d) => d.orders);
+    const demand = adjusted.days.map((d) => d.orders);
     const horizonDemand = demand.slice(0, horizonDays);
     const base = pos.available;
     const stock = projectEndStock(base, horizonDemand, receipts);
@@ -237,8 +244,9 @@ export function computeInventory(input: InventoryInput): InventoryResult {
       explanation: explain({
         position: pos.position, onHand, reserved: 0, reserve, available: pos.available, incoming, coverageDays: coverage, forecast: forecast.total,
         forecastConfirmed: forecast.confirmed, forecastEstimated: forecast.estimated, safety, target, net, recommended, batchSize,
-        capped: req.capped,
+        capped: req.capped, adjustments: adjusted.applied.map((a) => a.label),
       }, input.lang ?? "en"),
+      adjustmentsApplied: adjusted.applied,
       explanationParts: { position: pos.position, reserve, available: pos.available, forecast: forecast.total, safety, target, net, recommended, batchSize },
       series: { stock, withPlan, target: targets },
     });

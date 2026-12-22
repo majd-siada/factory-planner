@@ -3,7 +3,7 @@
 // Fields marked "requested" were asked of Back end and are optional until they ship.
 
 export type StockStatus = "ok" | "reorder" | "shortage" | "excess";
-export interface Param { value: number | null; assumed: boolean }
+export interface Param { value: number | null; assumed: boolean; source?: "setting" | "register" | "default" }
 export type ParamKey = "safety" | "reserve" | "minLevel" | "maxLevel" | "batchSize" | "leadTimeDays" | "capacity" | "coverageDays";
 
 export interface InventoryItem {

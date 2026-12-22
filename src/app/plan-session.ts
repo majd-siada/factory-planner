@@ -6,12 +6,14 @@
 //  - Normal mode: the server holds the order source; pages ask POST /api/plan with the browser's settings.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { TrialLabels } from "@/lib/i18n";
-import { MAX_UPLOAD_BYTES } from "@/lib/limits";
+import { MAX_BROWSER_UPLOAD_BYTES } from "@/lib/limits";
 import type { SettingsError } from "@/lib/settings-types";
 import type { PlanFailure, PlanResponse } from "./plan-types";
 import { describeSettingsErrors } from "./settings-errors";
 import { readTrialRegister, rememberProducts } from "./register/trial-register";
 import { readSettings, useSettings } from "./settings-store";
+import { parseLocal, runLocal } from "./local/client";
+import { workbookInfo } from "./local/idb";
 
 const PLAN_KEY = "planner.lastPlan.v2";
 const FORM_KEY = "planner.lastForm.v2";
@@ -45,90 +47,71 @@ export function readStoredFields(): PlanFields | null {
   try { return JSON.parse(sessionStorage.getItem(FORM_KEY) ?? "null") as PlanFields | null; } catch { return null; }
 }
 
-// ---- the uploaded file (IndexedDB, because sessionStorage is too small for a workbook) ----
-const DB = "planner-session";
-function idb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore("files");
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-export async function saveFile(file: File): Promise<void> {
-  try {
-    const db = await idb();
-    await new Promise<void>((resolve, reject) => { const tx = db.transaction("files", "readwrite"); tx.objectStore("files").put({ blob: file, name: file.name }, "workbook"); tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); });
-  } catch { /* private window: the file is not kept */ }
-}
-export async function loadFile(): Promise<File | null> {
-  try {
-    const db = await idb();
-    return await new Promise((resolve) => {
-      const r = db.transaction("files").objectStore("files").get("workbook");
-      r.onsuccess = () => resolve(r.result ? new File([r.result.blob as Blob], r.result.name as string, { type: (r.result.blob as Blob).type }) : null);
-      r.onerror = () => resolve(null);
-    });
-  } catch { return null; }
-}
-export const hasStoredFile = async () => (await loadFile()) !== null;
+// ---- the uploaded workbook: parsed in the browser (Web Worker) and kept in IndexedDB as parsed sheets ----
+export const hasStoredFile = async () => (await workbookInfo()) !== null;
 
 // ---- running a trial plan ----
 export interface RunResult { plan?: PlanResponse; error?: PlanFailure }
 
-async function failureFrom(res: Response, tr: TrialLabels): Promise<PlanFailure> {
-  const body = res.status === 413 ? { error: "too_large" } : await res.json().catch(() => ({ error: "unreadable" }));
-  if (res.status === 422 && Array.isArray(body.errors) && body.errors.length > 0) {
-    const errs = body.errors as { id?: string; field?: string; path?: string; code: string }[];
+type FailBody = { status: number; error?: string; errors?: { id?: string; field?: string; path?: string; code: string }[] };
+
+function failureFromBody(status: number, body: { error?: string; errors?: FailBody["errors"] }, tr: TrialLabels): PlanFailure {
+  if (status === 422 && Array.isArray(body.errors) && body.errors.length > 0) {
+    const errs = body.errors;
     if (errs.some((e) => typeof e.path === "string")) return { message: describeSettingsErrors(errs.map((e) => ({ path: e.path ?? "", code: e.code as SettingsError["code"] })), tr), link: "/capacity" };
     const list = errs.slice(0, 5).map((e) => `${e.id || "–"} · ${tr.regCols[e.field ?? ""] ?? e.field ?? ""}: ${tr.valErrors[e.code] ?? tr.valErrors.invalid}`).join("; ");
     return { message: `${tr.regPlanErrors} ${list}`, link: "/register" };
   }
-  return { message: tr.uploadErrors[body.error] ?? tr.uploadErrors.unreadable };
+  return { message: tr.uploadErrors[body.error ?? "unreadable"] ?? tr.uploadErrors.unreadable };
 }
 
-function buildForm(file: File, fields: PlanFields, lang: string, settingsJson: string): FormData {
-  const data = new FormData();
-  data.set("file", file);
-  for (const [k, v] of Object.entries(fields)) if (v) data.set(k, v);
-  data.set("lang", lang);
-  data.set("settings", settingsJson);
-  data.set("register", JSON.stringify(readTrialRegister()));
-  return data;
+async function failureFrom(res: Response, tr: TrialLabels): Promise<PlanFailure> {
+  const body = res.status === 413 ? { error: "too_large" } : await res.json().catch(() => ({ error: "unreadable" }));
+  return failureFromBody(res.status, body, tr);
 }
 
-/** Make (or remake) the trial plan. `file` is the newly chosen workbook; without it the stored one is used. */
+const mapOf = (fields: PlanFields) => { try { return fields.columnMap ? JSON.parse(fields.columnMap) : undefined; } catch { return undefined; } };
+const engineInput = (fields: PlanFields, lang: string, settings: unknown) => ({
+  fields: Object.fromEntries(Object.entries(fields).filter(([k, v]) => k !== "columnMap" && v)),
+  register: readTrialRegister(), settings, columnMap: mapOf(fields), lang: lang === "en" ? ("en" as const) : ("sv" as const),
+});
+
+/** Make (or remake) the trial plan in the browser. `file` is a newly chosen workbook; without it the stored one is used. */
 export async function runTrialPlan({ file, fields, lang, tr }: { file?: File | null; fields: PlanFields; lang: string; tr: TrialLabels }): Promise<RunResult> {
-  const f = file ?? (await loadFile());
-  if (!f) return { error: { message: tr.uploadErrors.no_file } };
-  if (f.size > MAX_UPLOAD_BYTES) return { error: { message: tr.uploadErrors.too_large } };
-  const settingsJson = JSON.stringify(readSettings());
+  if (file) {
+    // The browser limit (10 MB) is checked first: nothing is read or sent above it.
+    if (file.size > MAX_BROWSER_UPLOAD_BYTES) {
+      const mb = (n: number) => String(Math.round((n / 1024 / 1024) * 10) / 10);
+      return { error: { message: tr.bpTooLarge.replace("{name}", file.name).replace("{size}", mb(file.size)).replace("{limit}", mb(MAX_BROWSER_UPLOAD_BYTES)) } };
+    }
+    if (!file.name.toLowerCase().endsWith(".xlsx")) return { error: { message: tr.uploadErrors.not_xlsx } };
+    try { await parseLocal(file); } catch { return { error: { message: tr.uploadErrors.unreadable } }; }
+  } else if (!(await hasStoredFile())) return { error: { message: tr.uploadErrors.no_file } };
+  const settings = readSettings();
+  const settingsJson = JSON.stringify(settings);
   try {
-    const res = await fetch("/api/trial/plan", { method: "POST", body: buildForm(f, fields, lang, settingsJson) });
-    if (!res.ok) return { error: await failureFrom(res, tr) };
-    const plan = (await res.json()) as PlanResponse;
-    if (file) await saveFile(file);
+    const r = await runLocal<PlanResponse>("plan", { ...engineInput(fields, lang, settings), sourceLabel: (await workbookInfo())?.name });
+    if (!r.ok) return { error: failureFromBody(r.status, { error: r.error, errors: r.errors as FailBody["errors"] }, tr) };
     try { sessionStorage.setItem(FORM_KEY, JSON.stringify(fields)); } catch { /* ignore */ }
-    if (plan.products.length > 0) rememberProducts(plan.products);
-    storePlan(plan, settingsJson);
-    return { plan };
+    if (r.value.products.length > 0) rememberProducts(r.value.products);
+    storePlan(r.value, settingsJson);
+    return { plan: r.value };
   } catch {
     return { error: { message: tr.uploadErrors.unreadable } };
   }
 }
 
-/** The PlayPlan PDF of the plan on screen (trial): the stored workbook with the settings the plan was made with. */
+/** The PlayPlan PDF of the plan on screen (trial): built in the browser from the stored workbook and the settings the plan was made with. */
 export async function downloadTrialPdf({ lang, tr }: { lang: string; tr: TrialLabels }): Promise<PlanFailure | null> {
-  const f = await loadFile();
   const fields = readStoredFields();
-  if (!f || !fields) return { message: tr.uploadErrors.no_file };
-  const settingsJson = storedSettingsKey() ?? JSON.stringify(readSettings());
-  const data = buildForm(f, fields, lang, settingsJson);
-  data.set("format", "pdf");
+  if (!fields || !(await hasStoredFile())) return { message: tr.uploadErrors.no_file };
+  let settings: unknown;
+  try { settings = JSON.parse(storedSettingsKey() ?? "null") ?? readSettings(); } catch { settings = readSettings(); }
   try {
-    const res = await fetch("/api/trial/plan", { method: "POST", body: data });
-    if (!res.ok) return await failureFrom(res, tr);
-    saveBlob(await res.blob(), /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "Plan.pdf");
+    const r = await runLocal<Uint8Array>("pdf", engineInput(fields, lang, settings));
+    if (!r.ok) return failureFromBody(r.status, { error: r.error, errors: r.errors as FailBody["errors"] }, tr);
+    const date = readPlan()?.date ?? fields.date ?? "";
+    saveBlob(new Blob([r.value as BlobPart], { type: "application/pdf" }), `PlayPlan_${date}.pdf`);
     return null;
   } catch { return { message: tr.uploadErrors.unreadable }; }
 }

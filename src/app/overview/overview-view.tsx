@@ -12,7 +12,8 @@ import { PageHeader } from "../components/PageHeader";
 import { IconAlert, IconBox, IconCalendar, IconCheck, IconFile, IconKpi, IconTarget } from "../components/icons";
 import { useKpis } from "../kpi-client";
 import { LinePlan } from "../lines/line-plan";
-import { loadFile, usePlanSource } from "../plan-session";
+import { workbookInfo } from "../local/idb";
+import { usePlanSource } from "../plan-session";
 
 const DAYS = 28;
 
@@ -24,7 +25,7 @@ export function OverviewView({ tr, lang, trial, date, hasRun = true, sourceLabel
   const { kpi, busy: kpiBusy } = useKpis({ trial, lang, from, to, enabled: !!plan, tr });
   const week = plan?.week ?? isoWeek(factoryNow().date);
   const [fileName, setFileName] = useState<string | null>(sourceLabel ?? null);
-  useEffect(() => { if (trial) void loadFile().then((f) => setFileName(f?.name ?? null)); }, [trial, plan]);
+  useEffect(() => { if (trial) void workbookInfo().then((f) => setFileName(f?.name ?? null)); }, [trial, plan]);
 
   const planned = useMemo(() => Object.values(kpi?.plannedVsRequired.byWeek ?? {}).reduce((a, w) => a + w.planned, 0), [kpi]);
   const required = useMemo(() => Object.values(kpi?.plannedVsRequired.byWeek ?? {}).reduce((a, w) => a + w.required, 0), [kpi]);

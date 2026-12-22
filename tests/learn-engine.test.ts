@@ -74,3 +74,37 @@ describe("learning end to end with the plan", () => {
     expect(item(out, "1")).toMatchObject({ palletSize: 144, batchSource: "learned" });
   });
 });
+
+describe("invalid cells never block the plan", () => {
+  it("a negative count (-99) and a text cell ('§') are typed warnings with sheet / row / product / column, counted as 0; the plan is still made", () => {
+    const rows = sheets[0].rows.map((r) => [...r]);
+    const header = rows[2];
+    const inv = header.indexOf("Inv. Jeeves");
+    const customer = header.findIndex((h) => String(h).startsWith("K-MÅN"));
+    rows[3][inv] = -99;
+    rows[3][customer] = "§";
+    const out = buildPlanResponse({ sheets: [{ name: sheets[0].name, rows }], date: "2025-01-07", lang: "en", lookahead: 0 });
+    const bad = out.problemsDetail.filter((p) => p.kind === "invalid_number");
+    expect(bad).toHaveLength(2);
+    expect(bad.map((p) => (p as { column: string }).column).sort()).toEqual(expect.arrayContaining([expect.stringMatching(/Inv|K-MÅN/)]));
+    expect(bad.every((p) => typeof (p as { row: number }).row === "number" && (p as { product: string }).product !== "")).toBe(true);
+    expect(out.lines.flatMap((l) => l.items).length).toBeGreaterThan(0); // not blocked
+    expect(out.problems.length).toBeGreaterThan(0); // and the text version is there for the UI
+  });
+});
+
+describe("plan and capacity agree", () => {
+  it("an inactive product with no orders is out of lines AND out of the shifts / capacity; accepted learned pallet size counts the same in both", () => {
+    const withInactive = plan(store(product("5", { active: false, line: { value: 5, source: "learned", reliable: true } }), product("1", { palletSize: L(144, { source: "user" }) })), {});
+    const inLines = withInactive.lines.flatMap((l) => l.items.map((i) => i.id));
+    const inShifts = (withInactive.shifts ?? []).flatMap((s) => [...s.day, ...s.evening].map((i) => i.id));
+    expect(inLines).not.toContain("5");
+    expect(inShifts).not.toContain("5");
+    const lineItem = item(withInactive, "1")!;
+    const shiftItem = (withInactive.shifts ?? []).flatMap((s) => [...s.day, ...s.evening]).find((i) => i.id === "1")!;
+    expect(shiftItem.quantity).toBe(lineItem.quantity);
+    expect(lineItem).toMatchObject({ palletSize: 144, assumed: false });
+    const used = (withInactive.shifts ?? []).find((s) => s.line === 1)!.usedPallets.day;
+    expect(used).toBeCloseTo(lineItem.quantity / 144 + (item(withInactive, "2")?.quantity ?? 0) / (item(withInactive, "2")?.palletSize ?? 1), 5);
+  });
+});

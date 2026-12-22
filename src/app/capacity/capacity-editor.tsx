@@ -132,6 +132,7 @@ export function CapacityEditor({ tr, serverShifts }: { tr: TrialLabels; serverSh
                           return (
                             <li key={p.id}>
                               {p.product} <span className="muted small">{p.id}</span> – {p.quantity ?? p.cartons}
+                              {p.palletSize !== undefined && <> · <a href={`/register#row-${p.id}`}>{tr.palletSizeLabel}: {p.palletSize}</a>{p.assumed && <> <span className="badge assumed">{tr.dAssumed}</span></>}</>}
                               <p className="small muted">{p.explanation}</p>
                               <button type="button" disabled={done} onClick={() => addFill(id, p.id)}>{done ? tr.capFillAdded : tr.capFillAdd}</button>
                             </li>

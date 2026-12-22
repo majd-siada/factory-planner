@@ -4,7 +4,7 @@ import type { Line, PlanItem } from "@/lib/planning";
 import { formatQuantity } from "@/lib/products";
 
 export interface PlanViewLabels {
-  pvReserve: string; pvPalletOf: string; pvAvailable: string; pvNet: string; pvRounded: string; pvPalletsOf: string; pvNegative: string; dAssumed: string; dAssumedHelp: string;
+  pvReserve: string; pvPalletOf: string; palletSizeEdit: string; pvAvailable: string; pvNet: string; pvRounded: string; pvPalletsOf: string; pvNegative: string; dAssumed: string; dAssumedHelp: string;
   line: string;
   lineNames: Record<number, string>;
   product: string;
@@ -90,7 +90,10 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr, 
                         <td className="num plain">
                           {i.rounded ?? "–"}
                           {i.pallets !== undefined && i.palletSize !== undefined && i.palletSize > 1 && i.rounded === i.pallets * i.palletSize && (
-                            <span className="small muted block">{(i.pallets === 1 ? tr.pvPalletOf : tr.pvPalletsOf).replace("{pallets}", String(i.pallets)).replace("{size}", String(i.palletSize))}</span>
+                            <a className="small muted block" href={`/register#row-${i.id}`} title={tr.palletSizeEdit}>
+                              {(i.pallets === 1 ? tr.pvPalletOf : tr.pvPalletsOf).replace("{pallets}", String(i.pallets)).replace("{size}", String(i.palletSize))}
+                              <span className="sr-only"> – {tr.palletSizeEdit}</span>
+                            </a>
                           )}
                           {i.assumed && <span className="badge assumed" title={tr.dAssumedHelp}>{tr.dAssumed}</span>}
                         </td>

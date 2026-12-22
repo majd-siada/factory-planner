@@ -54,6 +54,13 @@ export default async function DashboardPage() {
       <p className="small muted">
         {tr.dBreakdown(item.onHand, item.reserve, item.reserved, item.available, item.incoming, item.position)}
       </p>
+      {item.params.batchSize?.value != null && (
+        <p className="small muted">
+          {tr.palletSizeLabel}: {item.params.batchSize.value}{" "}
+          {item.params.batchSize.assumed && <span className="badge assumed" title={tr.dAssumedHelp}>{tr.dAssumed}</span>}{" "}
+          <a href={`/register#row-${item.id}`}>{tr.palletSizeEdit}</a>
+        </p>
+      )}
       <p>{item.explanation}</p>
       {assumedOf(item).length > 0 && (
         <p className="small muted">

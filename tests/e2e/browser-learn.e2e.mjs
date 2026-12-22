@@ -9,6 +9,7 @@ const [base, full, part, big, out = "e2e-out"] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
 let fails = 0;
 const check = (n, ok, info = "") => { if (!ok) fails++; console.log(`${ok ? "PASS" : "FAIL"} ${n}${info ? " — " + info : ""}`); };
+const PAL = { sv: /Skriv in kartonger per pall/, en: /Type cartons per pallet/ };
 const L = { sv: { reg: "Lärt från historiken", inactive: "Inaktiva", unreliable: "Osäkra", all: "Alla", user: "Satt av dig", changed: "Det här ändrades", accept: /Godkänn/, relearn: "Lär om nu", learn: /Lär/ }, en: { reg: "Learned from history", inactive: "Inactive", unreliable: "Unreliable", all: "All", user: "Set by you", changed: "What changed", accept: /Accept/, relearn: "Learn again now", learn: /Learning/ } };
 const probe = () => { window.__lt = []; window.__prog = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lt.push(Math.round(e.duration)); }).observe({ type: "longtask", buffered: true }); } catch {} const snap = () => { const t = [...document.querySelectorAll('[role="status"]')].map((e) => (e.textContent || "").trim()).join("|"); const s = window.__prog; if (t && s[s.length - 1] !== t) s.push(t); }; new MutationObserver(snap).observe(document, { subtree: true, childList: true, characterData: true }); setInterval(snap, 100); };
 const axe = async (page) => (await page.evaluate(async () => (await axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "best-practice"] })).violations.map((v) => `${v.id}(${v.nodes.length})`)));
@@ -40,6 +41,10 @@ for (const lang of ["sv", "en"]) for (const [vp, viewport] of [["desktop", { wid
   check(`${tag} inactive filter lists the stopped product`, (await gone.count()) > 0 && (await page.locator(".lh-table tbody tr").count()) < rows, `${await page.locator(".lh-table tbody tr").count()} rows`);
   await page.getByRole("radio", { name: t.unreliable }).check(); await page.waitForTimeout(300);
   check(`${tag} unreliable filter lists thin products`, (await page.getByText("Tzatziki Thin One 500gx4").count()) > 0);
+  const sel = page.locator(".lh-field select"); check(`${tag} "unreliable in" field select appears`, (await sel.count()) === 1);
+  if (await sel.count()) { const opts = await sel.locator("option").allInnerTexts(); await sel.focus(); await page.keyboard.press("ArrowDown"); await page.waitForTimeout(300); check(`${tag} field select works by keyboard and counts update`, /\d+ (av|of) \d+/.test(await page.locator('[role="status"]').filter({ hasText: /\d+ (av|of) \d+/ }).first().innerText()), opts.join(" / ").slice(0, 120)); }
+  const palBtn = page.getByRole("button", { name: PAL[lang] }).first();
+  if (await palBtn.count()) { await palBtn.focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(300); check(`${tag} "type cartons per pallet" button moves focus`, await page.evaluate(() => document.activeElement && document.activeElement !== document.body && document.activeElement.tagName !== "BUTTON"), await page.evaluate(() => document.activeElement?.tagName + ":" + (document.activeElement?.getAttribute("aria-label") ?? "").slice(0, 60))); }
   await page.getByRole("radio", { name: t.all }).check(); await page.waitForTimeout(300);
   check(`${tag} register axe`, (await axe(page)).length === 0, (await axe(page)).join(","));
   const ovf = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); check(`${tag} register no horizontal page overflow`, ovf <= 1, `${ovf}px`);
@@ -63,6 +68,7 @@ for (const lang of ["sv", "en"]) for (const [vp, viewport] of [["desktop", { wid
   // 5) capacity: learned section, nothing applied, axe, overflow
   await page.goto(`${base}/capacity`); await page.waitForLoadState("networkidle"); await page.addScriptTag({ content: axeSrc });
   check(`${tag} capacity shows learned capacity`, (await page.locator("#lh-cap-title").count()) === 1);
+  const capTxt = await page.locator("section:has(#lh-cap-title)").innerText(); check(`${tag} capacity shows carton figures per day`, /\d{2,}\s*\/\s*\d{2,}/.test(capTxt), capTxt.replace(/\s+/g, " ").slice(0, 120));
   const a2 = await axe(page); check(`${tag} capacity axe`, a2.length === 0, a2.join(","));
   const ovf2 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); check(`${tag} capacity no horizontal page overflow`, ovf2 <= 1, `${ovf2}px`);
   await page.screenshot({ path: shot("capacity") });

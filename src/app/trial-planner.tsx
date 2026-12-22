@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Lang, TrialLabels } from "@/lib/i18n";
 import type { Line, PlanItem, ProductRef } from "@/lib/planning";
 import { MAX_UPLOAD_BYTES } from "@/lib/limits";
-import { factoryNow, nextDateOnWeekday, weekdayOf } from "@/lib/dates";
+import { addDays, factoryNow, weekdayOf } from "@/lib/dates";
 import type { PlanExtras } from "@/lib/register-types";
 import { PlanView } from "./plan-view";
 import { GroupPanel, NeedsManualAdd, RegisterCheckPanel } from "./plan-panels";
@@ -27,27 +27,15 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Production weekday + the calendar date it means (nearest upcoming; the user may edit the date).
-  const [weekday, setWeekday] = useState<number | null>(null);
+  // Production date (default: tomorrow, Stockholm). The weekday is derived from it and shown read-only.
   const [date, setDate] = useState("");
+  const weekday = /^\d{4}-\d{2}-\d{2}$/.test(date) ? weekdayOf(date) : null;
   const [overrides, setOverrides] = useState<{ groupOverride1?: string; groupOverride2?: string }>({});
 
   // Read the saved register after the first render (localStorage only exists in the browser).
   useEffect(() => {
-    const today = factoryNow().date;
-    const tomorrow = nextDateOnWeekday(today, (weekdayOf(today) + 1) % 7);
-    setDate(tomorrow);
-    setWeekday(weekdayOf(tomorrow));
+    setDate(addDays(factoryNow().date, 1));
   }, []);
-
-  function pickWeekday(d: number) {
-    setWeekday(d);
-    setDate(nextDateOnWeekday(factoryNow().date, d));
-  }
-  function pickDate(v: string) {
-    setDate(v);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(v)) setWeekday(weekdayOf(v));
-  }
 
   // The form as it was when the plan on screen was made, so the PDF always matches the screen
   // even if the user changes a field afterwards.
@@ -123,14 +111,12 @@ export function TrialPlanner({ lang, tr }: { lang: Lang; tr: TrialLabels }) {
         <div className="daydate">
           <label>
             {tr.dayPicker}
-            <select name="weekday" value={weekday ?? ""} onChange={(e) => pickWeekday(Number(e.target.value))}>
-              {[1, 2, 3, 4, 5, 6, 0].map((d) => <option key={d} value={d}>{tr.weekdays[d]}</option>)}
-            </select>
+            <input type="date" name="date" value={date} onChange={(e) => setDate(e.target.value)} aria-describedby="daypicker-hint" />
           </label>
-          <label>
-            {tr.dayPickerDate}
-            <input type="date" name="date" value={date} onChange={(e) => pickDate(e.target.value)} aria-describedby="daypicker-hint" required />
-          </label>
+          <p className="weekday-readout">
+            <span className="muted small">{tr.dayPickerWeekday}</span>{" "}
+            <strong data-testid="weekday">{weekday === null ? "–" : tr.weekdays[weekday]}</strong>
+          </p>
         </div>
         <p id="daypicker-hint" className="muted small">{tr.dayPickerHint}</p>
         <label>

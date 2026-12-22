@@ -3,10 +3,20 @@ import { isoWeek } from "@/lib/dates";
 import { formatPlanDate, isLang, t } from "@/lib/i18n";
 import { isTrialMode } from "@/lib/mode";
 import { planPdf } from "@/lib/pdf";
+import type { GroupOverrides } from "@/lib/register-types";
 import { explainSuggestion } from "@/lib/planning";
-import { planFromUpload, UploadError } from "@/lib/trial";
+import { planFromUpload, RegisterInvalidError, UploadError } from "@/lib/trial";
 
 export const dynamic = "force-dynamic";
+
+/** groupOverride1 / groupOverride2: the group the planner picked for line 1 / 2 (empty = automatic). */
+function groupOverridesFrom(form: FormData): GroupOverrides {
+  const pick = (key: string) => {
+    const v = form.get(key);
+    return typeof v === "string" && v.trim() !== "" && v.length <= 60 ? v.trim() : undefined;
+  };
+  return { ...(pick("groupOverride1") ? { 1: pick("groupOverride1") } : {}), ...(pick("groupOverride2") ? { 2: pick("groupOverride2") } : {}) };
+}
 
 export async function POST(request: Request) {
   if (!isTrialMode()) return new Response("Not found", { status: 404 });
@@ -19,8 +29,9 @@ export async function POST(request: Request) {
 
   let run;
   try {
-    run = await planFromUpload(file instanceof File ? file : null, String(form.get("weekday") ?? ""), String(form.get("lookahead") ?? ""), new Date(), String(form.get("date") ?? ""), String(form.get("register") ?? ""), String(form.get("basis") ?? ""));
+    run = await planFromUpload(file instanceof File ? file : null, String(form.get("date") ?? ""), String(form.get("lookahead") ?? ""), new Date(), String(form.get("register") ?? ""), String(form.get("basis") ?? ""), groupOverridesFrom(form));
   } catch (err) {
+    if (err instanceof RegisterInvalidError) return Response.json({ errors: err.errors }, { status: 422 });
     if (err instanceof UploadError) return Response.json({ error: err.message }, { status: 400 });
     console.error("[trial] plan failed", err);
     return Response.json({ error: "unreadable" }, { status: 500 });
@@ -47,5 +58,12 @@ export async function POST(request: Request) {
     problems: result.problems.map((p) => tr.problem(p)),
     ruleText: tr.ruleExplain(result.lookaheadDays),
     products: result.products,
+    repack: result.lines.find((l) => l.line === 4)?.items ?? [], // line 4 as its own section (also still in `lines`)
+    date: result.date,
+    weekday: result.weekday,
+    sheet: result.sheet,
+    registerCheck: result.registerCheck,
+    groups: result.groups,
+    needsManualAdd: result.needsManualAdd,
   });
 }

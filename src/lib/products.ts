@@ -2,12 +2,19 @@
 // have (line, allergen, brand ...). Entered in the app, keyed by article number.
 // Pure functions only; storage lives in db.ts (server) or the browser (trial).
 import { LINES, suggestLine, type Line } from "./planning";
+import { validateCell } from "./register-validation";
+import type { RegisterField } from "./register-types";
 
 export type Unit = "dfp" | "kg"; // dfp = carton (distributionsförpackning)
 export const UNITS: Unit[] = ["dfp", "kg"];
 export const MARKINGS = ["Konventionell", "EKO"];
 
 export interface ProductInfo {
+  name?: string; // register name: any text, digits allowed
+  cartonCount?: number;
+  group?: string; // production group on lines 1 and 2, e.g. "Small", "Medium/Large"
+  flexible?: boolean; // always on the plan, never decides a day's group (e.g. 10 kg hummus)
+  reserve?: number; // strategic reserve in cartons (the server stores it in product_params)
   line?: Line;
   spec?: string; // pack size, e.g. "150gx6"
   allergen?: string;
@@ -17,6 +24,11 @@ export interface ProductInfo {
   kgPerCarton?: number;
 }
 export type Register = Record<string, ProductInfo>; // key = article number
+
+/** Own entry only: an article number like "constructor" or "toString" must not resolve to an inherited member. */
+export function own(register: Register, id: string): ProductInfo | undefined {
+  return Object.hasOwn(register, id) ? register[id] : undefined;
+}
 
 /** Values filled in from the product name when the register has nothing yet. */
 export function defaultsFromName(name: string): ProductInfo {
@@ -28,7 +40,42 @@ export function defaultsFromName(name: string): ProductInfo {
     marking: /\beko\b/i.test(name) ? "EKO" : "Konventionell",
     unit: line === 2 ? "kg" : "dfp", // the factory's plans count falafel in kg
     kgPerCarton: spec ? kgFromSpec(spec) : undefined,
+    ...hummusGroup(name, line, spec),
+    ...falafelGroup(name, line, spec),
   };
+}
+
+/** Grams in ONE consumer unit of a spec: "150gx6" -> 150, "2kgx2" -> 2000, "18x90g" -> 90, "10kg" -> 10000. */
+export function unitGrams(spec: string): number | undefined {
+  const s = spec.toLowerCase().replace(",", ".");
+  let m = /^(\d+(?:\.\d+)?)(k?g)x\d+$/.exec(s);
+  if (m) return Number(m[1]) * (m[2] === "kg" ? 1000 : 1);
+  m = /^\d+x(\d+(?:\.\d+)?)(k?g)$/.exec(s);
+  if (m) return Number(m[1]) * (m[2] === "kg" ? 1000 : 1);
+  m = /^(\d+(?:\.\d+)?)(k?g)$/.exec(s);
+  return m ? Number(m[1]) * (m[2] === "kg" ? 1000 : 1) : undefined;
+}
+
+/** ASSUMED default for falafel (line 2): pack 2x2 (e.g. "2kgx2") = "Large", every other falafel = "Small". Editable per product. */
+export const FALAFEL_LARGE = "Large";
+export const FALAFEL_SMALL = "Small";
+function falafelGroup(name: string, line: Line | undefined, spec: string | undefined): { group?: string } {
+  if (line !== 2 || !/falafel/i.test(name)) return {};
+  const m = spec ? /^(\d+(?:[.,]\d+)?)kgx(\d+)$/i.exec(spec.replace(/\s/g, "")) : null;
+  return { group: m && Number(m[1].replace(",", ".")) === 2 && Number(m[2]) === 2 ? FALAFEL_LARGE : FALAFEL_SMALL };
+}
+
+/** ASSUMED defaults for hummus (line 1): up to 200 g = "Small", 275 g and up = "Medium/Large", 10 kg and up = flexible. */
+export const HUMMUS_SMALL = "Small";
+export const HUMMUS_LARGE = "Medium/Large";
+function hummusGroup(name: string, line: Line | undefined, spec: string | undefined): { group?: string; flexible?: boolean } {
+  if (line !== 1 || !/hummus/i.test(name) || !spec) return {};
+  const g = unitGrams(spec);
+  if (g === undefined) return {};
+  if (g >= 10000) return { flexible: true };
+  if (g <= 200) return { group: HUMMUS_SMALL };
+  if (g >= 275) return { group: HUMMUS_LARGE };
+  return {};
 }
 
 /** "Sevan Hummus Original 275gx6" -> "275gx6"; "Falafel 2kgx2" -> "2kgx2"; "18x90g" -> "18x90g". */
@@ -53,7 +100,7 @@ const round = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Register values win; empty fields fall back to what the name suggests. */
 export function resolveInfo(register: Register, id: string, name: string): ProductInfo {
-  const saved = register[id] ?? {};
+  const saved = own(register, id) ?? {};
   const defaults = defaultsFromName(name);
   const out: ProductInfo = { ...defaults };
   for (const [k, v] of Object.entries(saved)) if (v !== undefined && v !== "") (out as Record<string, unknown>)[k] = v;
@@ -73,11 +120,20 @@ export function sanitizeRegister(input: unknown): Register {
   const out: Register = {};
   if (!input || typeof input !== "object" || Array.isArray(input)) return out;
   for (const [id, raw] of Object.entries(input as Record<string, unknown>).slice(0, 2000)) {
-    if (!/^[\w.-]{1,30}$/.test(id) || !raw || typeof raw !== "object") continue;
+    if (!/^[\w.-]{1,30}$/.test(id) || id === "__proto__" || !raw || typeof raw !== "object") continue;
     const r = raw as Record<string, unknown>;
     const line = Number(r.line);
     const kg = Number(r.kgPerCarton);
+    const cell = (field: RegisterField) => {
+      const c = validateCell(field, r[field]);
+      return c.ok ? c.value : undefined;
+    };
     const info: ProductInfo = {
+      name: text(r.name, 120),
+      cartonCount: cell("cartonCount") as number | undefined,
+      group: cell("group") as string | undefined,
+      flexible: cell("flexible") as boolean | undefined,
+      reserve: cell("reserve") as number | undefined,
       line: LINES.includes(line as Line) ? (line as Line) : undefined,
       spec: text(r.spec, 30),
       allergen: text(r.allergen),

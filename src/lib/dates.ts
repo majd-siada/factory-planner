@@ -24,6 +24,14 @@ function toUtc(date: string): Date {
   return new Date(`${date}T00:00:00Z`);
 }
 
+/** True for a real calendar date written YYYY-MM-DD (2026-02-30 is not) in a sane range (years 2000-2100). */
+export function isValidDate(date: unknown): date is string {
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  if (date < "2000-01-01" || date > "2100-12-31") return false;
+  const d = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === date;
+}
+
 /** 0 = Sunday, 1 = Monday ... 6 = Saturday */
 export function weekdayOf(date: string): number {
   return toUtc(date).getUTCDay();
@@ -75,4 +83,17 @@ export function nextDateOnWeekday(today: string, weekday: number): string {
   let d = addDays(today, 1);
   while (weekdayOf(d) !== weekday) d = addDays(d, 1);
   return d;
+}
+
+/**
+ * Day picker (date first): the date the picker starts on = tomorrow on the factory clock.
+ * `today` is a YYYY-MM-DD string, e.g. defaultPlanDate(todayStockholm()). The planner then picks any date.
+ */
+export function defaultPlanDate(today: string): string {
+  return addDays(today, 1);
+}
+
+/** Today's date on the factory clock (Europe/Stockholm), YYYY-MM-DD. Safe to import in the browser. */
+export function todayStockholm(now: Date = new Date()): string {
+  return factoryNow(now).date;
 }

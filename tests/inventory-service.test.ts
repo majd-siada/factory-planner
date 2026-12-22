@@ -128,7 +128,7 @@ describe("GET /api/inventory and /api/projection (sample workbook)", () => {
     expect(body.items.length).toBeGreaterThan(5);
     const hummus = body.items.find((i) => i.id === "100101")!;
     expect(Object.keys(hummus).sort()).toEqual(
-      ["available", "batches", "excessDate", "inProgress", "plannedProduction", "explanation", "explanationParts", "forecast", "id", "incoming", "line", "name", "netRequirement", "nextCycleDate", "onHand", "params", "position", "productionDate", "recommended", "reserved", "shortageDate", "status", "target"].sort(),
+      ["available", "batches", "excessDate", "inProgress", "plannedProduction", "explanation", "explanationParts", "forecast", "id", "incoming", "line", "name", "netRequirement", "nextCycleDate", "onHand", "params", "position", "productionDate", "recommended", "reserve", "reserved", "shortageDate", "status", "target"].sort(),
     );
     expect(hummus.params).toMatchObject({ safety: { assumed: true } }); // the saved safety was cleared above: back to the derived default
     expect(hummus.params).toMatchObject({ batchSize: { value: 144, assumed: false }, leadTimeDays: { value: 1, assumed: false } });
@@ -187,5 +187,17 @@ describe("production completion supersedes manual production", () => {
     // other kinds and other days are unaffected
     expect((await svc.createMovement({ productId: "100104", date: day, kind: "adjustment", quantity: -1 })).status).toBe(201);
     expect((await svc.createMovement({ productId: "100104", date: "2026-12-22", kind: "production", quantity: 5 })).status).toBe(201);
+  });
+});
+
+
+describe("register cartons per pallet drive the rounding", () => {
+  it("GET /api/inventory rounds up to whole pallets of the register's cartonCount (batchSize setting cleared)", async () => {
+    await svc.updateParams({ productId: "100101", batchSize: null });
+    db.saveRegister({ "100101": { name: "Hummus Original", cartonCount: 144 } });
+    const r = await svc.inventoryResponse("2026-12-22");
+    const item = (r.body as { items: { id: string; params: { batchSize: Record<string, unknown> }; recommended: number }[] }).items.find((i) => i.id === "100101")!;
+    expect(item.params.batchSize).toEqual({ value: 144, assumed: false, source: "register" });
+    expect(item.recommended % 144).toBe(0);
   });
 });

@@ -13,6 +13,7 @@
 
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
+import type { PlanExtras } from "./register-types";
 
 export type Cell = string | number | boolean | Date | null | undefined;
 
@@ -64,7 +65,7 @@ export interface PlanItem {
 /** What the PlayPlan quantity is based on. */
 export type QuantityBasis = "suggestion" | "orders";
 
-export interface PlanResult {
+export interface PlanResult extends PlanExtras {
   lines: { line: Line; items: PlanItem[] }[];
   totalCartons: number;
   products: ProductRef[]; // every product on the sheet, in file order
@@ -350,7 +351,8 @@ export function suggestLine(product: string): Line | undefined {
   if (/(ompack|repack)/.test(p)) return 4;
   if (/(falafel|burgare|borgare|smet|ärtröra fryst)/.test(p)) return 2;
   if (/toum/.test(p)) return 1; // garlic sauce, but made on the hummus line (factory's PlayPlan)
-  if (/(sås|sauce|dressing|vinaigrette|vitlök pressad)/.test(p)) return 3;
+  if (/vitlök pressad/.test(p)) return 2; // garlic is made with the falafel (line 2)
+  if (/(sås|sauce|dressing|vinaigrette)/.test(p)) return 3;
   if (/(hummus|hum |röra|gucamole|guacamole|tapenade)/.test(p)) return 1;
   return undefined;
 }

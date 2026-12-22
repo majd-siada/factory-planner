@@ -3,7 +3,7 @@
 // Fields marked "requested" were asked of Back end and are optional until they ship.
 
 export type StockStatus = "ok" | "reorder" | "shortage" | "excess";
-export interface Param { value: number | null; assumed: boolean }
+export interface Param { value: number | null; assumed: boolean; source?: "setting" | "register" | "default" }
 export type ParamKey = "safety" | "reserve" | "minLevel" | "maxLevel" | "batchSize" | "leadTimeDays" | "capacity" | "coverageDays";
 
 export interface InventoryItem {
@@ -12,9 +12,10 @@ export interface InventoryItem {
   line: number | null;
   onHand: number;
   reserved: number;
+  reserve: number; // strategic reserve, always deducted from available
   incoming: number;
-  position: number; // onHand - reserved + incoming
-  available?: number; // requested: onHand - reserved
+  position: number; // available + incoming
+  available: number; // onHand - reserve - reserved (server-computed)
   inProgress?: number; // requested
   plannedProduction?: number; // requested
   forecast: { total: number; confirmed: number; estimated: number; days: { date: string; orders: number; source: "confirmed" | "history" }[] };

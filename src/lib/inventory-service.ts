@@ -6,10 +6,13 @@ import type { Cell } from "./planning";
 import { MOVEMENT_KINDS, PARAM_KEYS, type ExplainLang, type MovementKind, type ParamKey, type ProductParams } from "./inventory";
 import { computeInventory, type InventoryResult } from "./inventory-model";
 import { getOrderSource } from "./order-source";
+import { own } from "./products";
 
 export interface ApiResult {
   status: number;
   body: unknown;
+  /** Register writes: true if something was really saved (the routes re-plan only then). */
+  changed?: boolean;
 }
 const bad = (error: string, status = 400): ApiResult => ({ status, body: { error } });
 
@@ -35,6 +38,20 @@ export function isJsonRequest(request: Request): boolean {
   return (request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json");
 }
 
+/** Reads a JSON request body, at most `max` bytes (413 above that). A body that is not valid JSON gives `null`. */
+export async function readJsonBody(request: Request, max = 1_000_000): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
+  const tooLarge = () => ({ ok: false as const, response: Response.json({ error: "too_large" }, { status: 413 }) });
+  const declared = Number(request.headers.get("content-length") ?? 0);
+  if (declared > max) return tooLarge();
+  const text = await request.text();
+  if (text.length > max) return tooLarge();
+  try {
+    return { ok: true, body: JSON.parse(text) };
+  } catch {
+    return { ok: true, body: null };
+  }
+}
+
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 // ---------- inventory and projection ----------
@@ -58,7 +75,8 @@ export async function loadInventory(date: string, horizonDays: number, lang: Exp
     defaultCoverageDays: settings.lookaheadDays + 1,
     horizonDays,
     lang,
-    lineFor: (id) => register[id]?.line ?? null,
+    lineFor: (id) => own(register, id)?.line ?? null,
+    cartonCounts: Object.fromEntries(Object.entries(register).flatMap(([id, info]) => (info.cartonCount ? [[id, info.cartonCount]] : []))),
   });
 }
 

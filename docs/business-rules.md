@@ -61,3 +61,9 @@ Per product `p`, per date `d`, the engine will compute and explain:
 - **Plan vs recorded production:** for past days, recorded production is used; if nothing is recorded the planner's Plan counts as made (the workbook's own Saldo rule). The plan view and the inventory view use the same rule.
 - **Receipts:** only receipts inside the coverage window count in the stock position; every receipt is added to the projection on its own date.
 - **Dropped columns:** headers after a stop-word header (Order, Pris, Utpris, Kg ...) in the last day block that look like customers are reported as a `columns_dropped` problem (sheet, the stop header, up to 8 names) instead of being ignored silently.
+
+## Round 2 rules (back end)
+- **Reserve always reduces availability:** `available = on hand - strategic reserve - reserved` (can be negative); `position = available + incoming`. The target, net requirement, recommendation, status and projection all start from the position. Example: reserve 1000, on hand 700, orders 4000 -> available -300, net requirement 4300 (before batch rounding). The reserve is editable per product (register page and `PUT /api/product-params`).
+- **Pallet rounding (rule-based, in cartons):** `cartonCount` = cartons per pallet (register field). The required quantity is rounded UP to whole pallets of that size, e.g. 4300 -> 4320 = 30 pallets x 144. If `cartonCount` is empty, the data-derived batch size is used and flagged "assumed, confirm". An explicit `batchSize` in product_params overrides both. Capacity still caps in whole pallets.
+- **Day picker is date first:** the plan is for a date (default tomorrow, Stockholm); the weekday is derived from it.
+- **Falafel group defaults (assumed, editable):** pack 2x2 (e.g. 2kgx2) = Large, every other falafel = Small. Hummus: <=200 g Small, >=275 g Medium/Large, 10 kg flexible. Vitlök Pressad line 2, Toum line 1.

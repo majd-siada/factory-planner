@@ -205,7 +205,7 @@ describe("suggestLine (follows the file's groups)", () => {
     ["Sevan Falafel Fryst Gråärta 2kgx2", 2],
     ["Sevan Burgare Vego Fryst 18x90g", 2],
     ["Arket Ärtröra Fryst EKO 1kgx6", 2],
-    ["Sevan Vitlök Pressad Färsk 1kgx2", 3],
+    ["Sevan Vitlök Pressad Färsk 1kgx2", 2],
     ["Fafas Ambasås 1kgX6", 3],
     ["Ompackning Oliver 1kg", 4],
     ["Something else", undefined],

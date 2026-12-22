@@ -43,6 +43,9 @@ function open(): Database.Database {
       lead_time_days REAL, capacity REAL, coverage_days REAL, reserve REAL
     );
   `);
+  // Databases made before the strategic reserve existed: CREATE TABLE IF NOT EXISTS does not add the column.
+  const paramColumns = db.prepare("PRAGMA table_info(product_params)").all() as { name: string }[];
+  if (!paramColumns.some((c) => c.name === "reserve")) db.exec("ALTER TABLE product_params ADD COLUMN reserve REAL");
   // One-time move from the old table that held only the line per product.
   const old = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='product_lines'").get();
   if (old) {
@@ -116,15 +119,31 @@ export interface PlanRun {
   result: PlanResult | null;
 }
 
+/** A manual run within this many ms of the previous manual run for the same plan date replaces it (a burst of register edits stores one plan). */
+const COALESCE_MS = 60_000;
+
 export function insertPlanRun(run: Omit<PlanRun, "id">): number {
+  if (run.trigger === "manual") {
+    const last = db().prepare("SELECT id, created_at, plan_date, trigger FROM plan_runs ORDER BY id DESC LIMIT 1").get() as { id: number; created_at: string; plan_date: string; trigger: string } | undefined;
+    if (last && last.trigger === "manual" && last.plan_date === run.planDate && Date.parse(run.createdAt) - Date.parse(last.created_at) < COALESCE_MS && Date.parse(run.createdAt) >= Date.parse(last.created_at)) {
+      db()
+        .prepare("UPDATE plan_runs SET created_at = ?, status = ?, error = ?, source_label = ?, source_version = ?, result_json = ? WHERE id = ?")
+        .run(run.createdAt, run.status, run.error, run.sourceLabel, run.sourceVersion, run.result ? JSON.stringify(run.result) : null, last.id);
+      return last.id;
+    }
+  }
   const info = db()
     .prepare(
       `INSERT INTO plan_runs (created_at, plan_date, trigger, status, error, source_label, source_version, result_json)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(run.createdAt, run.planDate, run.trigger, run.status, run.error, run.sourceLabel, run.sourceVersion, run.result ? JSON.stringify(run.result) : null);
+  // keep the table small: only the latest runs are ever read
+  db().prepare("DELETE FROM plan_runs WHERE id <= ?").run(Number(info.lastInsertRowid) - MAX_PLAN_RUNS);
   return Number(info.lastInsertRowid);
 }
+
+const MAX_PLAN_RUNS = 300;
 
 export function latestPlanRun(): PlanRun | null {
   const r = db().prepare("SELECT * FROM plan_runs ORDER BY id DESC LIMIT 1").get() as Record<string, unknown> | undefined;
@@ -223,4 +242,23 @@ export function saveParams(productId: string, changes: Partial<ProductParams>): 
     )
     .run({ id: productId, ...next });
   return next;
+}
+
+// ---- production group override (the planner's manual pick for line 1 / 2) ----
+// Stored per plan date ("YYYY-MM-DD|Group"), so a pick made for one day never leaks into the next day's plan.
+export function getGroupOverrides(planDate: string): { 1?: string; 2?: string } {
+  const out: { 1?: string; 2?: string } = {};
+  for (const line of [1, 2] as const) {
+    const row = db().prepare("SELECT value FROM settings WHERE key = ?").get(`groupOverride${line}`) as { value: string } | undefined;
+    const [date, ...group] = (row?.value ?? "").split("|");
+    if (date === planDate && group.join("|") !== "") out[line] = group.join("|");
+  }
+  return out;
+}
+
+/** group = null (or empty) goes back to automatic. */
+export function saveGroupOverride(line: 1 | 2, planDate: string, group: string | null): void {
+  const key = `groupOverride${line}`;
+  if (!group || group.trim() === "") db().prepare("DELETE FROM settings WHERE key = ?").run(key);
+  else db().prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, `${planDate}|${group.trim().slice(0, 60)}`);
 }

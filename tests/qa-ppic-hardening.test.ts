@@ -110,7 +110,7 @@ describe("cross-site refusal and body caps on the upload routes", () => {
     expect((await trial({ "sec-fetch-site": "same-origin" })).status).toBe(200);
   });
   it("cross-site, same-site (another subdomain) and foreign Origin are refused with 403 cross_site, before any work", async () => {
-    for (const h of [{ "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-site" }, { origin: "https://evil.example" }, { origin: "http://localhost.evil.example" }, { origin: "null" }]) {
+    for (const h of [{ "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-site" }, { origin: "https://evil.example" }, { origin: "http://localhost.evil.example" }, { origin: "null" }] as Record<string, string>[]) {
       for (const call of [kpi, trial]) {
         const r = await call(h);
         expect([r.status, ((await r.json()) as { error: string }).error], JSON.stringify(h)).toEqual([403, "cross_site"]);

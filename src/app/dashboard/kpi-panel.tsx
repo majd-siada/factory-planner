@@ -1,0 +1,179 @@
+"use client";
+// PPIC key figures. The browser sends the order file (trial) or nothing (normal mode: the server
+// reads its configured order source) with the filters and the saved settings to POST /api/kpi and
+// shows the answer. No figure is calculated here; each carries the server's explanation.
+import { useState } from "react";
+import type { TrialLabels } from "@/lib/i18n";
+import { LINE_IDS, type KpiResult, type LineId } from "@/lib/settings-types";
+import { readSettings } from "../settings-store";
+import { readTrialRegister } from "../register/trial-register";
+
+type Props = { tr: TrialLabels; lang: string; trial: boolean; defaultFrom: string; defaultTo: string };
+
+export function KpiPanel({ tr, lang, trial, defaultFrom, defaultTo }: Props) {
+  const [from, setFrom] = useState(defaultFrom);
+  const [to, setTo] = useState(defaultTo);
+  const [line, setLine] = useState<"" | LineId>("");
+  const [kpi, setKpi] = useState<KpiResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = new FormData();
+    const file = (form.elements.namedItem("kpifile") as HTMLInputElement | null)?.files?.[0];
+    if (trial) {
+      if (!file) { setError(tr.kpiNoFile); return; }
+      data.set("file", file);
+      data.set("register", JSON.stringify(readTrialRegister()));
+    }
+    data.set("from", from); data.set("to", to); data.set("lang", lang);
+    if (line) data.set("line", String(line));
+    data.set("settings", JSON.stringify(readSettings()));
+    setBusy(true); setError(null);
+    try {
+      const res = await fetch("/api/kpi", { method: "POST", body: data });
+      if (!res.ok) { setError(tr.uploadErrors.unreadable); setKpi(null); return; }
+      setKpi((await res.json()) as KpiResult);
+    } catch {
+      setError(tr.uploadErrors.unreadable);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="kpi">
+      <h2 id="kpi">{tr.kpiTitle}</h2>
+      <p className="muted small">{tr.kpiIntro}</p>
+      <form onSubmit={load} className="adj-form">
+        {trial && <label>{tr.orderFileLabel}<input type="file" name="kpifile" accept=".xlsx" /></label>}
+        <label>{tr.kpiFrom}<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} required /></label>
+        <label>{tr.kpiTo}<input type="date" value={to} onChange={(e) => setTo(e.target.value)} required /></label>
+        <label>
+          {tr.kpiLine}
+          <select value={line} onChange={(e) => setLine(e.target.value === "" ? "" : (Number(e.target.value) as LineId))}>
+            <option value="">{tr.kpiAllLines}</option>
+            {LINE_IDS.map((l) => <option key={l} value={l}>{l} – {tr.lineNames[l]}</option>)}
+          </select>
+        </label>
+        <button type="submit" disabled={busy} aria-busy={busy}>{busy ? tr.working : tr.kpiUpload}</button>
+      </form>
+      {error && <div className="alert error" role="alert">{error}</div>}
+      {kpi && <KpiResults kpi={kpi} tr={tr} />}
+    </section>
+  );
+}
+
+const Why = ({ text, tr }: { text: string; tr: TrialLabels }) => (
+  <details className="why-panel"><summary>{tr.kpiWhy}</summary><p className="small">{text}</p></details>
+);
+const pct = (v: number | null) => (v === null ? "–" : `${Math.round(v * 10) / 10} %`);
+
+function ByTable({ title, data, tr, fmt = (v: number) => String(v) }: { title: string; data: Record<string, number>; tr: TrialLabels; fmt?: (v: number) => string }) {
+  const rows = Object.entries(data).sort(([a], [b]) => a.localeCompare(b));
+  if (rows.length === 0) return null;
+  return (
+    <div className="table-scroll">
+      <table>
+        <caption className="sr-only">{title}</caption>
+        <thead><tr><th scope="col">{title}</th><th scope="col" className="num">{tr.kpiTotal}</th></tr></thead>
+        <tbody>{rows.map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td className="num plain">{fmt(v)}</td></tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+
+function KpiResults({ kpi, tr }: { kpi: KpiResult; tr: TrialLabels }) {
+  const lineName = (k: string) => (tr.lineNames[Number(k)] ? `${k} – ${tr.lineNames[Number(k)]}` : k);
+  const byLine = (d: Record<string, number>) => Object.fromEntries(Object.entries(d).map(([k, v]) => [lineName(k), v]));
+  return (
+    <div className="kpi-results">
+      <dl className="stat-grid">
+        <div className="stat"><dt>{tr.kpiShortages}</dt><dd>{kpi.shortages.count}</dd></div>
+        <div className="stat"><dt>{tr.kpiExcess}</dt><dd>{kpi.excessDays.count}</dd></div>
+        <div className="stat"><dt>{tr.kpiNotProduced}</dt><dd>{kpi.notProducedCartons.total}</dd></div>
+        <div className="stat"><dt>{tr.kpiAccuracy}</dt><dd>{pct(kpi.forecastAccuracy.wape === null ? null : 100 - kpi.forecastAccuracy.wape)}</dd></div>
+        <div className="stat"><dt>{tr.kpiPlanMatch}</dt><dd>{pct(kpi.planMatchPct.overall)}</dd></div>
+      </dl>
+
+      <h3>{tr.kpiShortages}</h3>
+      <Why text={kpi.shortages.explanation} tr={tr} />
+      <div className="group-grid">
+        <ByTable title={tr.kpiByLine} data={byLine(kpi.shortages.byLine)} tr={tr} />
+        <ByTable title={tr.kpiByWeek} data={kpi.shortages.byWeek} tr={tr} />
+      </div>
+      {kpi.shortages.rows.length === 0 ? <p className="muted">{tr.kpiNoData}</p> : (
+        <div className="table-scroll">
+          <table>
+            <thead><tr><th scope="col">{tr.kpiDate}</th><th scope="col">{tr.product}</th><th scope="col">{tr.line}</th><th scope="col" className="num">{tr.kpiUnmet}</th></tr></thead>
+            <tbody>{kpi.shortages.rows.slice(0, 200).map((r, i) => <tr key={i}><td>{r.date}</td><td>{r.productId}</td><td>{r.line ?? "–"}</td><td className="num plain negative">{r.unmet}</td></tr>)}</tbody>
+          </table>
+        </div>
+      )}
+
+      <h3>{tr.kpiExcess}</h3>
+      <Why text={kpi.excessDays.explanation} tr={tr} />
+      <div className="group-grid">
+        <ByTable title={tr.kpiByLine} data={byLine(kpi.excessDays.byLine)} tr={tr} />
+        <ByTable title={tr.kpiByWeek} data={kpi.excessDays.byWeek} tr={tr} />
+      </div>
+
+      <h3>{tr.kpiNotProduced}</h3>
+      <Why text={kpi.notProducedCartons.explanation} tr={tr} />
+      <div className="group-grid">
+        <ByTable title={tr.kpiByLine} data={byLine(kpi.notProducedCartons.byLine)} tr={tr} />
+        <ByTable title={tr.kpiByWeek} data={kpi.notProducedCartons.byWeek} tr={tr} />
+      </div>
+
+      <h3>{tr.kpiPlannedVsRequired}</h3>
+      <Why text={kpi.plannedVsRequired.explanation} tr={tr} />
+      <div className="group-grid">
+        {([["byWeek", tr.kpiByWeek], ["byLine", tr.kpiByLine]] as const).map(([k, title]) => {
+          const rows = Object.entries(kpi.plannedVsRequired[k]);
+          return rows.length === 0 ? null : (
+            <div className="table-scroll" key={k}>
+              <table>
+                <caption className="sr-only">{title}</caption>
+                <thead><tr><th scope="col">{title}</th><th scope="col" className="num">{tr.kpiPlanned}</th><th scope="col" className="num">{tr.kpiRequired}</th></tr></thead>
+                <tbody>{rows.map(([key, v]) => <tr key={key}><th scope="row">{k === "byLine" ? lineName(key) : key}</th><td className="num plain">{v.planned}</td><td className="num plain">{v.required}</td></tr>)}</tbody>
+              </table>
+            </div>
+          );
+        })}
+      </div>
+
+      <h3>{tr.kpiUtilisation}</h3>
+      <Why text={kpi.utilisation.explanation} tr={tr} />
+      <div className="table-scroll">
+        <table>
+          <thead><tr><th scope="col">{tr.line}</th><th scope="col" className="num">{tr.kpiPallets}</th><th scope="col" className="num">{tr.kpiCapacity}</th><th scope="col" className="num">{tr.kpiShare}</th></tr></thead>
+          <tbody>
+            {Object.entries(kpi.utilisation.byLine).map(([k, v]) => (
+              <tr key={k}>
+                <th scope="row">{lineName(k)}</th><td className="num plain">{v.pallets}</td>
+                <td className="num plain">{v.capacityPallets ?? <span className="badge assumed">{tr.kpiCapMissing}</span>}</td>
+                <td className="num plain">{pct(v.pct)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <h3>{tr.kpiAccuracy}</h3>
+      <Why text={kpi.forecastAccuracy.explanation} tr={tr} />
+      <div className="group-grid">
+        <ByTable title={tr.kpiByLine} data={byLine(kpi.forecastAccuracy.byLine)} tr={tr} fmt={(v) => `${v} %`} />
+        <ByTable title={tr.kpiByWeek} data={kpi.forecastAccuracy.byWeek} tr={tr} fmt={(v) => `${v} %`} />
+      </div>
+
+      <h3>{tr.kpiPlanMatch}</h3>
+      <Why text={kpi.planMatchPct.explanation} tr={tr} />
+      <div className="group-grid">
+        <ByTable title={tr.kpiByLine} data={byLine(kpi.planMatchPct.byLine)} tr={tr} fmt={(v) => `${v} %`} />
+        <ByTable title={tr.kpiByWeek} data={kpi.planMatchPct.byWeek} tr={tr} fmt={(v) => `${v} %`} />
+      </div>
+    </div>
+  );
+}

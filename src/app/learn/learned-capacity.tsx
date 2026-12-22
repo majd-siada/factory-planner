@@ -33,7 +33,7 @@ export function LearnedCapacity({ tr, lang }: { tr: TrialLabels; lang: Lang }) {
               <tr key={l.line}>
                 <th scope="row">{lineName(l.line)}</th>
                 <td className="num">{fmt(l.typicalCartonsPerDay)} / {fmt(l.maxCartonsPerDay)}</td>
-                <td className="num">{l.typicalPalletsPerShift !== undefined ? `${fmt(l.typicalPalletsPerShift)} / ${fmt(l.maxPalletsPerShift ?? 0)}` : "–"}</td>
+                <td className="num">{l.typicalPalletsPerShift !== undefined ? `${fmt(l.typicalPalletsPerShift)} / ${fmt(l.maxPalletsPerShift ?? 0)}` : l.perShift ? `${fmt(l.perShift.typical)} / ${fmt(l.perShift.max)} ${tr.cartons.toLowerCase()}` : "–"}</td>
                 <td className="num">{pct(l.shareTwoShiftDays)}</td>
                 <td><LearnedValue l={l.palletsPerShift} tr={tr} name={lineName(l.line)} fieldLabel={c.sugPallets} onAccept={() => acceptValue({ kind: "line", line: l.line, field: "palletsPerShift" })} /></td>
                 <td><LearnedValue l={l.shiftsDefault} tr={tr} name={lineName(l.line)} fieldLabel={c.sugShifts} show={(v) => fill(tr.lhShiftsValue, { n: v })} onAccept={() => acceptValue({ kind: "line", line: l.line, field: "shiftsDefault" })} /></td>

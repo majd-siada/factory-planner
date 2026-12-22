@@ -94,7 +94,7 @@ function KpiResults({ kpi, tr }: { kpi: KpiResult; tr: TrialLabels }) {
         <div className="stat"><dt>{tr.kpiShortages}</dt><dd>{kpi.shortages.count}</dd></div>
         <div className="stat"><dt>{tr.kpiExcess}</dt><dd>{kpi.excessDays.count}</dd></div>
         <div className="stat"><dt>{tr.kpiNotProduced}</dt><dd>{kpi.notProducedCartons.total}</dd></div>
-        <div className="stat"><dt>{tr.kpiAccuracy}</dt><dd>{pct(kpi.forecastAccuracy.wape === null ? null : 100 - kpi.forecastAccuracy.wape)}</dd></div>
+        <div className="stat"><dt>{tr.kpiAccuracy}</dt><dd>{pct(kpi.forecastAccuracy.wape)}</dd></div>
         <div className="stat"><dt>{tr.kpiPlanMatch}</dt><dd>{pct(kpi.planMatchPct.overall)}</dd></div>
       </dl>
 

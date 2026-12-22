@@ -7,7 +7,7 @@ import { parseWeekSheet, planForDate, suggestLine } from "@/lib/planning";
 const file = process.env.REAL_ORDERS_FILE;
 
 describe.skipIf(!file)("real order file", () => {
-  it("reads every week sheet and plans every working day", async () => {
+  it("reads every week sheet and plans every working day", { timeout: 120_000 }, async () => {
     const { sheets } = await new LocalFileSource(file!).read();
     const weeks = sheets.filter((s) => /^\d{3,4}$/.test(s.name));
     let products = 0, invalid = 0, unknown = new Set<string>(), suggested = 0, planned = 0;

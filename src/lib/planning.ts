@@ -14,6 +14,7 @@
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
 import { computeInventory } from "./inventory-model";
+import { explainFill } from "./capacity";
 import { HINKAR_LINE, isHinkarName } from "./lines";
 import { explain, type Movement, type ProductParams } from "./inventory";
 import type { PlanExtras } from "./register-types";
@@ -96,6 +97,8 @@ export interface PlanItem {
   capped?: boolean; // production was capped by capacity
   /** First date the projected stock goes below zero if nothing more is made (null = none in the horizon). Used to order work by urgency. */
   shortageDate?: string | null;
+  /** true = the planner explicitly added this product from the fill suggestions (a shiftMoves entry for it): one whole pallet. */
+  addedFromSuggestion?: boolean;
   /** Set to "orders" when `quantity` is the day's orders (setting) instead of the calculated production. */
   quantityBasis?: QuantityBasis;
   /** Labels of the manual forecast adjustments that changed this product's forecast, e.g. "+20% promotion". */
@@ -424,6 +427,7 @@ export function planForDateDetailed(
  * pallet-aware text; old stored runs fall back to the old text.
  */
 export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en" | "sv" = "en"): string {
+  if (item.addedFromSuggestion) return explainFill(item, lang);
   if (item.netRequirement === undefined || item.rounded === undefined) return explainSuggestion(item, lookaheadDays, lang);
   // With the "orders" basis the PlayPlan quantity is the day's orders, not the calculated production.
   const ordersBasis = item.quantityBasis === "orders";

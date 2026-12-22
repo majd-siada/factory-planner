@@ -119,6 +119,8 @@ export interface LineShifts {
   /** SUGGESTIONS to use spare capacity (never added silently). */
   fillSuggestions: PlanItem[];
   allergenOrder: AllergenOrder;
+  /** Article numbers on this line whose pallet size is NOT in the register (the assumed fallback was used): flag "assumed, confirm" and link to the register. */
+  assumedPallets: string[];
   /** Plain-language capacity line, e.g. "Day 18 of 20 pallets; evening 6 of 20; spare 14" (sv/en). */
   explanation?: string;
 }

@@ -42,7 +42,7 @@ describe("POST /api/kpi", () => {
     for (const row of body.utilisation.byDate.filter((x) => x.line === 1)) expect(row.capacityPallets).toBe(5);
   });
   it("validates: 400 for bad input, 422 for invalid settings or register", async () => {
-    expect((await post({ from: "2026-12-14", to: "2026-12-20" })).status).toBe(400);
+    expect((await post({ from: "2026-12-14", to: "2026-12-20" })).status).toBe(200); // normal mode without a file: the configured source
     expect((await post({ file: sample(), from: "x", to: "y" })).status).toBe(400);
     expect((await post({ file: new File(["x"], "a.txt"), from: "2026-12-14", to: "2026-12-20" })).status).toBe(400);
     expect((await post({ file: new File(["not an xlsx"], "a.xlsx"), from: "2026-12-14", to: "2026-12-20" })).status).toBe(400);
@@ -67,6 +67,20 @@ describe("GET /api/kpi (normal mode: the configured order source)", () => {
     process.env.TRIAL_MODE = "1";
     try {
       expect((await route.GET(new Request("http://x/api/kpi?from=2026-12-14&to=2026-12-27"))).status).toBe(404);
+    } finally {
+      delete process.env.TRIAL_MODE;
+    }
+  });
+});
+
+describe("POST /api/kpi without a file", () => {
+  it("normal mode reads the configured source (and the stored register); the trial needs a file", async () => {
+    const r = await post({ from: "2026-12-14", to: "2026-12-27", line: "1", lang: "sv" });
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { shortages: { explanation: string } }).shortages.explanation).toContain("produkt-dagar");
+    process.env.TRIAL_MODE = "1";
+    try {
+      expect((await post({ from: "2026-12-14", to: "2026-12-27" })).status).toBe(400);
     } finally {
       delete process.env.TRIAL_MODE;
     }

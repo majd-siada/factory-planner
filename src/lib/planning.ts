@@ -17,7 +17,7 @@ import { computeInventory } from "./inventory-model";
 import { HINKAR_LINE, isHinkarName } from "./lines";
 import { explain, type Movement, type ProductParams } from "./inventory";
 import type { PlanExtras } from "./register-types";
-import type { PlanPpicExtras } from "./settings-types";
+import type { Adjustment, PlanPpicExtras } from "./settings-types";
 
 export type Cell = string | number | boolean | Date | null | undefined;
 
@@ -96,6 +96,8 @@ export interface PlanItem {
   capped?: boolean; // production was capped by capacity
   /** Set to "orders" when `quantity` is the day's orders (setting) instead of the calculated production. */
   quantityBasis?: QuantityBasis;
+  /** Labels of the manual forecast adjustments that changed this product's forecast, e.g. "+20% promotion". */
+  adjustments?: string[];
 }
 
 /** What the PlayPlan quantity is based on. */
@@ -261,6 +263,8 @@ export interface PlanInventoryData {
   params?: Record<string, ProductParams>;
   /** The register's cartons per pallet by article number: production is rounded UP to whole pallets of this size. */
   cartonCounts?: Record<string, number>;
+  /** Manual forecast adjustments (the browser's settings): the same ones the inventory view uses. */
+  adjustments?: Adjustment[];
 }
 
 /**
@@ -291,6 +295,8 @@ export function planForDate(
     problems.push({ kind: "day_missing", sheet: sheet.name, day: weekday });
   }
 
+  const lineOf = new Map(parsed.products.map((p) => [p.id, infoFor(p).line ?? null]));
+  const infoByProduct = (id: string) => lineOf.get(id) ?? null;
   const calc = computeInventory({
     sheets,
     date: planDate,
@@ -299,11 +305,14 @@ export function planForDate(
     defaultCoverageDays: lookaheadDays + 1,
     horizonDays: 1,
     cartonCounts: inventory.cartonCounts,
+    adjustments: inventory.adjustments,
+    lineFor: (id) => infoByProduct(id),
     lang: "en",
   });
   const byId = new Map(calc.items.map((i) => [i.id, i]));
 
   const lines = LINES.map((line) => ({ line, items: [] as PlanItem[] }));
+  const adjustmentsApplied: { adjustmentId: string; productId: string; label: string }[] = [];
   const seen = new Set<string>(); // an article number twice on one sheet is planned once
   for (const p of parsed.products) {
     const inv = byId.get(p.id);
@@ -352,9 +361,11 @@ export function planForDate(
       forecastEstimated: inv.forecast.estimated,
       coverageDays: inv.forecast.days.length,
       capped: inv.capped,
+      ...(inv.adjustmentsApplied.length > 0 ? { adjustments: inv.adjustmentsApplied.map((a) => a.label) } : {}),
       ...(quantityBasis === "orders" ? { quantityBasis } : {}),
     };
     if (quantityBasis === "orders") item.explanation = explainPlanItem(item, lookaheadDays, "en");
+    for (const a of inv.adjustmentsApplied) adjustmentsApplied.push({ adjustmentId: a.adjustmentId, productId: p.id, label: a.label });
     lines[info.line - 1].items.push(item);
   }
 
@@ -365,6 +376,7 @@ export function planForDate(
     lookaheadDays,
     quantityBasis,
     problems,
+    ...(adjustmentsApplied.length > 0 ? { adjustmentsApplied } : {}),
   };
 }
 
@@ -395,6 +407,7 @@ export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en
       recommended: item.rounded,
       batchSize: item.palletSize ?? 1,
       capped: item.capped ?? false,
+      adjustments: item.adjustments,
     },
     lang,
   );

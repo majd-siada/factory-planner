@@ -16,8 +16,8 @@ const kinds = (t: string[]) => parseWeekSheet("652", sheet(t)).problems.map((p) 
 
 describe("no false columns_dropped for the trailing block", () => {
   it("'Order' then price / sum columns: no warning", () => expect(kinds(["Order", "Pris", "Summa"])).toEqual([]));
-  it.fails("'Order', 'Order total', price, sum: no warning (the total column is not a customer)", () => expect(kinds(["Order", "Order total", "Pris", "Summa"])).toEqual([]));
-  it.fails("'Order total' alone and in English / Swedish spellings", () => {
+  it("'Order', 'Order total', price, sum: no warning (the total column is not a customer)", () => expect(kinds(["Order", "Order total", "Pris", "Summa"])).toEqual([]));
+  it("'Order total' alone and in English / Swedish spellings", () => {
     for (const h of ["Order total", "Order totalt", "Total order", "Totalt"]) expect(kinds(["Order", h, "Pris"]), h).toEqual([]);
   });
   it("a real customer column after 'Order' still warns", () => expect(kinds(["Order", "Kund 3"])).toContain("columns_dropped"));

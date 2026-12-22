@@ -32,7 +32,7 @@ export async function POST(request: Request) {
 
   let run;
   try {
-    run = await planFromUpload(file instanceof File ? file : null, String(form.get("date") ?? ""), String(form.get("lookahead") ?? ""), new Date(), String(form.get("register") ?? ""), String(form.get("basis") ?? ""), groupOverridesFrom(form), typeof form.get("settings") === "string" ? String(form.get("settings")) : null);
+    run = await planFromUpload(file instanceof File ? file : null, String(form.get("date") ?? ""), String(form.get("lookahead") ?? ""), new Date(), String(form.get("register") ?? ""), String(form.get("basis") ?? ""), groupOverridesFrom(form), typeof form.get("settings") === "string" ? String(form.get("settings")) : null, typeof form.get("columnMap") === "string" ? String(form.get("columnMap")) : null);
   } catch (err) {
     if (err instanceof SettingsInvalidError) return Response.json({ errors: err.errors }, { status: 422 });
     if (err instanceof RegisterInvalidError) return Response.json({ errors: err.errors }, { status: 422 });

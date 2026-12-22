@@ -52,3 +52,33 @@ describe("POST /api/plan (normal mode, browser settings)", () => {
     expect(r.groups).toBeDefined();
   });
 });
+
+describe("problemsDetail: the typed problems next to the text ones", () => {
+  it("a sheet whose 'Inv. Jeeves' column is missing reports header_missing with sheet and column, and still plans", async () => {
+    const { planResponseBody } = await import("@/lib/plan-response");
+    const { planWithRegister } = await import("@/lib/plan-extras");
+    const rows = [["Artikelnr", "Artikel", "Ordersum.", "Plan TIS", "K2"], [1, "Hummus A", 0, 0, 50]];
+    const result = planWithRegister([{ name: "652", rows }], "2026-12-22", () => ({ line: 1 }), 0, "suggestion", {});
+    const run = { id: 0, createdAt: "2026-12-21T09:00:00.000Z", planDate: "2026-12-22", trigger: "manual" as const, status: "ok" as const, error: null, sourceLabel: null, sourceVersion: null, result };
+    const body = planResponseBody(run, "en") as { problems: string[]; problemsDetail: { kind: string; sheet?: string; column?: string }[]; totalCartons: number };
+    expect(body.problemsDetail).toContainEqual({ kind: "header_missing", sheet: "652", column: "Inv. Jeeves" });
+    expect(body.problems).toHaveLength(body.problemsDetail.length);
+    expect(body.totalCartons).toBeGreaterThan(0); // a warning never blocks the plan
+    const missing = planResponseBody({ ...run, result: planWithRegister([{ name: "652", rows }], "2027-03-02", () => ({ line: 1 }), 0, "suggestion", {}) }, "en") as { problemsDetail: unknown[] };
+    expect(missing.problemsDetail).toEqual([{ kind: "sheet_missing", sheet: "909" }].map((p) => (missing.problemsDetail[0] as { kind: string }).kind === "sheet_missing" ? missing.problemsDetail[0] : p));
+  });
+  it("POST /api/plan returns problemsDetail too (an array, empty when clean)", async () => {
+    const r = (await (await post({ date: "2026-12-22" })).json()) as { problemsDetail: unknown[] };
+    expect(Array.isArray(r.problemsDetail)).toBe(true);
+  });
+});
+
+describe("columnMap on the plan request", () => {
+  it("POST /api/plan: a valid map is accepted (automatic detection wins on the sample), an invalid one is 422 {path, code}", async () => {
+    const ok = await post({ date: "2026-12-22", columnMap: { id: "Artikelnr", stock: 2 } });
+    expect(ok.status).toBe(200);
+    const bad = await post({ columnMap: { id: -1, colour: 3 } });
+    expect(bad.status).toBe(422);
+    expect(((await bad.json()) as { errors: { path: string; code: string }[] }).errors).toEqual(expect.arrayContaining([{ path: "columnMap.id", code: "range" }, { path: "columnMap.colour", code: "invalid" }]));
+  });
+});

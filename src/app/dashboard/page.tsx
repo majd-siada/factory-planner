@@ -3,12 +3,20 @@ import { t } from "@/lib/i18n";
 import { loadDashboard } from "@/lib/inventory-source";
 import type { InventoryItem, ParamKey } from "@/lib/inventory-types";
 import { ProjectionChart } from "./projection-chart";
+import { KpiPanel } from "./kpi-panel";
+import { isTrialMode } from "@/lib/mode";
+import { addDays, factoryNow } from "@/lib/dates";
+import { trialLabels } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const lang = await getLang();
   const tr = t(lang);
+  const today = factoryNow().date;
+  const kpi = <KpiPanel tr={trialLabels(lang)} lang={lang} trial={isTrialMode()} defaultFrom={addDays(today, -90)} defaultTo={today} />;
+  // The trial has no database, so only the key figures (from an uploaded file) are available there.
+  if (isTrialMode()) return (<><h1>{tr.dashTitle}</h1>{kpi}</>);
   const data = await loadDashboard(lang);
   if (!data.ok) {
     return (
@@ -46,6 +54,13 @@ export default async function DashboardPage() {
       <p className="small muted">
         {tr.dBreakdown(item.onHand, item.reserve, item.reserved, item.available, item.incoming, item.position)}
       </p>
+      {item.params.batchSize?.value != null && (
+        <p className="small muted">
+          {tr.palletSizeLabel}: {item.params.batchSize.value}{" "}
+          {item.params.batchSize.assumed && <span className="badge assumed" title={tr.dAssumedHelp}>{tr.dAssumed}</span>}{" "}
+          <a href={`/register#row-${item.id}`}>{tr.palletSizeEdit}</a>
+        </p>
+      )}
       <p>{item.explanation}</p>
       {assumedOf(item).length > 0 && (
         <p className="small muted">
@@ -109,6 +124,8 @@ export default async function DashboardPage() {
           labels={{ title: tr.dProjection, description: tr.dProjectionDesc(projection.days), projected: tr.dProjected, date: tr.dDate, target: tr.dTarget }}
         />
       </section>
+
+      {kpi}
 
       <section className="card" aria-labelledby="all">
         <h2 id="all">{tr.dAllProducts}</h2>

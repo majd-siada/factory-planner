@@ -4,6 +4,7 @@ import { getLang } from "@/lib/lang";
 import { isTrialMode } from "@/lib/mode";
 import { registerGet } from "@/lib/register-service";
 import type { RegisterResponse } from "@/lib/register-types";
+import { SettingsIo } from "../settings-io";
 import { ServerRegister } from "./server-register";
 import { TrialRegister } from "./trial-register";
 
@@ -20,6 +21,7 @@ export default async function RegisterPage() {
       <>
         <h1>{tr.regTitle}</h1>
         <p className="muted small">{tr.registerLocalNote}</p>
+        <SettingsIo tr={labels} />
         <TrialRegister tr={labels} />
       </>
     );
@@ -30,6 +32,7 @@ export default async function RegisterPage() {
   return (
     <>
       <h1>{tr.regTitle}</h1>
+      <SettingsIo tr={labels} />
       <ServerRegister rows={rows} tr={labels} />
     </>
   );

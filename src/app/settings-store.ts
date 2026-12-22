@@ -1,0 +1,59 @@
+"use client";
+// The browser keeps the PPIC settings (capacity, forecast adjustments, shift moves, allergen order)
+// in localStorage. The server never stores them: they are sent with each plan/KPI request and
+// validated there (POST /api/settings/validate, sanitizeSettings).
+import { useSyncExternalStore } from "react";
+import { DEFAULT_SETTINGS, LINE_IDS, type AppSettings, type LineCapacity, type LineId } from "@/lib/settings-types";
+
+export const SETTINGS_KEY = "planner.settings.v1";
+const listeners = new Set<() => void>();
+let cache: { raw: string | null; value: AppSettings } | null = null;
+
+/** Fill in anything missing so the UI never meets undefined; values are validated by the server. */
+export function normalizeSettings(input: unknown): AppSettings {
+  const o = (input && typeof input === "object" ? input : {}) as Partial<AppSettings>;
+  const lines = {} as Record<LineId, LineCapacity>;
+  for (const id of LINE_IDS) {
+    const src = (o.capacity?.lines as Partial<Record<LineId, Partial<LineCapacity>>> | undefined)?.[id] ?? {};
+    const def = DEFAULT_SETTINGS.capacity.lines[id];
+    lines[id] = {
+      shifts: src.shifts === 1 || src.shifts === 2 ? src.shifts : def.shifts,
+      palletsPerShift: typeof src.palletsPerShift === "number" ? src.palletsPerShift : null,
+      shiftOverrides: src.shiftOverrides && typeof src.shiftOverrides === "object" ? src.shiftOverrides : {},
+    };
+  }
+  return {
+    capacity: { lines },
+    adjustments: Array.isArray(o.adjustments) ? o.adjustments : [],
+    shiftMoves: Array.isArray(o.shiftMoves) ? o.shiftMoves : [],
+    allergenOrderOverrides: Array.isArray(o.allergenOrderOverrides) ? o.allergenOrderOverrides : [],
+  };
+}
+
+function read(): AppSettings {
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(SETTINGS_KEY); } catch { /* storage blocked */ }
+  if (cache && cache.raw === raw) return cache.value;
+  let value = normalizeSettings(undefined);
+  try { if (raw) value = normalizeSettings(JSON.parse(raw)); } catch { /* unreadable: defaults */ }
+  cache = { raw, value };
+  return value;
+}
+
+export function readSettings(): AppSettings { return read(); }
+
+export function writeSettings(next: AppSettings) {
+  const raw = JSON.stringify(next);
+  try { localStorage.setItem(SETTINGS_KEY, raw); } catch { /* keep working in memory */ }
+  cache = { raw, value: next };
+  listeners.forEach((l) => l());
+}
+
+const subscribe = (cb: () => void) => { listeners.add(cb); window.addEventListener("storage", cb); return () => { listeners.delete(cb); window.removeEventListener("storage", cb); }; };
+const SERVER: AppSettings = normalizeSettings(undefined);
+
+/** Current settings; defaults during server rendering, the saved ones in the browser. */
+export function useSettings(): [AppSettings, (next: AppSettings) => void] {
+  const s = useSyncExternalStore(subscribe, read, () => SERVER);
+  return [s, writeSettings];
+}

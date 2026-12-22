@@ -171,13 +171,16 @@ export function computeKpis(
     }
   }
   const pct = (e: ByKey, a: ByKey): ByKey => Object.fromEntries(Object.keys(a).filter((k) => a[k] > 0).map((k) => [k, r1((e[k] / a[k]) * 100)]));
+  const accOf = (e: ByKey, a: ByKey): ByKey => Object.fromEntries(Object.keys(a).filter((k) => a[k] > 0).map((k) => [k, r1(Math.min(100, Math.max(0, 100 - (e[k] / a[k]) * 100)))]));
   const accuracy: KpiResult["forecastAccuracy"] = {
     byWeek: pct(acc.err, acc.act),
     byLine: pct(acc.errL, acc.actL),
     wape: acc.actAll > 0 ? r1((acc.errAll / acc.actAll) * 100) : null,
     mape: acc.mapeN > 0 ? r1((acc.mapeSum / acc.mapeN) * 100) : null,
+    accuracyPctByWeek: accOf(acc.err, acc.act),
+    accuracyPctByLine: accOf(acc.errL, acc.actL),
     accuracyPct: acc.actAll > 0 ? r1(Math.min(100, Math.max(0, 100 - (acc.errAll / acc.actAll) * 100))) : null,
-    explanation: sv ? "Prognosfel i % (WAPE): medelvärdet av samma veckodag de 4 föregående veckorna mot faktiska ordrar. Lägre är bättre." : "Forecast error in % (WAPE): the same weekday's average of the 4 weeks before against the actual orders. Lower is better.",
+    explanation: sv ? "Prognosfel i % (WAPE): medelvärdet av samma veckodag de 4 föregående veckorna mot faktiska ordrar. Lägre är bättre. Träffsäkerhet = max(0, 100 − WAPE)." : "Forecast error in % (WAPE): the same weekday's average of the 4 weeks before against the actual orders. Lower is better. Accuracy = max(0, 100 − WAPE).",
   };
 
   // ---- plan match: engine suggestion within ONE PALLET of the planner's Plan ----

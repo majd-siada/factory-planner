@@ -294,3 +294,7 @@ td.decision { display: table-cell; min-width: 150px; } td.decision > * { margin:
 @media (max-width: 480px) { .toolbar label.inline-label { display: grid; width: 100%; } .toolbar select { width: 100%; } .field-row label { width: 100%; } .field-row input, .field-row select { width: 100%; } }
 .dt td input[type="number"] { max-width: 120px; }
 .dt td .cap-fields { margin: 4px 0 0; } .dt td .cap-fields input[type="date"] { max-width: 150px; }
+.po-line { margin-bottom: 18px; }
+.po-list { list-style: none; margin: 4px 0 8px; padding: 0; }
+.po-list li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.side-card ul { margin: 6px 0; padding-left: 20px; }

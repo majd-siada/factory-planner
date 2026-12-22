@@ -3,6 +3,7 @@ import { getSettings } from "@/lib/db";
 import { t } from "@/lib/i18n";
 import { getLang } from "@/lib/lang";
 import { getOrderSource } from "@/lib/order-source";
+import { PageHeader } from "../components/PageHeader";
 import { SubmitButton } from "../submit-button";
 
 import { redirect } from "next/navigation";
@@ -19,7 +20,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <h1>{tr.navSettings}</h1>
+      <PageHeader eyebrow={tr.shellEyebrow} title={tr.navSettings} subtitle={tr.setSubtitle} />
       {saved && <p className="alert ok" role="status">{tr.saved}</p>}
       {error === "time" && <p className="alert error" role="alert">{tr.invalidTime}</p>}
       <form action={saveSettingsAction} className="card form">

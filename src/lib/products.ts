@@ -41,6 +41,7 @@ export function defaultsFromName(name: string): ProductInfo {
     unit: line === 2 ? "kg" : "dfp", // the factory's plans count falafel in kg
     kgPerCarton: spec ? kgFromSpec(spec) : undefined,
     ...hummusGroup(name, line, spec),
+    ...falafelGroup(name, line, spec),
   };
 }
 
@@ -53,6 +54,15 @@ export function unitGrams(spec: string): number | undefined {
   if (m) return Number(m[1]) * (m[2] === "kg" ? 1000 : 1);
   m = /^(\d+(?:\.\d+)?)(k?g)$/.exec(s);
   return m ? Number(m[1]) * (m[2] === "kg" ? 1000 : 1) : undefined;
+}
+
+/** ASSUMED default for falafel (line 2): pack 2x2 (e.g. "2kgx2") = "Large", every other falafel = "Small". Editable per product. */
+export const FALAFEL_LARGE = "Large";
+export const FALAFEL_SMALL = "Small";
+function falafelGroup(name: string, line: Line | undefined, spec: string | undefined): { group?: string } {
+  if (line !== 2 || !/falafel/i.test(name)) return {};
+  const m = spec ? /^(\d+(?:[.,]\d+)?)kgx(\d+)$/i.exec(spec.replace(/\s/g, "")) : null;
+  return { group: m && Number(m[1].replace(",", ".")) === 2 && Number(m[2]) === 2 ? FALAFEL_LARGE : FALAFEL_SMALL };
 }
 
 /** ASSUMED defaults for hummus (line 1): up to 200 g = "Small", 275 g and up = "Medium/Large", 10 kg and up = flexible. */

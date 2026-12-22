@@ -9,7 +9,8 @@ export interface RegisterRow {
   id: string; // article number, digits only
   /** Any text, digits allowed (e.g. "Hummus Original 275gx6"): non-empty after trim, at most 120 characters. */
   name: string;
-  cartonCount?: number; // carton count, non-negative whole number (meaning agreed with the Lead; shown as given)
+  /** Cartons per pallet (non-negative whole number). Informational for now: NOT used for batch rounding yet. */
+  cartonCount?: number;
   allergen?: string;
   /** Strategic reserve in cartons (non-negative). Stored in product_params.reserve: the dashboard and the register share it. */
   reserve?: number;

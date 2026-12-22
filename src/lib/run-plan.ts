@@ -4,6 +4,7 @@ import { addDays, factoryNow, nextWorkingDay } from "./dates";
 import { getAllParams, getGroupOverrides, getRegister, getSettings, insertPlanRun, listMovements, type PlanRun } from "./db";
 import { own, resolveInfo } from "./products";
 import { getOrderSource } from "./order-source";
+import { learnedInputs } from "./learn";
 import { cartonCountsOf } from "./inventory-model";
 import { planWithRegister } from "./plan-extras";
 import type { ColumnMap } from "./column-map";
@@ -23,7 +24,7 @@ export async function computeServerPlan(opts: { now?: Date; planDate?: string; s
   const infoFor = (p: { id: string; name: string }) => ({ ...resolveInfo(register, p.id, p.name), line: own(register, p.id)?.line });
   // The same inputs as the inventory view: recorded movements (production completions replace the planner's Plan),
   // product parameters (reserve, batch size ...) and the register's cartons per pallet.
-  const inventory = { movements: listMovements({ from: addDays(planDate, -120), to: addDays(planDate, 30) }), params: getAllParams(), cartonCounts: cartonCountsOf(register), columnMap: opts.columnMap };
+  const inventory = { movements: listMovements({ from: addDays(planDate, -120), to: addDays(planDate, 30) }), params: getAllParams(), cartonCounts: cartonCountsOf(register), learnedParams: learnedInputs(opts.settings?.learned, register).learnedParams, columnMap: opts.columnMap };
   const result = planWithRegister(workbook.sheets, planDate, infoFor, opts.lookaheadDays ?? stored.lookaheadDays, opts.quantityBasis ?? stored.quantityBasis, register, opts.groupOverrides ?? getGroupOverrides(planDate), inventory, opts.settings ?? DEFAULT_SETTINGS);
   return { id: 0, createdAt: now.toISOString(), planDate, trigger: "manual", status: "ok", error: null, sourceLabel: workbook.label, sourceVersion: workbook.version, result };
 }

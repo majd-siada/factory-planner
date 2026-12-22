@@ -251,3 +251,56 @@ describe("batch rounding: whole pallets from cartons per pallet (cartonCount)", 
     expect((await item()).params.batchSize.assumed).toBe(true);
   });
 });
+
+describe("POST /api/trial/plan: odd date inputs and falafel spec variants", () => {
+  const send = async (fields: Record<string, string>, file = true) => {
+    process.env.TRIAL_MODE = "1";
+    try {
+      const route = await import("@/app/api/trial/plan/route");
+      const form = new FormData();
+      if (file) form.set("file", new File([readFileSync("data/sample-orders.xlsx")], "sample-orders.xlsx"));
+      for (const [k, v] of Object.entries(fields)) form.set(k, v);
+      return await route.POST(new Request("http://x/api/trial/plan", { method: "POST", body: form }));
+    } finally { delete process.env.TRIAL_MODE; }
+  };
+  it("a valid date plans for that date and answers with its title", async () => {
+    const r = await send({ date: "2026-12-22", lang: "en" });
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { title: string }).title).toContain("22");
+  });
+  it("blank or missing date uses the default (tomorrow), not an error", async () => {
+    for (const date of ["", "   "]) expect((await send({ date })).status, JSON.stringify(date)).toBe(200);
+    expect((await send({})).status).toBe(200);
+  });
+  it("impossible, malformed or hostile dates answer 400 invalid_date (never 500, never planned)", async () => {
+    for (const date of ["2026-02-30", "2026-13-01", "2026-00-00", "10000-01-01", "2026-12-22T00:00:00Z", "2026/12/22", "22-12-2026", "'; DROP TABLE x;--", "<script>", "NaN", "null", "2026-12-22\n2026-12-23", "９９９９-01-01"]) {
+      const r = await send({ date });
+      expect([r.status, ((await r.json().catch(() => ({}))) as { error?: string }).error], JSON.stringify(date)).toEqual([400, "invalid_date"]);
+    }
+  });
+  it("year 0000 never crashes (accepted as a plan date with a sheet-missing problem; a sane year range would be better)", async () => {
+    expect([200, 400]).toContain((await send({ date: "0000-01-01" })).status);
+  });
+  it("a date far outside the workbook is fine: plan opens with the sheet-missing problem", async () => {
+    const r = await send({ date: "2035-06-15", lang: "en" });
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { problems: string[] }).problems.join(" ")).toMatch(/1124|sheet|tab/i);
+  });
+  it("a leftover weekday field is ignored (date-first)", async () => {
+    const r = await send({ date: "2026-12-22", weekday: "5", lang: "en" });
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { title: string }).title).toContain("22");
+  });
+  it("no file is 400 no_file", async () => {
+    const r = await send({ date: "2026-12-22" }, false);
+    expect([r.status, ((await r.json()) as { error: string }).error]).toEqual([400, "no_file"]);
+  });
+  it.each([
+    ["Falafel Fryst 2kgx2", "Large"], ["falafel fryst 2KGX2", "Large"], ["Falafel Original 200gx6", "Small"], ["Falafel Fryst 2kgx6", "Small"],
+    ["Falafel Fryst 20kgx2", "Small"], ["Falafel Fryst 1kgx2", "Small"], ["Falafel", "Small"],
+  ])("%s -> %s", (name, group) => expect(defaultsFromName(name).group).toBe(group));
+  it("a non-falafel 2kgx2 product does not get the falafel group", () => {
+    expect(defaultsFromName("Tahinisås 2kgx2").group).not.toBe("Large");
+    expect(defaultsFromName("Hummus Original 2kgx2").group).not.toBe("Large"); // hummus keeps its own size rule
+  });
+});

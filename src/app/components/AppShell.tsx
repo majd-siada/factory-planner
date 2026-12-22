@@ -13,7 +13,7 @@ export interface ShellLabels {
   appName: string; subtitle: string; workspace: string; preferences: string; skip: string; exportPdf: string;
   navOverview: string; navWorkbook: string; navLines: string; navCapacity: string; navPrintout: string; navRegister: string; navDashboard: string; navSettings: string;
   workspaceCard: string; workspaceMode: string; language: string;
-  progress: { reading: string; planning: string; kpi: string; pdf: string };
+  progress: { reading: string; learning: string; planning: string; kpi: string; pdf: string };
 }
 
 export function AppShell({ lang, labels: l, trial, children }: { lang: Lang; labels: ShellLabels; trial: boolean; children: React.ReactNode }) {

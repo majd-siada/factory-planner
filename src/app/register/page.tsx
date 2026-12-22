@@ -4,6 +4,8 @@ import { getLang } from "@/lib/lang";
 import { isTrialMode } from "@/lib/mode";
 import { registerGet } from "@/lib/register-service";
 import type { RegisterResponse } from "@/lib/register-types";
+import { LearnChanged } from "../learn/learn-changed";
+import { LearnedRegister } from "../learn/learned-register";
 import { PageHeader } from "../components/PageHeader";
 import { SettingsIo } from "../settings-io";
 import { ServerRegister } from "./server-register";
@@ -23,7 +25,9 @@ export default async function RegisterPage() {
         <PageHeader eyebrow={tr.shellEyebrow} title={tr.regTitle} subtitle={tr.regSubtitle} />
         <p className="muted small">{tr.registerLocalNote}</p>
         <SettingsIo tr={labels} />
+        <LearnChanged tr={labels} />
         <TrialRegister tr={labels} />
+        <LearnedRegister tr={labels} lang={lang} />
       </>
     );
   }

@@ -3,6 +3,8 @@
 import type { Cell } from "@/lib/planning";
 import { tryKpiResponse, tryPlanResponse, type EngineResult, type Sheet as EngineSheet } from "@/lib/plan-engine";
 import { tryPlanPdf } from "@/lib/pdf";
+import { DEFAULT_LEARN_SETTINGS, type LearnSettings, type LearnedStore, type LearnSummary, type UserValues } from "@/lib/learn-types";
+import { learnFromSheets, mergeLearned } from "@/lib/learn";
 import { loadWorkbook, saveWorkbook } from "./idb";
 
 let cached: EngineSheet[] | null = null; // the parsed sheets stay in memory inside the worker
@@ -56,3 +58,17 @@ export async function headRows(sheet: string, count = 12): Promise<unknown[][]> 
 }
 
 export function forget() { cached = null; }
+
+export interface LearnInput { register?: unknown; settings?: { learned?: LearnedStore } & Record<string, unknown>; learnSettings?: LearnSettings; userValues?: UserValues; nowIso: string }
+export type LearnOutput = { ok: true; store: LearnedStore; summary: LearnSummary; warnings: unknown[] } | { ok: false; error: string };
+
+/** Learn from the week sheets of the stored workbook and merge with what is kept (user / accepted values are never overwritten). */
+export async function runLearn(input: LearnInput): Promise<LearnOutput> {
+  const sheets = await sheetsOrLoad();
+  if (!sheets) return { ok: false, error: "no_file" };
+  const stored = input.settings?.learned ?? null;
+  const learnSettings = input.learnSettings ?? stored?.settings ?? DEFAULT_LEARN_SETTINGS;
+  const fresh = learnFromSheets(sheets, (input.register ?? []) as never, (input.settings ?? {}) as never, learnSettings, new Date(input.nowIso));
+  const merged = mergeLearned(stored, fresh, input.userValues, { settings: learnSettings, now: new Date(input.nowIso) });
+  return { ok: true, store: merged.store, summary: merged.summary, warnings: fresh.warnings };
+}

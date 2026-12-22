@@ -13,6 +13,7 @@ import { describeSettingsErrors } from "./settings-errors";
 import { readTrialRegister, rememberProducts } from "./register/trial-register";
 import { readSettings, useSettings } from "./settings-store";
 import { parseLocal, runLocal } from "./local/client";
+import { learnAfterLoad } from "./learn-session";
 import { workbookInfo } from "./local/idb";
 
 const PLAN_KEY = "planner.lastPlan.v2";
@@ -86,6 +87,7 @@ export async function runTrialPlan({ file, fields, lang, tr }: { file?: File | n
     }
     if (!file.name.toLowerCase().endsWith(".xlsx")) return { error: { message: tr.uploadErrors.not_xlsx } };
     try { await parseLocal(file); } catch { return { error: { message: tr.uploadErrors.unreadable } }; }
+    await learnAfterLoad(); // after reading, before planning: learned values are kept, the plan uses them (accepted / user values only)
   } else if (!(await hasStoredFile())) return { error: { message: tr.uploadErrors.no_file } };
   const settings = readSettings();
   const settingsJson = JSON.stringify(settings);

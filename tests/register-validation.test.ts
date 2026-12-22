@@ -24,14 +24,14 @@ describe("validateCell", () => {
   });
   it("cartonCount: non-negative whole number, empty = cleared", () => {
     expect(validateCell("cartonCount", "144")).toEqual({ ok: true, value: 144 });
-    expect(validateCell("cartonCount", 0)).toEqual({ ok: true, value: 0 });
-    expect(validateCell("cartonCount", "1 200")).toEqual({ ok: true, value: 1200 });
+        expect(validateCell("cartonCount", "1 200")).toEqual({ ok: true, value: 1200 });
     expect(validateCell("cartonCount", "")).toEqual({ ok: true, value: undefined });
     expect(validateCell("cartonCount", null)).toEqual({ ok: true, value: undefined });
     expect(validateCell("cartonCount", "2.5")).toEqual(bad("not_whole"));
     expect(validateCell("cartonCount", "abc")).toEqual(bad("not_whole"));
-    expect(validateCell("cartonCount", -3)).toEqual(bad("negative"));
-    expect(validateCell("cartonCount", "-3")).toEqual(bad("negative"));
+    expect(validateCell("cartonCount", -3)).toEqual(bad("not_positive"));
+    expect(validateCell("cartonCount", 0)).toEqual(bad("not_positive")); // cartons per pallet: positive
+    expect(validateCell("cartonCount", "-3")).toEqual(bad("not_positive"));
     expect(validateCell("cartonCount", Number.NaN)).toEqual(bad("not_whole"));
   });
   it("reserve: non-negative number", () => {
@@ -100,7 +100,7 @@ describe("validateRows with existing rows: only changed cells are validated", ()
   });
   it("an edited cell is validated", () => {
     const r = validateRows([{ id: "194101", name: "Hummus 3", cartonCount: -1 }], existing);
-    expect(r.errors).toEqual([{ id: "194101", field: "cartonCount", code: "negative" }]);
+    expect(r.errors).toEqual([{ id: "194101", field: "cartonCount", code: "not_positive" }]);
   });
   it("a row that is not stored yet is fully validated", () => {
     expect(validateRows([{ id: "5", name: "" }], existing).errors).toEqual([{ id: "5", field: "name", code: "required" }]);
@@ -118,8 +118,7 @@ describe("QA findings: objects and -0", () => {
     expect(validateCell("id", { toString: () => "1" })).toEqual({ ok: false, code: "id_not_digits" });
   });
   it("negative zero becomes 0", () => {
-    expect(Object.is((validateCell("cartonCount", "-0") as { value: number }).value, 0)).toBe(true);
-    expect(Object.is((validateCell("cartonCount", -0) as { value: number }).value, 0)).toBe(true);
+    expect(validateCell("cartonCount", "-0")).toEqual(bad("not_positive")); // cartons per pallet must be positive
     expect(Object.is((validateCell("reserve", "-0") as { value: number }).value, 0)).toBe(true);
   });
 });

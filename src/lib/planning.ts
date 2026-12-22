@@ -14,6 +14,7 @@
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
 import { computeInventory } from "./inventory-model";
+import { explainFill } from "./capacity";
 import { HINKAR_LINE, isHinkarName } from "./lines";
 import { explain, type Movement, type ProductParams } from "./inventory";
 import type { PlanExtras } from "./register-types";
@@ -96,6 +97,8 @@ export interface PlanItem {
   capped?: boolean; // production was capped by capacity
   /** First date the projected stock goes below zero if nothing more is made (null = none in the horizon). Used to order work by urgency. */
   shortageDate?: string | null;
+  /** true = the planner explicitly added this product from the fill suggestions (a shiftMoves entry for it): one whole pallet. */
+  addedFromSuggestion?: boolean;
   /** Set to "orders" when `quantity` is the day's orders (setting) instead of the calculated production. */
   quantityBasis?: QuantityBasis;
   /** Labels of the manual forecast adjustments that changed this product's forecast, e.g. "+20% promotion". */
@@ -161,6 +164,9 @@ export function parseCartons(v: Cell): number | null {
  *  Whole-word matches only, so a customer called "Prisma" or "Totalt Mat" is still a customer. */
 const NON_CUSTOMER_HEADER = /^(order|ordersum(ma)?\.?|total(t)?|tot\.?|summa|sum|utpris|pris|pris\/?kg|prislista|kg|kg\/(kartong|dfp|st)|vikt|vikt\/(kartong|dfp)|saldo( \w+)?|inv\.?( \w+)?|plan( \w+)?|v[äa]rde|cd)$/i;
 
+/** Where the trailing block of price / sum / weight columns starts (right of the weekly "Order" total). Customers never come after it. */
+const TRAILING_BLOCK_START = /^(utpris|ny\s*pris|pris|summa|sum|kg|anm\w*)\b/i;
+
 export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: ProductWeek[]; problems: Problem[] } {
   const problems: Problem[] = [];
   const headerIndex = rows.findIndex((r) => r.some((c) => lower(c) === "artikelnr"));
@@ -197,7 +203,18 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][]): { products: P
         }
         gap = 0;
         if (NON_CUSTOMER_HEADER.test(h2) || planHeaderDay(h2) !== null) {
-          const dropped = header.slice(i + 1).map(norm).filter((x) => x !== "" && !NON_CUSTOMER_HEADER.test(x) && planHeaderDay(x) === null);
+          // Only customer-looking columns BEFORE the trailing price / sum / weight block count: once a price-like header
+          // (Utpris, Ny pris ..., Summa, Kg, Anm...) starts, everything after it is that block (the real file has 8 such columns).
+          // A column also has to hold numbers, otherwise nothing was dropped.
+          const dropped: string[] = [];
+          for (let j = i + 1; j < header.length; j++) {
+            const hj = norm(header[j]);
+            if (hj === "") continue;
+            if (TRAILING_BLOCK_START.test(hj)) break;
+            if (NON_CUSTOMER_HEADER.test(hj) || planHeaderDay(hj) !== null) continue;
+            const hasNumbers = rows.slice(headerIndex + 1).some((r) => norm(r[idCol]) !== "" && (parseCartons(r[j]) ?? 0) > 0);
+            if (hasNumbers) dropped.push(hj);
+          }
           if (dropped.length > 0) problems.push({ kind: "columns_dropped", sheet: sheetName, after: h2, columns: dropped.slice(0, 8) });
           break;
         }
@@ -410,6 +427,7 @@ export function planForDateDetailed(
  * pallet-aware text; old stored runs fall back to the old text.
  */
 export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en" | "sv" = "en"): string {
+  if (item.addedFromSuggestion) return explainFill(item, lang);
   if (item.netRequirement === undefined || item.rounded === undefined) return explainSuggestion(item, lookaheadDays, lang);
   // With the "orders" basis the PlayPlan quantity is the day's orders, not the calculated production.
   const ordersBasis = item.quantityBasis === "orders";

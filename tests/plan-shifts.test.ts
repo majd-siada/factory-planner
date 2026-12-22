@@ -100,3 +100,24 @@ describe("trial request carries the settings", () => {
     expect(await planFromUpload(file(), "2026-12-22", null, new Date("2026-12-21T09:00:00Z"), null, null, {}, "{oops").catch((e) => e)).toBeInstanceOf(SettingsInvalidError);
   });
 });
+
+describe("explicitly adding a fill suggestion (shiftMoves for a product that is not on the plan)", () => {
+  it("puts one whole pallet of it on the plan and in that shift; plain suggestions stay out", () => {
+    const base = run(settingsWith({ palletsPerShift: 20 }));
+    expect(ids(base.lines[0].items)).not.toContain("4");
+    const added = run(settingsWith({ palletsPerShift: 20 }, { shiftMoves: [{ date: "2026-12-22", productId: "4", shift: "evening" }] }));
+    const item = added.lines[0].items.find((i) => i.id === "4")!;
+    expect(item).toMatchObject({ quantity: 10, addedFromSuggestion: true });
+    expect(ids(line(added, 1).evening)).toContain("4");
+    expect(ids(line(added, 1).fillSuggestions)).not.toContain("4");
+    expect(added.totalCartons).toBe(base.totalCartons + 10);
+    // another date or an unknown product adds nothing
+    expect(ids(run(settingsWith({ palletsPerShift: 20 }, { shiftMoves: [{ date: "2026-12-23", productId: "4", shift: "evening" }] })).lines[0].items)).not.toContain("4");
+    expect(run(settingsWith({ palletsPerShift: 20 }, { shiftMoves: [{ date: "2026-12-22", productId: "999", shift: "day" }] })).totalCartons).toBe(base.totalCartons);
+  });
+  it("lists the products whose pallet size is only assumed", () => {
+    const noSize = planWithRegister(sheets, "2026-12-22", infoFor, 0, "suggestion", register, {}, { cartonCounts: { "1": 10 } }, settingsWith({ palletsPerShift: 20 }));
+    expect(line(noSize, 1).assumedPallets.sort()).toEqual(["2", "3"]);
+    expect(line(run(settingsWith({ palletsPerShift: 20 })), 1).assumedPallets).toEqual([]);
+  });
+});

@@ -11,6 +11,7 @@
 //     customer columns hold ordered cartons. The block ends at the next "Ordersum.".
 // Column positions change from week to week, so everything is found by header text.
 
+import { explainFinal } from "./final-quantities";
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
 import type { ColumnMap, ColumnMapField } from "./column-map";
@@ -100,6 +101,17 @@ export interface PlanItem {
   capped?: boolean; // production was capped by capacity
   /** First date the projected stock goes below zero if nothing more is made (null = none in the horizon). Used to order work by urgency. */
   shortageDate?: string | null;
+  // ---- final plan override (see FinalQuantity in settings-types.ts; all optional, only present when an override exists) ----
+  /** The engine's quantity for this product and date (what `quantity` was before the override). NEVER changed by an override. */
+  suggested?: number;
+  /** The planner's final quantity (= `quantity` when overridden). */
+  finalQuantity?: number;
+  /** true = `quantity` is the planner's final quantity, not the engine's suggestion. */
+  overridden?: boolean;
+  /** finalQuantity - suggested (signed cartons). */
+  difference?: number;
+  /** finalQuantity / palletSize (fractional pallets; the final quantity need not be a whole pallet). */
+  finalPallets?: number;
   /** true = the planner explicitly added this product from the fill suggestions (a shiftMoves entry for it): one whole pallet. */
   addedFromSuggestion?: boolean;
   /** Set to "orders" when `quantity` is the day's orders (setting) instead of the calculated production. */
@@ -452,6 +464,7 @@ export function planForDateDetailed(
  * pallet-aware text; old stored runs fall back to the old text.
  */
 export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en" | "sv" = "en"): string {
+  if (item.overridden) return `${explainFinal(item, lang)} ${explainPlanItem({ ...item, quantity: item.suggested ?? 0, overridden: false }, lookaheadDays, lang)}`;
   if (item.addedFromSuggestion) return explainFill(item, lang);
   if (item.netRequirement === undefined || item.rounded === undefined) return explainSuggestion(item, lookaheadDays, lang);
   // With the "orders" basis the PlayPlan quantity is the day's orders, not the calculated production.

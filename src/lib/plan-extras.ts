@@ -1,6 +1,7 @@
 // The plan with the register and the settings applied: production groups on lines 1 and 2, the upload check against
 // the register, the day-picker facts, and (PPIC) shifts with capacity, fill suggestions and allergen order per line.
 // Used by the daily run and the trial. All the new PlanResult fields are optional.
+import { applyFinalQuantities, itemFromOverride, overridesOn } from "./final-quantities";
 import { allergenKey, explainAllergen, sequenceByAllergen } from "./allergen-sequence";
 import { capacityExplanation, explainFill, fillSuggestions, shiftsFor, splitShifts } from "./capacity";
 import { weekdayOf } from "./dates";
@@ -128,6 +129,17 @@ export function planWithRegister(
     lines[c.info.line! - 1].items.push(added);
     onPlan.add(c.id);
   }
+  // Final plan override: the planner's own quantities replace the suggestions on the plan (the suggestion is kept in `suggested`).
+  // An override > 0 for a product that is not on the plan puts it on the plan (suggested 0); 0 keeps the row visible but out of the shifts.
+  for (const f of overridesOn(settings, planDate)) {
+    if (onPlan.has(f.productId) || f.quantity <= 0) continue;
+    const c = candidates.find((x) => x.id === f.productId && x.info.line);
+    if (!c) continue;
+    lines[c.info.line! - 1].items.push(itemFromOverride(c));
+    onPlan.add(c.id);
+  }
+  for (const l of lines) l.items = applyFinalQuantities(l.items, settings, planDate);
+  const shiftLines = lines.map((l) => ({ line: l.line, items: l.items.filter((i) => !(i.overridden && i.quantity === 0)) }));
   return {
     ...base,
     ...extras,
@@ -136,6 +148,6 @@ export function planWithRegister(
     registerCheck: compareRegister(base.products, register),
     groups: groups.perLine,
     needsManualAdd: groups.needsManualAdd,
-    shifts: buildShifts(lines, candidates.filter((c) => !onPlan.has(c.id)), groups.perLine, settings, planDate),
+    shifts: buildShifts(shiftLines, candidates.filter((c) => !onPlan.has(c.id)), groups.perLine, settings, planDate),
   };
 }

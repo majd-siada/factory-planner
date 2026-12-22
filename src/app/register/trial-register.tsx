@@ -6,6 +6,7 @@ import type { TrialLabels } from "@/lib/i18n";
 import { validateCell } from "@/lib/register-validation";
 import { seedRowFromSheet } from "@/lib/register-seed";
 import type { RegisterRow } from "@/lib/register-types";
+import { readSettings } from "../settings-store";
 import { RegisterEditor, type Persist, type PersistAdd } from "./register-editor";
 
 const SEEN_KEY = "planner.seenProducts.v1";
@@ -40,7 +41,16 @@ export function TrialRegister({ tr }: { tr: TrialLabels }) {
   useEffect(() => {
     const saved = readTrialRegister();
     const have = new Set(saved.map((r) => r.id));
-    setRows([...saved, ...readSeen().filter((r) => !have.has(r.id))]);
+    const seen = readSeen().filter((r) => !have.has(r.id));
+    seen.forEach((r) => have.add(r.id));
+    // Products learned from the history fill the register without typing (full name, article number, suggested line, spec).
+    const fromHistory: RegisterRow[] = (readSettings().learned?.products ?? []).filter((p) => !have.has(p.id)).map((p) => ({
+      id: p.id, name: p.name,
+      ...(p.line.value !== null ? { line: p.line.value } : {}),
+      ...(p.spec ? { spec: p.spec } : {}),
+      ...(p.kgPerCarton ? { kgPerCarton: p.kgPerCarton } : {}),
+    }));
+    setRows([...saved, ...seen, ...fromHistory]);
   }, []);
   if (rows === null) return null;
 

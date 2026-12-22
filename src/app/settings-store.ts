@@ -3,6 +3,7 @@
 // in localStorage. The server never stores them: they are sent with each plan/KPI request and
 // validated there (POST /api/settings/validate, sanitizeSettings).
 import { useSyncExternalStore } from "react";
+import type { LearnedStore } from "@/lib/learn-types";
 import { DEFAULT_SETTINGS, LINE_IDS, type AppSettings, type LineCapacity, type LineId } from "@/lib/settings-types";
 
 export const SETTINGS_KEY = "planner.settings.v1";
@@ -24,7 +25,10 @@ export function normalizeSettings(input: unknown): AppSettings {
       shiftOverrides: src.shiftOverrides && typeof src.shiftOverrides === "object" ? src.shiftOverrides : {},
     };
   }
+  const l = o.learned as Partial<LearnedStore> | undefined;
+  const learned = l && l.version === 1 && Array.isArray(l.products) && Array.isArray(l.lines) ? (l as LearnedStore) : undefined; // validated again by sanitizeSettings
   return {
+    ...(learned ? { learned } : {}),
     capacity: { lines },
     adjustments: Array.isArray(o.adjustments) ? o.adjustments : [],
     shiftMoves: Array.isArray(o.shiftMoves) ? o.shiftMoves : [],

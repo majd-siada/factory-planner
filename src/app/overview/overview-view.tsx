@@ -12,6 +12,7 @@ import { PageHeader } from "../components/PageHeader";
 import { IconAlert, IconBox, IconCalendar, IconCheck, IconFile, IconKpi, IconTarget } from "../components/icons";
 import { fmt } from "../format";
 import { useKpis } from "../kpi-client";
+import { LearnChanged } from "../learn/learn-changed";
 import { LinePlan } from "../lines/line-plan";
 import { workbookInfo } from "../local/idb";
 import { usePlanSource } from "../plan-session";
@@ -55,6 +56,7 @@ export function OverviewView({ tr, lang, trial, date, hasRun = true, sourceLabel
         status={<Chip tone="neutral" dot>{ready && hasRun ? tr.statusPlanned : ready ? tr.statusDraft : tr.statusNone}</Chip>}
       />
       {src.error && <div className="alert error" role="alert">{src.error.message}</div>}
+      {trial && <LearnChanged tr={tr} link="register" />}
 
       <section className="context-card" aria-label={tr.ovWorkbook}>
         <div className="context-item">

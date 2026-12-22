@@ -2,10 +2,10 @@
 // Main-thread side of the local engine: one Web Worker (parse + plan + PDF off the main thread),
 // with a main-thread fallback when workers are not available. The workbook never leaves the browser.
 import type { EngineResult } from "@/lib/plan-engine";
-import type { Job } from "./core";
+import type { Job, LearnInput, LearnOutput } from "./core";
 import { setProgress } from "./progress";
 
-type Out = { id: number; kind: "progress" | "done" | "error"; phase?: "read" | "plan" | "kpi" | "pdf"; result?: unknown; message?: string; ms?: number };
+type Out = { id: number; kind: "progress" | "done" | "error"; phase?: "read" | "learn" | "plan" | "kpi" | "pdf"; result?: unknown; message?: string; ms?: number };
 
 let worker: Worker | null = null;
 let workerBroken = false;
@@ -32,13 +32,13 @@ function getWorker(): Worker | null {
   } catch { workerBroken = true; return null; }
 }
 
-async function track<T>(phase: "read" | "plan" | "kpi" | "pdf", fileName: string | undefined, fn: () => Promise<T>): Promise<T> {
+async function track<T>(phase: "read" | "learn" | "plan" | "kpi" | "pdf", fileName: string | undefined, fn: () => Promise<T>): Promise<T> {
   active++;
   setProgress({ phase, fileName, startedAt: Date.now() });
   try { return await fn(); } finally { active--; if (active === 0) setProgress(null); }
 }
 
-async function send<T>(msg: { kind: "parse"; file: File } | { kind: "job"; job: Job } | { kind: "head"; sheet: string } | { kind: "forget" }): Promise<{ result: T; ms?: number }> {
+async function send<T>(msg: { kind: "parse"; file: File } | { kind: "job"; job: Job } | { kind: "learn"; input: LearnInput } | { kind: "head"; sheet: string } | { kind: "forget" }): Promise<{ result: T; ms?: number }> {
   const w = getWorker();
   if (w) {
     try {
@@ -55,6 +55,7 @@ async function send<T>(msg: { kind: "parse"; file: File } | { kind: "job"; job: 
   let result: unknown;
   if (msg.kind === "parse") result = await core.parseAndStore(msg.file);
   else if (msg.kind === "job") result = await core.runJob(msg.job);
+  else if (msg.kind === "learn") result = await core.runLearn(msg.input);
   else if (msg.kind === "head") result = await core.headRows(msg.sheet);
   else { core.forget(); result = null; }
   return { result: result as T, ms: Math.round(performance.now() - t0) };
@@ -80,6 +81,15 @@ export async function runLocal<T>(type: Job["type"], input: Job["input"]): Promi
   return track(type === "plan" ? "plan" : type === "kpi" ? "kpi" : "pdf", undefined, async () => {
     const { result, ms } = await send<EngineResult<T>>({ kind: "job", job: { type, input } });
     note(`${type}Ms`, ms);
+    return result;
+  });
+}
+
+/** Learn from the stored workbook's week sheets (in the worker, right after parsing). Pure local work; nothing is sent. */
+export async function learnLocal(input: LearnInput): Promise<LearnOutput> {
+  return track("learn", undefined, async () => {
+    const { result, ms } = await send<LearnOutput>({ kind: "learn", input });
+    note("learnMs", ms);
     return result;
   });
 }

@@ -19,6 +19,8 @@ import { usePlanSource } from "../plan-session";
 import { SettingsIo } from "../settings-io";
 import { useSettings } from "../settings-store";
 import { fmt } from "../format";
+import { LearnChanged } from "../learn/learn-changed";
+import { LearnedCapacity } from "../learn/learned-capacity";
 import { AdjustmentsEditor } from "./adjustments-editor";
 
 export function CapacityEditor({ tr, lang, trial, date, hasRun = true }: { tr: TrialLabels; lang: Lang; trial: boolean; date?: string; hasRun?: boolean }) {
@@ -226,6 +228,7 @@ export function CapacityEditor({ tr, lang, trial, date, hasRun = true }: { tr: T
           <p className="note-pill">{tr.capNeverAuto}</p>
         </aside>
       </div>
+      {trial && <><LearnChanged tr={tr} link="register" /><LearnedCapacity tr={tr} lang={lang} /></>}
       <InfoNote>{tr.footCartons}</InfoNote>
     </>
   );

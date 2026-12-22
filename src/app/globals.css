@@ -328,3 +328,28 @@ input[type="date"]:focus-within, input[type="time"]:focus-within, input[type="fi
 .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--brand-line); border-top-color: var(--brand); animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .progress-bar { width: 120px; height: 8px; accent-color: var(--brand); }
+
+/* Learn from history */
+.learned-section { margin-top: 22px; }
+.learned-section h2, .lh-changed h2 { margin-top: 0; }
+.lh-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 10px 0; }
+.lh-table td, .lh-table th { vertical-align: top; }
+.lh-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 9.5em; }
+.lh-value { font-size: 1.05rem; }
+.lh-assumed { color: var(--warn); font-size: .8rem; font-weight: 600; }
+.lh-reason { color: var(--warn); }
+.lh-inactive { opacity: .6; background: #f4f6f5; }
+.lh-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; margin-right: 6px; }
+.lh-name { font-weight: 600; }
+.lh-settings { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+.lh-settings h3 { margin: 0 0 8px; font-size: 1rem; }
+.lh-settings-row { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-end; }
+.lh-field { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; max-width: 100%; }
+.lh-field input { width: 8em; }
+.lh-details { margin: 10px 0; }
+.lh-details summary { cursor: pointer; font-weight: 600; }
+.lh-season-chart { width: 100%; max-width: 640px; height: 80px; display: block; }
+.lh-season-chart rect { fill: var(--brand); }
+.lh-changed-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.lh-changed-group h3 { font-size: .95rem; margin: 10px 0 4px; }
+.lh-changed-group ul { margin: 0; padding-left: 18px; }

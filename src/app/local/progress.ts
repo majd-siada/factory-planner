@@ -2,7 +2,7 @@
 // What the local engine is doing right now ("Reading workbook…", "Planning…"), shown in a role=status line.
 import { useSyncExternalStore } from "react";
 
-export type Progress = { phase: "read" | "plan" | "kpi" | "pdf"; fileName?: string; startedAt: number } | null;
+export type Progress = { phase: "read" | "learn" | "plan" | "kpi" | "pdf"; fileName?: string; startedAt: number } | null;
 let current: Progress = null;
 const listeners = new Set<() => void>();
 

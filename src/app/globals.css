@@ -163,3 +163,4 @@ td.why { max-width: 360px; color: var(--muted); }
 .weekday-readout { margin: 0; padding-bottom: 8px; }
 .negative { color: var(--err-line); font-weight: 700; }
 .block { display: block; } td .badge.assumed { margin-top: 2px; }
+@media (max-width: 360px) { .logo span { font-size: 1rem; } .brandbar { padding-inline: 8px; } .navbar nav { gap: 12px; padding: 0 8px; } main { padding-inline: 12px; } }

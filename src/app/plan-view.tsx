@@ -30,7 +30,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
 }) {
   const all = lines.flatMap(({ items }) => items);
   const has = (k: keyof PlanItem) => all.some((i) => i[k] !== undefined);
-  const withReserve = has("reserve"), withAvail = has("available"), withNet = has("netRequirement"), withRounded = has("rounded");
+  const withReserve = all.some((i) => (i.reserve ?? 0) > 0), withAvail = has("available"), withNet = has("netRequirement"), withRounded = has("rounded");
   const withWhy = lines.some(({ items }) => items.some((i) => i.explanation));
   return (
     <>
@@ -60,7 +60,7 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                     <th scope="col" className="num">{tr.colAhead}</th>
                     {withNet && <th scope="col" className="num">{tr.pvNet}</th>}
                     {withRounded && <th scope="col" className="num">{tr.pvRounded}</th>}
-                    <th scope="col" className="num">{tr.colSuggested}</th>
+                    {!withRounded && <th scope="col" className="num">{tr.colSuggested}</th>}
                     <th scope="col" className="num">{tr.colPlanner}</th>
                     <th scope="col" className="num">{tr.colQuantity}</th>
                     {withWhy && <th scope="col">{tr.colWhy}</th>}
@@ -84,13 +84,13 @@ export function PlanView({ lines, totalCartons, problems, ruleText, labels: tr }
                       {withRounded && (
                         <td className="num plain">
                           {i.rounded ?? "–"}
-                          {i.pallets !== undefined && i.palletSize !== undefined && (
+                          {i.pallets !== undefined && i.palletSize !== undefined && i.palletSize > 1 && i.rounded === i.pallets * i.palletSize && (
                             <span className="small muted block">{(i.pallets === 1 ? tr.pvPalletOf : tr.pvPalletsOf).replace("{pallets}", String(i.pallets)).replace("{size}", String(i.palletSize))}</span>
                           )}
                           {i.assumed && <span className="badge assumed" title={tr.dAssumedHelp}>{tr.dAssumed}</span>}
                         </td>
                       )}
-                      <td className="num plain">{i.cartons}</td>
+                      {!withRounded && <td className="num plain">{i.cartons}</td>}
                       <td className="num plain muted">{i.plannerPlan || "–"}</td>
                       {/* Plans saved before the register existed have no quantity/info. */}
                       <td className="num">{formatQuantity(i.quantity ?? i.cartons, i.info ?? {})}</td>

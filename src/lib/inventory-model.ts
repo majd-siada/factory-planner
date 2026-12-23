@@ -249,7 +249,7 @@ export function computeInventory(input: InventoryInput): InventoryResult {
       const p = resolveBuild(buildSetting);
       const longSeries = demandSeries(date, BUILD_LOOKAHEAD_DAYS + 1, (d) => (filled.has(d) ? (ordersOn(d) ?? 0) : undefined), average);
       const longDemand = applyAdjustments(longSeries, input.adjustments ?? [], { id }, (input.lineFor?.(id, now.name) ?? null) as LineId | null, input.lang ?? "en").days;
-      build = requirementFor({ date, type: buildSetting.type, saldo: onHand + incoming - longDemand[0].orders, demand: longDemand, buildDays: p.buildDays, fridayTarget: p.fridayTarget, safety, reserve, batchSize, capacity });
+      build = requirementFor({ date, type: buildSetting.type, saldo: onHand + incoming - longDemand[0].orders, demand: longDemand, buildDays: p.buildDays, fridayTarget: p.fridayTarget, triggerDays: p.triggerDays, safety, reserve, batchSize, capacity });
     }
     const req = build ? { ...coverageReq, target: build.target, net: build.needed, rounded: build.rounded, production: build.production, pallets: build.pallets, capped: build.capped } : coverageReq;
     const { target, net, rounded, production: recommended } = req;

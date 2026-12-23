@@ -49,7 +49,7 @@ export function simulateOutlook(input: {
     const d = adjusted[i];
     const saldo = start - d.orders;
     const wd = weekdayOf(d.date);
-    const production = wd >= 1 && wd <= 5 ? requirementFor({ date: d.date, type: setting.type ?? "stock", saldo, demand: adjusted.slice(i), buildDays: p.buildDays, fridayTarget: p.fridayTarget, safety: input.safety, reserve: input.reserve, batchSize: input.batchSize, capacity: input.capacity }).production : 0;
+    const production = wd >= 1 && wd <= 5 ? requirementFor({ date: d.date, type: setting.type ?? "stock", saldo, demand: adjusted.slice(i), buildDays: p.buildDays, fridayTarget: p.fridayTarget, triggerDays: p.triggerDays, safety: input.safety, reserve: input.reserve, batchSize: input.batchSize, capacity: input.capacity }).production : 0;
     const end = saldo + production;
     out.push({ date: d.date, demand: d.orders, source: d.source === "confirmed" ? "confirmed" : "estimated", adjustment: Math.round((d.orders - input.series[i].orders) * 100) / 100, production, endStock: end });
     start = end;

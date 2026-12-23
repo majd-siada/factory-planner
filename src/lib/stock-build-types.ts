@@ -29,6 +29,9 @@ export interface BuildParams {
 export const BUILD_DAYS_RANGE = { min: 1, max: 10, step: 0.5 } as const;
 export const FRIDAY_TARGET_RANGE = { min: 0, max: 1.5 } as const;
 export const DEFAULT_BUILD_DAYS = 2;
+/** The produce trigger (make to stock): produce when the stock after today's orders does not cover the demand of the next `triggerDays` order-days. */
+export const DEFAULT_TRIGGER_DAYS = 1;
+export const TRIGGER_DAYS_RANGE = { min: 0.5, max: 5, step: 0.5 } as const;
 export const DEFAULT_FRIDAY_TARGET = 0.9;
 
 /** Why a make-to-stock / make-to-order product gets this quantity (on plan items; optional so old runs load). */
@@ -52,6 +55,10 @@ export interface BuildExplanation {
   buildDays: number;
   /** Friday only: the share used for next week's expected orders. */
   fridayTarget?: number;
+  /** Make to stock: the coverage trigger. `triggered` = the stock after today's orders (saldo) is below `triggerDemand` (+ safety + reserve), the demand of the next `triggerDays` order-days. Without it nothing is produced, however low the target. */
+  triggerDays?: number;
+  triggerDemand?: number;
+  triggered?: boolean;
   /** The text in the UI language (sv/en), e.g. "next 3 order-days 1,420 incl. 600 estimated for next week". Stored in English; localise with explainBuild(b, lang). */
   explanation?: string;
 }
@@ -93,12 +100,14 @@ export interface BacktestReport {
   byType: { stock: Metrics; order: Metrics };
   byLine: Partial<Record<LineId, Metrics>>;
   /** Calibrated parameters per product (suggestions, never forced over user values). */
+  /** The 10 products with the largest absolute difference between the engine's and the planner's cartons on the hold-out weeks (calibrated rule). */
+  topErrors?: { productId: string; productionType: ProductionType; line: LineId | null; engine: number; planner: number }[];
   /** What the hold-out says to use: "calibrated" only when the calibrated stock-build rule beats BOTH the learned defaults and the old coverage rule on the weeks it never saw
    *  (produce agreement, by more than 1 point); else "defaults" (the learned defaults beat the coverage rule) or "coverage" (keep the old rule: building did not help). */
   recommendation: "calibrated" | "defaults" | "coverage";
   /** Weeks at the end of the file left out because they are not filled in yet (their Plan is far below the weeks before). */
   excludedWeeks?: string[];
-  calibrated: { productId: string; productionType: ProductionType; buildDays: number; fridayTarget: number; minNeed: number }[];
+  calibrated: { productId: string; productionType: ProductionType; buildDays: number; fridayTarget: number; triggerDays: number; minNeed: number }[];
 }
 
 /** Next week's outlook: expected demand and the stock the plan would build. */

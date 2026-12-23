@@ -5,7 +5,7 @@ import { capByCapacity, roundToBatch, type DemandDay } from "./inventory";
 import type { Learned } from "./learn-types";
 import type { Register } from "./products";
 import { own } from "./products";
-import { DEFAULT_BUILD_DAYS, DEFAULT_FRIDAY_TARGET, type BuildExplanation, type ProductionType } from "./stock-build-types";
+import { DEFAULT_BUILD_DAYS, DEFAULT_FRIDAY_TARGET, DEFAULT_TRIGGER_DAYS, type BuildExplanation, type ProductionType } from "./stock-build-types";
 import type { LearnedStore } from "./learn-types";
 
 /** How many days ahead the build looks for order-days (and so how long the demand series for it has to be). */
@@ -25,6 +25,8 @@ export interface BuildInput {
   reserve: number;
   batchSize: number;
   capacity: number | null;
+  /** Make to stock: produce only when the saldo is below the demand of the next `triggerDays` order-days (+ safety + reserve); default 1. */
+  triggerDays?: number;
   /** Produce trigger (calibration): a need below this many cartons is not produced (the planner does not start a run for a small gap). Default 0. */
   minNeed?: number;
 }
@@ -112,7 +114,24 @@ export function requirementFor(input: BuildInput): BuildResult {
   }
 
   // Make to order with no confirmed order ahead: nothing is suggested (a negative saldo from today's orders is not a reason to build)
-  const needed = type === "order" && orderDays.length === 0 ? 0 : Math.max(0, Math.ceil(target - saldo));
+  // Make to stock: the planner produces when the stock after today's orders does not cover the next order-day(s); the target only decides HOW MUCH once triggered.
+  let triggerDemand: number | undefined;
+  let triggered: boolean | undefined;
+  const triggerDays = type === "stock" ? Math.max(0.5, input.triggerDays ?? DEFAULT_TRIGGER_DAYS) : undefined;
+  if (type === "stock" && triggerDays !== undefined) {
+    let left = triggerDays;
+    let demandSum = 0;
+    for (const d of ahead) {
+      if (left <= 0) break;
+      if (d.orders <= 0) continue;
+      const share = Math.min(1, left);
+      demandSum += d.orders * share;
+      left -= share;
+    }
+    triggerDemand = Math.ceil(demandSum);
+    triggered = saldo < triggerDemand + safety + reserve;
+  }
+  const needed = type === "order" && orderDays.length === 0 ? 0 : triggered === false ? 0 : Math.max(0, Math.ceil(target - saldo));
   const rounded = needed > 0 && needed < (input.minNeed ?? 0) ? 0 : roundToBatch(needed, batchSize);
   const production = capByCapacity(rounded, input.capacity, batchSize);
   const sum = (src: "confirmed" | "estimated") => orderDays.filter((d) => d.source === src).reduce((s, d) => s + d.quantity, 0);
@@ -129,6 +148,7 @@ export function requirementFor(input: BuildInput): BuildResult {
     rounded,
     buildDays: input.buildDays,
     ...(fridayTarget !== undefined ? { fridayTarget } : {}),
+    ...(triggerDays !== undefined ? { triggerDays, triggerDemand, triggered } : {}),
     target,
     production,
     pallets: batchSize > 0 ? production / batchSize : 0,
@@ -145,6 +165,11 @@ export function explainBuild(b: BuildExplanation & { target?: number }, lang: "e
   const f = sv ? nsv : n;
   const total = b.confirmed + b.estimated;
   const days = b.orderDays.length;
+  if (b.type === "stock" && b.triggered === false) {
+    return sv
+      ? `Bygger lager: lager efter dagens order ${f(b.saldo)} täcker de kommande ${b.triggerDays} orderdagarna (${f(b.triggerDemand ?? 0)}${b.safety + b.reserve > 0 ? ` + säkerhet/reserv ${f(b.safety + b.reserve)}` : ""}): ingen produktion.`
+      : `Build stock: stock after today's orders ${f(b.saldo)} covers the next ${b.triggerDays} order-day(s) (${f(b.triggerDemand ?? 0)}${b.safety + b.reserve > 0 ? ` + safety/reserve ${f(b.safety + b.reserve)}` : ""}): nothing to produce.`;
+  }
   if (b.type === "order") {
     if (days === 0) return sv ? "Tillverkas mot order: ingen bekräftad order, inget att producera." : "Make to order: no confirmed order, nothing to produce.";
     return sv
@@ -178,6 +203,8 @@ export interface BuildSetting {
   buildDaysAssumed?: boolean;
   fridayTarget?: number;
   fridayTargetAssumed?: boolean;
+  triggerDays?: number;
+  triggerDaysAssumed?: boolean;
 }
 export type BuildSettings = Record<string, BuildSetting>;
 
@@ -198,14 +225,17 @@ export function buildSettingsFrom(register: Register, learned: LearnedStore | un
     else if (usable(l?.buildDays)) Object.assign(s, { buildDays: l!.buildDays!.value, buildDaysAssumed: l!.buildDays!.source !== "user" });
     if (r?.fridayTarget !== undefined) Object.assign(s, { fridayTarget: r.fridayTarget, fridayTargetAssumed: false });
     else if (usable(l?.fridayTarget)) Object.assign(s, { fridayTarget: l!.fridayTarget!.value, fridayTargetAssumed: l!.fridayTarget!.source !== "user" });
+    if (r?.triggerDays !== undefined) Object.assign(s, { triggerDays: r.triggerDays, triggerDaysAssumed: false });
+    else if (usable(l?.triggerDays)) Object.assign(s, { triggerDays: l!.triggerDays!.value, triggerDaysAssumed: l!.triggerDays!.source !== "user" });
     if (s.type !== undefined) out[id] = s;
   }
   return out;
 }
 
 /** The parameters to use: the setting's, else the defaults (flagged assumed). */
-export function resolveBuild(s: BuildSetting): { buildDays: number; fridayTarget: number; assumed: boolean } {
+export function resolveBuild(s: BuildSetting): { buildDays: number; fridayTarget: number; triggerDays: number; assumed: boolean } {
   return {
+    triggerDays: s.triggerDays ?? DEFAULT_TRIGGER_DAYS,
     buildDays: s.buildDays ?? DEFAULT_BUILD_DAYS,
     fridayTarget: s.fridayTarget ?? DEFAULT_FRIDAY_TARGET,
     assumed: !!s.typeAssumed || s.buildDays === undefined || !!s.buildDaysAssumed || s.fridayTarget === undefined || !!s.fridayTargetAssumed,

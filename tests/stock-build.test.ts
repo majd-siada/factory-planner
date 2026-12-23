@@ -218,3 +218,15 @@ describe("the trigger counts calendar days (the planner's own rule)", () => {
     expect(requirementFor({ ...stock, date: "2026-12-25", saldo: -1, demand }).triggered).toBe(true); // a shortage always triggers
   });
 });
+
+describe("suggestions stay suggestions: the plan item says which settings are assumed", () => {
+  it("assumedFields lists learned / calibrated / default settings; the user's own are not in it", () => {
+    const user = itemOf(plan("stock", { buildDays: 2, fridayTarget: 0.9, triggerDays: 1 }))!;
+    expect(user.build!.assumedFields).toEqual([]);
+    const partly = itemOf(plan("stock", { buildDays: 2 }))!;
+    expect(partly.build!.assumedFields).toEqual(["fridayTarget", "triggerDays"]);
+    const L = (value: number) => ({ value, source: "learned" as const, reliable: true });
+    const settings = buildSettingsFrom({ "1": { productionType: "stock" } }, { version: 1, learnedAt: "x", settings: { inactiveAfterWeeks: 26, minEventsReliable: 4 }, lines: [], seasonality: { byWeek: [] }, weeksRead: 1, firstWeek: "", lastWeek: "", products: [{ id: "1", name: "A", line: L(1), firstSeenWeek: "", lastSeenWeek: "", active: true, isNew: false, palletSize: { value: null, source: "learned", reliable: false }, reserve: { value: null, source: "learned", reliable: false }, safety: { value: null, source: "learned", reliable: false }, maxLevel: { value: null, source: "learned", reliable: false }, productionWeekdays: [], weeksWithProduction: 0, buildDays: L(3) }] as unknown as LearnedStore["products"] });
+    expect(resolveBuild(settings["1"]).assumedFields).toEqual(["buildDays", "fridayTarget", "triggerDays"]); // the register's type is the user's; learned build days are assumed
+  });
+});

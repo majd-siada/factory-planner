@@ -244,8 +244,15 @@ export function buildSettingsFrom(register: Register, learned: LearnedStore | un
 }
 
 /** The parameters to use: the setting's, else the defaults (flagged assumed). */
-export function resolveBuild(s: BuildSetting): { buildDays: number; fridayTarget: number; triggerDays: number; assumed: boolean } {
+export function resolveBuild(s: BuildSetting): { buildDays: number; fridayTarget: number; triggerDays: number; assumed: boolean; assumedFields: string[] } {
+  const assumedFields = [
+    ...(s.typeAssumed ? ["productionType"] : []),
+    ...(s.buildDays === undefined || s.buildDaysAssumed ? ["buildDays"] : []),
+    ...(s.fridayTarget === undefined || s.fridayTargetAssumed ? ["fridayTarget"] : []),
+    ...(s.triggerDays === undefined || s.triggerDaysAssumed ? ["triggerDays"] : []),
+  ];
   return {
+    assumedFields,
     triggerDays: s.triggerDays ?? DEFAULT_TRIGGER_DAYS,
     buildDays: s.buildDays ?? DEFAULT_BUILD_DAYS,
     fridayTarget: s.fridayTarget ?? DEFAULT_FRIDAY_TARGET,

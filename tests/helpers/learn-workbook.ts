@@ -14,6 +14,8 @@ export interface SynthProduct {
   name: string;
   /** (week index 0.., weekday 1..5) -> { plan, orders }; missing = zeros. */
   at: (w: number, wd: number) => { plan?: number; orders?: number };
+  /** Stock counted in the first week (Inv. Jeeves); default 500. */
+  opening?: number;
 }
 
 export function sheetsFor(products: SynthProduct[], opts: { weeks?: number; helpers?: boolean } = {}): { name: string; rows: Cell[][] }[] {
@@ -23,7 +25,7 @@ export function sheetsFor(products: SynthProduct[], opts: { weeks?: number; help
     const monday = addDays(START_MONDAY, 7 * w);
     const rows: Cell[][] = [["", "", "", "", "", "", "Måndag (anm.)"], ["", "", "", "", "", "", "", "C1"], HEADER];
     for (const p of products) {
-      const row: Cell[] = [p.id, `A-${p.id}`, p.name, 0, 0, w === 0 ? 500 : null];
+      const row: Cell[] = [p.id, `A-${p.id}`, p.name, 0, 0, w === 0 ? (p.opening ?? 500) : null];
       for (let wd = 1; wd <= 5; wd++) {
         const f = p.at(w, wd);
         if (wd > 1) row.push(0);

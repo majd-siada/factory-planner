@@ -21,6 +21,8 @@ import {
   type LearnSummary,
   type UserValues,
 } from "./learn-types";
+import { buildStatsOf, medianOfNumbers, roundHalf, type BuildStats } from "./learn-build";
+import { DEFAULT_BUILD_DAYS, DEFAULT_FRIDAY_TARGET, type LearnedProductionType } from "./stock-build-types";
 import { isWeekSheet, parseWeekSheet, suggestLine, type Cell, type DayFigures, type Problem, type ProductWeek } from "./planning";
 import { kgFromSpec, own, resolveInfo, specFromName, type Register } from "./products";
 import { LINE_IDS, type AppSettings, type LineId } from "./settings-types";
@@ -134,6 +136,7 @@ export function learnFromSheets(
   const lastIdx = weeks.length - 1;
   const hasRegister = Object.keys(register).length > 0;
   const products: LearnedProduct[] = [];
+  const builds: BuildStats[] = [];
   const lineOfProduct = new Map<string, LineId | null>();
   const sizeOfProduct = new Map<string, number>();
 
@@ -169,6 +172,8 @@ export function learnFromSheets(
     const isActive = anyOrder && weeks.length > 0 && isoWeeksBetween(weeks[lastOrder].monday, weeks[lastIdx].monday) < learnSettings.inactiveAfterWeeks;
 
     const stats = deriveStats(a.weeks, 1);
+    const mondays = a.weekIdx.map((i) => weeks[i].monday);
+    const bstats = buildStatsOf(a.weeks, mondays);
     const w = a.weeks.length;
     // line: the register's line is the user's; otherwise the existing name rules; otherwise nothing
     const suggested = suggestLine(name);
@@ -209,8 +214,11 @@ export function learnFromSheets(
       maxLevel,
       productionWeekdays: [...production.entries()].filter(([, n]) => weeksWithProduction > 0 && n / weeksWithProduction >= WEEKDAY_SHARE).map(([wd]) => wd).sort((x, y) => x - y),
       weeksWithProduction,
+      ...buildFields(saved, bstats, a.weeks.length, learnSettings),
     });
+    builds.push(bstats);
   }
+  decideTypes(products, builds, learnSettings);
   products.sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
 
   const lines = learnLines(accs, weeks, lineOfProduct, sizeOfProduct, register, learnSettings);
@@ -228,6 +236,50 @@ export function learnFromSheets(
     summary: { newProducts: products.filter((p) => p.isNew).map((p) => p.id), stoppedProducts: [], reactivated: [], changed: [] },
     warnings,
   };
+}
+
+/** buildDays and fridayTarget (and a provisional production type, decided across products by decideTypes). The register's values are the user's. */
+function buildFields(saved: ReturnType<typeof own>, b: BuildStats, weeks: number, ls: LearnSettings): Pick<LearnedProduct, "productionType" | "buildDays" | "fridayTarget"> {
+  const enough = b.runs >= ls.minEventsReliable;
+  const days: Learned<number> =
+    saved?.buildDays !== undefined
+      ? userValue(saved.buildDays)
+      : b.runs === 0
+        ? learnedNumber(null, undefined, false, "no_data")
+        : learnedNumber(Math.min(10, Math.max(0.5, roundHalf(medianOfNumbers(b.coverDays)!))), spread(b.coverDays.map((x) => Math.round(x * 10) / 10), weeks, b.runs), enough, enough ? undefined : "too_few_events");
+  const fri = b.fridayShares;
+  const friday: Learned<number> =
+    saved?.fridayTarget !== undefined
+      ? userValue(saved.fridayTarget)
+      : fri.length === 0
+        ? learnedNumber(null, undefined, false, "no_data")
+        : learnedNumber(Math.min(1.5, Math.max(0, Math.round(medianOfNumbers(fri)! * 100) / 100)), spread(fri.map((x) => Math.round(x * 100) / 100), weeks, fri.length), fri.length >= ls.minEventsReliable, fri.length >= ls.minEventsReliable ? undefined : "too_few_events");
+  const type: LearnedProductionType =
+    saved?.productionType !== undefined
+      ? { value: saved.productionType, source: "user", reliable: true, runs: b.runs, runsAtZeroStock: b.runsAtZeroStock, shareZero: b.runs ? b.runsAtZeroStock / b.runs : 0, basis: "share" }
+      : { value: null, source: "learned", reliable: false, ...(b.runs === 0 ? { reason: "no_data" as const } : {}), runs: b.runs, runsAtZeroStock: b.runsAtZeroStock, shareZero: b.runs ? b.runsAtZeroStock / b.runs : 0, basis: "share" };
+  return { productionType: type, buildDays: days, fridayTarget: friday };
+}
+
+/** Production type per product: at least 60 % of the runs starting at zero stock = make to order, under 30 % = make to stock; in between by volume and order
+ *  frequency (frequent orders and an above-median volume = stock). Reliable from `minEventsReliable` runs. */
+function decideTypes(products: LearnedProduct[], builds: BuildStats[], ls: LearnSettings): void {
+  const medianVolume = medianOfNumbers(builds.filter((b) => b.runs > 0).map((b) => b.avgOrdersPerOrderDay)) ?? 0;
+  products.forEach((p, k) => {
+    const t = p.productionType;
+    const b = builds[k];
+    if (!t || t.source === "user" || t.runs === 0) return;
+    const enough = t.runs >= ls.minEventsReliable;
+    let value: "stock" | "order";
+    let basis: "share" | "volume" = "share";
+    if (t.shareZero >= 0.6) value = "order";
+    else if (t.shareZero < 0.3) value = "stock";
+    else {
+      basis = "volume";
+      value = b.orderDayShare >= 0.6 && b.avgOrdersPerOrderDay >= medianVolume ? "stock" : "order";
+    }
+    p.productionType = { ...t, value, basis, reliable: enough, ...(enough ? {} : { reason: "too_few_events" as const }), evidence: { weeks: p.weeksWithProduction, events: t.runs } };
+  });
 }
 
 const isoWeeksBetween = (fromMonday: string, toMonday: string) => Math.round((Date.parse(`${toMonday}T00:00:00Z`) - Date.parse(`${fromMonday}T00:00:00Z`)) / (7 * 86_400_000));
@@ -359,6 +411,16 @@ export function mergeLearned(stored: LearnedStore | null | undefined, fresh: Lea
       (merged as unknown as Record<string, Learned<unknown>>)[f] = pick(old?.[f] as Learned<unknown> | undefined, p[f] as Learned<unknown>, typed[f]);
       changeOf(p.id, f, old?.[f] as Learned<unknown> | undefined, merged[f] as Learned<unknown>);
     }
+    for (const f of ["buildDays", "fridayTarget"] as const) {
+      if (!p[f]) continue;
+      merged[f] = pick(old?.[f], p[f]!, typed[f]);
+      changeOf(p.id, f, old?.[f], merged[f]!);
+    }
+    if (p.productionType) {
+      const was = old?.productionType;
+      merged.productionType = p.productionType.source === "user" ? p.productionType : was && was.source === "user" ? was : p.productionType;
+      changeOf(p.id, "productionType", was, merged.productionType);
+    }
     if (stored && !old) summary.newProducts.push(p.id);
     if (old && old.active && !p.active) summary.stoppedProducts.push(p.id);
     if (old && !old.active && p.active) summary.reactivated.push(p.id);
@@ -403,7 +465,7 @@ export function mergeLearned(stored: LearnedStore | null | undefined, fresh: Lea
 
 /** Turns one learned suggestion into the user's own value (it is then never overwritten by learning). Unchanged when there is no value to accept. */
 export function acceptLearned(store: LearnedStore, key: AcceptKey): LearnedStore {
-  const accept = <T,>(l: Learned<T>): Learned<T> => (l.value === null ? l : { ...l, source: "user", reliable: true, reason: undefined });
+  const accept = <T,>(l: Learned<T>): Learned<T> => (!l || l.value === null ? l : { ...l, source: "user", reliable: true, reason: undefined });
   if (key.kind === "product") {
     return { ...store, products: store.products.map((p) => (p.id === key.id ? { ...p, [key.field]: accept(p[key.field] as Learned<unknown>) } : p)) };
   }
@@ -412,9 +474,15 @@ export function acceptLearned(store: LearnedStore, key: AcceptKey): LearnedStore
 
 /** The user types a value for a learned parameter: it becomes the user's value (never overwritten by learning). Unknown product / line: unchanged. */
 export function setUserValue(store: LearnedStore, key: AcceptKey, value: number): LearnedStore {
+  if (key.kind === "product" && key.field === "productionType") return store; // the production type is text: use setProductionType
   const set = <T extends number>(l: Learned<T>): Learned<T> => ({ value: value as T, source: "user", reliable: true, ...(l.evidence ? { evidence: l.evidence } : {}) });
   if (key.kind === "product") return { ...store, products: store.products.map((p) => (p.id === key.id ? { ...p, [key.field]: set(p[key.field] as Learned<number>) } : p)) };
   return { ...store, lines: store.lines.map((l) => (l.line === key.line ? { ...l, [key.field]: set(l[key.field] as Learned<number>) } : l)) };
+}
+
+/** The user sets a product's production type (it then wins over the learned one and is never overwritten). */
+export function setProductionType(store: LearnedStore, id: string, type: "stock" | "order"): LearnedStore {
+  return { ...store, products: store.products.map((p) => (p.id === id ? { ...p, productionType: { runs: 0, runsAtZeroStock: 0, shareZero: 0, basis: "share" as const, ...p.productionType, value: type, source: "user" as const, reliable: true, reason: undefined } } : p)) };
 }
 
 /** Register rows for the learned products (id, full name, line, spec, kg per carton), so the register fills without typing.

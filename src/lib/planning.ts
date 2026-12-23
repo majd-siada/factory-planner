@@ -56,8 +56,8 @@ export interface ProductRef {
 export interface DayFigures {
   orders: number;
   plan: number; // what the planner wrote in "Plan <DAY>"
-  /** The sheet's own Saldo cell of the day (stock after the day's orders, before its production). Only present when the sheet's Saldo column is TRUSTED (see parseWeekSheet). */
-  saldo?: number;
+  /** The sheet's own Saldo cell of the day = the stock at the START of the day. Only present when the sheet's Saldo column is TRUSTED (see parseWeekSheet). */
+  saldoCell?: number;
 }
 
 export interface ProductWeek extends ProductRef {
@@ -325,9 +325,10 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
   return { products, problems, blocks, headerIndex };
 }
 
-/** The sheet\'s own Saldo cells are used only when they follow the day convention (Saldo(D) = Saldo(D-1) + Plan(D-1) - Orders(D)) on at least 90 % of at least 20
- *  informative day transitions (all-zero ones prove nothing): then they ARE the planner\'s book stock (opening stock of the week and the actual trajectory). A sheet whose Saldo column is empty, zeros or
- *  anything else is ignored (the stock is then carried / counted as before). */
+/** The sheet's own Saldo cells (the stock at the START of each day) are used only when they follow the sheet's own formula: cell(D) = cell(D-1) + Plan(D-1) - orders(D-1)
+ *  (the orders listed beside Plan D-1 are what its Saldo formula subtracts) on at least 90 % of at least 20 informative day transitions (all-zero ones prove nothing).
+ *  Then they ARE the planner's book stock and anchor each day. An empty, zero-filler or inconsistent Saldo column is ignored (the stock is carried as before).
+ *  Monday's cell is not used as the week's opening (its header is "Saldo Fredag"): the opening is the carry. */
 function trustSaldoCells(products: ProductWeek[], cells: Partial<Record<number, number>>[]): void {
   const order = [1, 2, 3, 4, 5, 6, 0];
   let total = 0;
@@ -338,7 +339,7 @@ function trustSaldoCells(products: ProductWeek[], cells: Partial<Record<number, 
       const prev = days[k - 1];
       const cur = days[k];
       if (order.indexOf(cur) !== order.indexOf(prev) + 1) continue; // consecutive days only
-      const expected = cells[i][prev]! + p.days[prev]!.plan - p.days[cur]!.orders;
+      const expected = cells[i][prev]! + p.days[prev]!.plan - p.days[prev]!.orders;
       if (expected === 0 && cells[i][cur] === 0 && cells[i][prev] === 0) continue; // an all-zero transition proves nothing (a filler column is consistent with itself)
       total++;
       if (Math.abs(cells[i][cur]! - expected) <= 0.5) consistent++;
@@ -346,12 +347,7 @@ function trustSaldoCells(products: ProductWeek[], cells: Partial<Record<number, 
   });
   if (total < 20 || consistent / total < 0.9) return;
   products.forEach((p, i) => {
-    for (const d of order) if (cells[i][d] !== undefined && p.days[d]) p.days[d]!.saldo = cells[i][d];
-    const first = order.find((d) => p.days[d]?.saldo !== undefined);
-    if (first === 1) {
-      p.startStock = p.days[1]!.saldo! + p.days[1]!.orders; // Monday: the stock the week starts with
-      p.startStockCounted = true;
-    }
+    for (const d of order) if (cells[i][d] !== undefined && p.days[d] && d !== 1) p.days[d]!.saldoCell = cells[i][d];
   });
 }
 

@@ -44,8 +44,8 @@ interface Prod {
 }
 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
-const BUILD_GRID = [1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6]; // build days: 1 to 10 in halves; the grid covers the useful part
-const FRIDAY_GRID = [0.5, 0.7, 0.9, 1.1, 1.3];
+const BUILD_GRID = [1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8, 10]; // build days: 1 to 10 in halves; the grid covers the useful part
+const FRIDAY_GRID = [0.3, 0.5, 0.7, 0.9, 1.1, 1.3, 1.5];
 const TRIGGER_DAYS_GRID = [0.5, 1, 1.5, 2, 3];
 const TRIGGER_GRID = [0, 0.5, 1]; // x one pallet (x 1 carton without a pallet size)
 
@@ -189,63 +189,85 @@ function replay(days: { day: PDay; demand: DemandDay[] }[], rule: Rule, s: Stati
   }
 }
 
-const cost = (days: { day: PDay; demand: DemandDay[] }[], rule: Rule, s: Static) => {
+interface Score {
+  /** share of the active days where produce / no-produce agrees with the planner (decision on the planner's own stock) */
+  agree: number;
+  /** |engine volume on its own trajectory - planner volume| / planner volume */
+  gap: number;
+  /** mean quantity error on the days both produce, relative to the usual run */
+  qerr: number;
+}
+
+/** The three numbers a candidate is judged by: agreement first, then volume, then quantity per run. */
+const scoreOf = (days: { day: PDay; demand: DemandDay[] }[], rule: Rule, s: Static): Score => {
   const scale = Math.max(1, s.batch, days.reduce((t, d) => t + d.day.plan, 0) / Math.max(1, days.filter((d) => d.day.plan > 0).length));
-  let c = 0;
+  let active = 0;
+  let agree = 0;
+  let qerr = 0;
   let sim = days.length > 0 ? days[0].day.start : 0;
   let simSum = 0;
   let planSum = 0;
-  let runs = 0;
   for (const { day, demand } of days) {
     const e = rule(day, { start: day.start }, demand);
-    if (e > 0 || day.plan > 0) c += (e > 0 !== day.plan > 0 ? 1 : 0) + Math.abs(e - day.plan) / scale;
-    // volume: the engine on its own stock must make about what the planner made (a rule that matches the days but under- or over-produces overall is penalised)
+    if (e > 0 || day.plan > 0) {
+      active++;
+      if (e > 0 === day.plan > 0) agree++;
+      qerr += Math.abs(e - day.plan) / scale;
+    }
+    // volume: the engine on its own stock must make about what the planner made
     const eSim = rule(day, { start: sim }, demand);
     sim = sim - day.orders + eSim;
     simSum += eSim;
     planSum += day.plan;
-    if (day.plan > 0) runs++;
   }
-  return c + 2 * Math.max(1, runs) * (Math.abs(simSum - planSum) / Math.max(1, planSum));
+  return { agree: active === 0 ? 1 : agree / active, gap: Math.abs(simSum - planSum) / Math.max(1, planSum), qerr: active === 0 ? 0 : qerr / active };
 };
 
-/** The rule only (no parameter search): the learned default, make to order or the old coverage rule, whichever imitates the planner best on the older weeks (3 % margin). */
+/** a is better than b: agreement first; among candidates within one point of agreement the volume closest to the planner's (2 points of volume to count); then the quantity per run. */
+const better = (a: Score, b: Score): boolean => {
+  if (a.agree > b.agree + 0.01) return true;
+  if (b.agree > a.agree + 0.01) return false;
+  if (a.gap < b.gap - 0.02) return true;
+  if (b.gap < a.gap - 0.02) return false;
+  return a.qerr < b.qerr * 0.97;
+};
+
+/** The best candidate by `better`; the incumbent stays unless a candidate is better by it (so noise is not fitted). */
+function pickBest(days: { day: PDay; demand: DemandDay[] }[], s: Static, incumbent: Params, cands: Params[]): Params {
+  const rule = (p: Params): Rule => (day, st, demand) => build(p, s, { ...day, start: st.start }, st.start - day.orders, demand);
+  let best = incumbent;
+  let bestScore = scoreOf(days, rule(incumbent), s);
+  for (const c of cands) {
+    const sc = scoreOf(days, rule(c), s);
+    if (better(sc, bestScore)) (best = c), (bestScore = sc);
+  }
+  return best;
+}
+
+/** The rule only (no parameter search): the learned default, make to order or the old coverage rule, whichever imitates the planner best on the older weeks. */
 function chooseRule(days: { day: PDay; demand: DemandDay[] }[], s: Static, base: Params, typed = false): Params {
   // A product with no evidence on the older weeks (few days with orders or Plan) falls back to the old coverage rule: no stock is built on nothing (a typed value is never demoted).
   const evidence = days.filter((d) => d.day.plan > 0 || d.day.orders > 0).length;
   if (!typed && evidence < 20) return { ...base, type: "coverage" };
-  const rule = (p: Params): Rule => (day, st, demand) => build(p, s, { ...day, start: st.start }, st.start - day.orders, demand);
-  const costOf = (p: Params) => cost(days, rule(p), s);
-  const best = [{ ...base, type: "order" as const }, { ...base, type: "coverage" as const }].map((p) => ({ p, c: costOf(p) })).sort((a, b) => a.c - b.c)[0];
-  return best.c < costOf(base) * 0.97 ? best.p : base;
+  return pickBest(days, s, base, [{ ...base, type: "order" as const }, { ...base, type: "coverage" as const }]);
 }
 
-/** Coordinate search per product: build days, Friday target and trigger for make to stock, the trigger for make to order, then the better of the two types.
- *  A change must beat the incumbent (the learned defaults) by at least 3 % of its cost on the older weeks, so noise is not fitted. */
+/** Coordinate search per product: build days, Friday target and trigger for make to stock, the trigger for make to order, the old coverage rule as a third candidate.
+ *  Agreement with the planner decides first; within a point of it the volume closest to the planner's; a change must beat the incumbent (the learned defaults). */
 function calibrate(days: { day: PDay; demand: DemandDay[] }[], s: Static, base: Params): Params {
-  const rule = (p: Params): Rule => (day, st, demand) => build(p, s, { ...day, start: st.start }, st.start - day.orders, demand);
-  const costOf = (p: Params) => cost(days, rule(p), s);
-  const improve = (incumbent: Params, cands: Params[]): Params => {
-    const inc = costOf(incumbent);
-    const top = cands.map((p) => ({ p, c: costOf(p) })).sort((a, b) => a.c - b.c)[0];
-    return top && top.c < inc * 0.97 ? top.p : incumbent;
-  };
   const tune = (start: Params): Params => {
-    let p = improve(start, BUILD_GRID.map((buildDays) => ({ ...start, buildDays })));
+    let p = pickBest(days, s, start, BUILD_GRID.map((buildDays) => ({ ...start, buildDays })));
     if (start.type === "stock") {
-      p = improve(p, TRIGGER_DAYS_GRID.map((triggerDays) => ({ ...p, triggerDays })));
-      p = improve(p, FRIDAY_GRID.map((fridayTarget) => ({ ...p, fridayTarget })));
+      p = pickBest(days, s, p, TRIGGER_DAYS_GRID.map((triggerDays) => ({ ...p, triggerDays })));
+      p = pickBest(days, s, p, FRIDAY_GRID.map((fridayTarget) => ({ ...p, fridayTarget })));
     }
-    return improve(p, TRIGGER_GRID.map((trigger) => ({ ...p, trigger })));
+    return pickBest(days, s, p, TRIGGER_GRID.map((trigger) => ({ ...p, trigger })));
   };
   const asStock = tune({ ...base, type: "stock" });
-  const asOrder = improve({ ...base, type: "order" }, TRIGGER_GRID.map((trigger) => ({ ...base, type: "order" as const, trigger })));
-  const incumbent = base.type === "order" ? asOrder : asStock;
-  const other = base.type === "order" ? asStock : asOrder;
-  const best = costOf(other) < costOf(incumbent) * 0.97 ? other : incumbent;
-  // The old coverage rule is a third candidate: kept for a product when it imitates the planner clearly better than building (or making to order) does.
-  const coverage: Params = { ...base, type: "coverage" };
-  return costOf(coverage) < costOf(best) * 0.97 ? coverage : best;
+  const asOrder = pickBest(days, s, { ...base, type: "order" }, TRIGGER_GRID.map((trigger) => ({ ...base, type: "order" as const, trigger })));
+  const first = base.type === "order" ? asOrder : asStock;
+  const second = base.type === "order" ? asStock : asOrder;
+  return pickBest(days, s, first, [second, { ...base, type: "coverage" }]);
 }
 
 // ---------- the report ----------

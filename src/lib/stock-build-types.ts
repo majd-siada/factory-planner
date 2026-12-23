@@ -55,6 +55,8 @@ export interface BuildExplanation {
   /** needed rounded UP to whole pallets. */
   rounded: number;
   buildDays: number;
+  /** Which of the product's settings are NOT the user's own (learned, calibrated or default): "assumed, confirm". Names: productionType, buildDays, fridayTarget, triggerDays. */
+  assumedFields?: string[];
   /** Friday only: the share used for next week's expected orders. */
   fridayTarget?: number;
   /** Make to stock: the coverage trigger. `triggered` = the stock after today's orders (saldo) is below `triggerDemand` (+ safety + reserve), the demand of the next `triggerDays` order-days. Without it nothing is produced, however low the target. */

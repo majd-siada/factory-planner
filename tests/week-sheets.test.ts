@@ -27,13 +27,14 @@ describe("ISO week 53 and the year boundary", () => {
     expect(findWeekSheet(sheets, "2027-01-04")?.name).toBe("701");
   });
   it("stock carries from 653 into 701 and the look-ahead of Sunday 2027-01-03 reads 701's Monday", () => {
-    // 653: start 100, Mon -40 -> 60, Tue -30 -> 30; Wed..Sun nothing: 701 has no count, so it starts at 30
+    // the stock is CARRIED whenever there is a previous week (the counts of 653 / 701 never override it):
+    // 652: 5 - 80 (Tue) = -75; 653: -75 - 40 (Mon) - 30 (Tue) = -145; 701 starts there
     const inv = computeInventory({ sheets, date: "2027-01-04", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 1 });
-    expect(inv.items[0].onHand).toBe(30);
+    expect(inv.items[0].onHand).toBe(-145);
     const { result, candidates } = planForDateDetailed(sheets, "2027-01-03", () => ({ line: 1 }), 1, "suggestion", {});
-    // Sunday has no day block; the look-ahead is Monday 2027-01-04 (701): orders 20, against the carried stock 30
+    // Sunday has no day block; the look-ahead is Monday 2027-01-04 (701): orders 20, against the carried stock -145
     const item = [...result.lines.flatMap((l) => l.items), ...candidates][0];
-    expect(item).toMatchObject({ stock: 30, ordersAhead: 20 });
+    expect(item).toMatchObject({ stock: -145, ordersAhead: 20 });
   });
   it("KPIs across 2026-W53 -> 2027-W01: both weeks appear, stock is carried, same-weekday history crosses the boundary", () => {
     const k = buildKpiResponse({ sheets, from: "2026-12-28", to: "2027-01-10", lang: "en" });
@@ -48,7 +49,7 @@ describe("ISO week 53 and the year boundary", () => {
 describe("helper and template sheets", () => {
   it("are ignored silently: no problems, no sheet_missing, for a date whose week sheet exists", () => {
     const out = buildPlanResponse({ sheets, date: "2026-12-29", lang: "en", register: { "1": { name: "A", line: 1, cartonCount: 10 } } });
-    expect(out.problemsDetail).toEqual([]);
+    expect(out.problemsDetail.filter((p) => p.kind !== "count_differs")).toEqual([]);
     expect(out.sheet).toMatchObject({ name: "653", found: true });
   });
   it("isWeekSheet: the name must be a week code (digit + week 01-53, or 2-digit year + week) AND the sheet needs the header row", () => {

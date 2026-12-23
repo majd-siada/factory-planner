@@ -6,14 +6,14 @@ import type { Lang } from "@/lib/i18n";
 import { ProgressStatus } from "./ProgressStatus";
 import { LangSelect } from "./LangSelect";
 import { Breadcrumb } from "./Breadcrumb";
-import { IconCapacity, IconDownload, IconKpi, IconLines, IconOverview, IconPrint, IconRegister, IconSettings, IconWorkbook } from "./icons";
+import { IconCalendar, IconCapacity, IconDownload, IconKpi, IconLines, IconOverview, IconPrint, IconRegister, IconSettings, IconWorkbook } from "./icons";
 import { Nav, type NavGroup } from "./Nav";
 
 export interface ShellLabels {
   appName: string; subtitle: string; workspace: string; preferences: string; skip: string; exportPdf: string;
-  navOverview: string; navWorkbook: string; navLines: string; navCapacity: string; navPrintout: string; navRegister: string; navDashboard: string; navSettings: string;
+  navOverview: string; navWorkbook: string; navLines: string; navCapacity: string; navOutlook: string; navPrintout: string; navRegister: string; navDashboard: string; navSettings: string;
   workspaceCard: string; workspaceMode: string; language: string;
-  progress: { reading: string; learning: string; planning: string; kpi: string; pdf: string };
+  progress: { reading: string; learning: string; outlook: string; planning: string; kpi: string; pdf: string };
 }
 
 export function AppShell({ lang, labels: l, trial, children }: { lang: Lang; labels: ShellLabels; trial: boolean; children: React.ReactNode }) {
@@ -25,6 +25,7 @@ export function AppShell({ lang, labels: l, trial, children }: { lang: Lang; lab
         { href: "/workbook", label: l.navWorkbook, icon: <IconWorkbook /> },
         { href: "/lines", label: l.navLines, icon: <IconLines /> },
         { href: "/capacity", label: l.navCapacity, icon: <IconCapacity /> },
+        { href: "/outlook", label: l.navOutlook, icon: <IconCalendar /> },
         { href: "/printout", label: l.navPrintout, icon: <IconPrint /> },
         { href: "/register", label: l.navRegister, icon: <IconRegister /> },
         { href: "/dashboard", label: l.navDashboard, icon: <IconKpi /> },

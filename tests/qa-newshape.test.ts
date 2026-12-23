@@ -79,7 +79,7 @@ describe("plan across the boundary", () => {
     for (let i = 0; i < 14; i++) {
       const d = new Date(Date.UTC(2026, 11, 28 + i)).toISOString().slice(0, 10);
       const out = run(d); expect(out.sheet?.found, d).toBe(true);
-      expect(out.problemsDetail.filter((p) => p.kind !== "unknown_product"), d).toEqual([]);
+      expect(out.problemsDetail.filter((p) => p.kind !== "unknown_product" && p.kind !== "count_differs"), d).toEqual([]);
     }
   });
   it("Sunday 2027-01-03 looks ahead into 701 (Monday 2027-01-04) without a problem", () => {

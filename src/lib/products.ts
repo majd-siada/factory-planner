@@ -1,6 +1,7 @@
 // The product register: facts about each product that the order file does not
 // have (line, allergen, brand ...). Entered in the app, keyed by article number.
 // Pure functions only; storage lives in db.ts (server) or the browser (trial).
+import type { ProductionType } from "./stock-build-types";
 import { LINES, suggestLine, type Line } from "./planning";
 import { validateCell } from "./register-validation";
 import type { RegisterField } from "./register-types";
@@ -22,6 +23,10 @@ export interface ProductInfo {
   marking?: string;
   unit?: Unit;
   kgPerCarton?: number;
+  productionType?: ProductionType;
+  buildDays?: number;
+  fridayTarget?: number;
+  triggerDays?: number;
 }
 export type Register = Record<string, ProductInfo>; // key = article number
 
@@ -140,6 +145,10 @@ export function sanitizeRegister(input: unknown): Register {
       marking: text(r.marking, 30),
       unit: UNITS.includes(r.unit as Unit) ? (r.unit as Unit) : undefined,
       kgPerCarton: Number.isFinite(kg) && kg > 0 && kg <= 1000 ? kg : undefined,
+      productionType: cell("productionType") as ProductionType | undefined,
+      buildDays: cell("buildDays") as number | undefined,
+      fridayTarget: cell("fridayTarget") as number | undefined,
+      triggerDays: cell("triggerDays") as number | undefined,
     };
     const clean = Object.fromEntries(Object.entries(info).filter(([, v]) => v !== undefined)) as ProductInfo;
     if (Object.keys(clean).length > 0) out[id] = clean;

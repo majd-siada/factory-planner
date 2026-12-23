@@ -107,7 +107,7 @@ describe("parseWeekSheet", () => {
 
   it("reads every product with its start stock and each day's plan and orders", () => {
     expect(products.map((p) => p.id)).toEqual(["194101", "194091", "194087"]);
-    expect(products[0]).toEqual({
+    expect(products[0]).toMatchObject({
       id: "194101",
       name: "Hummus Original 275gx6",
       startStock: 2781,
@@ -223,19 +223,21 @@ describe("parseWeekSheet: last block (Saturday / Sunday)", () => {
     expect(products[0].days).toEqual({ 6: { plan: 0, orders: 5 }, 0: { plan: 0, orders: 15 } });
   });
 
-  it("tells a blank Inv. Jeeves apart from a counted 0", () => {
+  it("a blank AND a 0 in Inv. Jeeves are 'not counted' (0 is a filler in the real file: the stock carries over); a value above 0 is a count", () => {
     expect(parseWeekSheet("x", weekW(null, 1, 0, 0)).products[0]).toMatchObject({ startStock: 0, startStockCounted: false });
-    expect(parseWeekSheet("x", weekW(0, 1, 0, 0)).products[0]).toMatchObject({ startStock: 0, startStockCounted: true });
+    expect(parseWeekSheet("x", weekW(0, 1, 0, 0)).products[0]).toMatchObject({ startStock: 0, startStockCounted: false });
+    expect(parseWeekSheet("x", weekW(40, 1, 0, 0)).products[0]).toMatchObject({ startStock: 40, startStockCounted: true });
   });
 });
 
 describe("week boundary", () => {
   const prev: ProductWeek = { id: "1", name: "A", startStock: 100, startStockCounted: true, days: { 1: { plan: 50, orders: 80 }, 6: { plan: 0, orders: 20 } } };
   it("weekEndStock rolls the whole week", () => expect(weekEndStock(prev)).toBe(50)); // 100 + 50 - 80 - 20
-  it("carries stock over when the new week has no count, but a count resets it", () => {
+  it("carries stock over from the previous week whenever there is one (a count never overrides the carry); a first week uses its count", () => {
     const blank: ProductWeek = { id: "1", name: "A", startStock: 0, startStockCounted: false, days: {} };
     expect(startStockOf(blank, prev)).toBe(50);
-    expect(startStockOf({ ...blank, startStock: 7, startStockCounted: true }, prev)).toBe(7);
+    expect(startStockOf({ ...blank, startStock: 7, startStockCounted: true }, prev)).toBe(50); // the carry wins; the difference is a warning (count_differs)
+    expect(startStockOf({ ...blank, startStock: 7, startStockCounted: true }, undefined)).toBe(7);
     expect(startStockOf(blank, undefined)).toBe(0);
   });
 

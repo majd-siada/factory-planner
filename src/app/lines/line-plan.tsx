@@ -9,7 +9,8 @@ import type { PlanItem } from "@/lib/planning";
 import type { LineShifts, ShiftName } from "@/lib/settings-types";
 import { Chip } from "../components/Chip";
 import { DataTable, GroupRow } from "../components/DataTable";
-import { ExplainPanel } from "../components/ExplainPanel";
+import { ExplainPanel, type ExplainLine } from "../components/ExplainPanel";
+import type { BuildExplanation } from "@/lib/stock-build-types";
 import { SegmentedSwitch } from "../components/SegmentedSwitch";
 import { SideCard } from "../components/SideCard";
 import { Tabs } from "../components/Tabs";
@@ -175,6 +176,7 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
                           </td>
                           <td className="decision">
                             {i.overridden ? <><Chip tone="neutral">{tr.fpChanged}</Chip> {i.difference !== undefined && <span className="small muted">{tr.fpDifference.replace("{n}", `${i.difference > 0 ? "+" : ""}${i.difference}`)}</span>}</> : i.addedFromSuggestion ? <Chip tone="neutral">{tr.lnDecAdded}</Chip> : (i.quantity ?? i.cartons) === 0 ? <Chip tone="neutral">{tr.lnDecCovered}</Chip> : i.assumed ? <Chip tone="orange" title={tr.dAssumedHelp}>{tr.lnDecReview}</Chip> : <Chip tone="green">{tr.lnDecSuggested}</Chip>}
+                            {i.build && <> <Chip tone="teal">{i.build.type === "stock" ? tr.sbTypeStock : tr.sbTypeOrder}</Chip>{i.build.type === "stock" && <span className="small muted"> {tr.sbRowBuild.replace("{n}", String(i.build.orderDays.length)).replace("{est}", fmt(i.build.estimated))}</span>}</>}
                             {twoShifts && <button type="button" className="secondary small-btn" disabled={src.busy} onClick={() => move(i, activeShift === "day" ? "evening" : "day")}>{activeShift === "day" ? tr.shMoveToEvening : tr.shMoveToDay}<span className="sr-only"> {i.product}</span></button>}
                             <button type="button" className="secondary small-btn" disabled={src.busy} onClick={() => startEdit(i)}>{tr.fpEdit}<span className="sr-only"> {i.product}</span></button>
                             {i.addedFromSuggestion && <button type="button" className="secondary small-btn" disabled={src.busy} onClick={() => remove(i)}>{tr.shRemove}<span className="sr-only"> {i.product}</span></button>}
@@ -210,7 +212,7 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
             {item ? (
               <ExplainPanel
                 title={tr.lnWhy.replace("{n}", fmt(item.quantity ?? item.cartons))}
-                lines={[
+                lines={item.build ? buildLines(item.build, tr) : [
                   { label: tr.lnOnHand, value: fmt(item.stock) },
                   ...(item.reserve !== undefined ? [{ label: tr.lnReserve, value: fmt(item.reserve), sign: "−" as const }] : []),
                   ...(item.incoming ? [{ label: tr.lnIncoming, value: fmt(item.incoming), sign: "+" as const }] : []),
@@ -223,7 +225,7 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
                   ...(item.netRequirement !== undefined ? [{ label: tr.lnNeeded, value: fmt(item.netRequirement) }] : []),
                   ...(item.rounded !== undefined ? [{ label: tr.lnRounded, value: `${fmt(item.rounded)}${item.pallets !== undefined && item.palletSize ? ` (${item.pallets} × ${item.palletSize})` : ""}`, sign: "=" as const }] : []),
                 ]}
-                summary={item.explanation}
+                summary={item.build ? buildSummary(item.build, tr) : item.explanation}
                 finalSay={tr.lnFinalSay}
                 action={<button type="button" className="secondary" onClick={() => startEdit(item)}><IconEdit />{tr.fpEdit}</button>}
               />
@@ -250,4 +252,31 @@ export function LinePlan({ tr, src, date, embedded = false }: { tr: TrialLabels;
       )}
     </>
   );
+}
+
+const dayName = (date: string, tr: TrialLabels) => `${(tr.weekdays as Record<number, string>)[new Date(`${date}T00:00:00Z`).getUTCDay()]?.slice(0, 3) ?? ""} ${date.slice(5)}`;
+
+/** The stock-building arithmetic from the engine's BuildExplanation, line by line (nothing is calculated here). */
+function buildLines(b: BuildExplanation, tr: TrialLabels): ExplainLine[] {
+  const type: ExplainLine = { label: tr.sbFilterType, value: b.type === "stock" ? tr.sbTypeStock : tr.sbTypeOrder };
+  if (b.type === "order") {
+    return [type, { label: tr.sbOrderLine, value: fmt(b.needed) }, { label: tr.sbRounded, value: fmt(b.rounded), sign: "=" }];
+  }
+  return [
+    type,
+    ...b.orderDays.map((d) => ({ label: `${dayName(d.date, tr)} · ${d.source === "confirmed" ? tr.sbDayConfirmed : tr.sbDayEstimated}`, value: fmt(d.quantity) })),
+    { label: tr.sbConfirmed, value: fmt(b.confirmed) },
+    { label: tr.sbEstimated, value: fmt(b.estimated), sign: "+" },
+    ...(b.nextWeekPart ? [{ label: tr.sbNextWeek, value: fmt(b.nextWeekPart) }] : []),
+    { label: tr.sbSafety, value: fmt(b.safety), sign: "+" },
+    { label: tr.sbReserve, value: fmt(b.reserve), sign: "+" },
+    { label: tr.sbSaldo, value: fmt(b.saldo), sign: "−" },
+    { label: tr.sbNeeded, value: fmt(b.needed), sign: "=" },
+    { label: tr.sbRounded, value: fmt(b.rounded), sign: "=" },
+  ];
+}
+function buildSummary(b: BuildExplanation, tr: TrialLabels): string {
+  if (b.type === "order") return tr.sbOrderReason;
+  const text = tr.sbSummaryStock.replace("{n}", String(b.orderDays.length)).replace("{total}", fmt(b.confirmed + b.estimated)).replace("{est}", fmt(b.estimated)).replace("{next}", fmt(b.nextWeekPart));
+  return b.fridayTarget !== undefined ? `${text} ${tr.sbFriday.replace("{pct}", fmt(b.fridayTarget * 100))}` : text;
 }

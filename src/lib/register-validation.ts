@@ -82,6 +82,33 @@ export function validateCell(field: RegisterField, raw: unknown): CellResult {
       if (raw === false || raw === "false") return ok(false);
       return fail("invalid");
     }
+    case "productionType": {
+      if (empty(raw)) return ok(undefined);
+      return raw === "stock" || raw === "order" ? ok(raw) : fail("invalid");
+    }
+    case "buildDays": {
+      // order-days of demand held after production: more than 0, at most 10
+      if (empty(raw)) return ok(undefined);
+      const n = toNumber(raw);
+      if (n === null) return fail("not_number");
+      if (n <= 0) return fail("not_positive");
+      return n >= 1 && n <= 10 && Number.isInteger(n * 2) ? ok(n) : fail("invalid"); // 1 to 10 in steps of 0.5
+    }
+    case "triggerDays": {
+      if (empty(raw)) return ok(undefined);
+      const n = toNumber(raw);
+      if (n === null) return fail("not_number");
+      if (n <= 0) return fail("not_positive");
+      return n >= 0.5 && n <= 5 && Number.isInteger(n * 2) ? ok(n) : fail("invalid");
+    }
+    case "fridayTarget": {
+      // share of next week's expected orders held after Friday: 0..1.5
+      if (empty(raw)) return ok(undefined);
+      const n = toNumber(raw);
+      if (n === null) return fail("not_number");
+      if (n < 0) return fail("negative");
+      return n <= 1.5 ? ok(n) : fail("invalid");
+    }
     case "spec":
       return optionalText(raw, 30);
     case "marking":

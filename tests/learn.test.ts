@@ -240,3 +240,85 @@ describe("real-file shape: text label first, numeric article number second; exac
     expect(line1.typicalCartonsPerDay).toBeGreaterThan(0);
   });
 });
+
+describe("learning how the planner builds stock", () => {
+  // S: steady stock builder (orders 100 a day, makes 250 on Wednesday and Friday, a week's start stock of 500 never runs out)
+  // O: make to order (opening 0; makes Monday what Tuesday's order of 300 needs)
+  // M: two runs only
+  const S = { id: 1, name: "Hummus Lager 275gx6", at: (_w: number, wd: number) => ({ orders: 100, plan: wd === 3 || wd === 5 ? 250 : 0 }) };
+  const O = { id: 2, name: "Hummus Order 275gx6", opening: 0, at: (_w: number, wd: number) => ({ orders: wd === 2 ? 300 : 0, plan: wd === 1 ? 300 : 0 }) };
+  const M = { id: 3, name: "Hummus Sällan 150gx6", at: (w: number, wd: number) => ({ orders: 50, plan: (w === 5 || w === 50) && wd === 2 ? 100 : 0 }) };
+  const r = learnFromSheets(sheetsFor([S, O, M], { weeks: 104, helpers: false }), {}, undefined, DEFAULT_LEARN_SETTINGS, NOW);
+  const get = (id: number) => r.products.find((p) => p.id === String(id))!;
+  it("production type: runs that start at zero stock (saldo <= 0) decide: < 30 % = stock, >= 60 % = order; flagged assumed (learned) with the evidence", () => {
+    expect(get(1).productionType).toMatchObject({ value: "stock", source: "learned", reliable: true, basis: "cover", runs: 208, runsAtZeroStock: 0, shareZero: 0 });
+    expect(get(2).productionType).toMatchObject({ value: "order", source: "learned", reliable: true, runs: 104, runsAtZeroStock: 104, shareZero: 1 });
+  });
+  it("too few runs: a value may be suggested but is flagged unreliable (too_few_events), never trusted by the plan", () => {
+    expect(get(3).productionType).toMatchObject({ runs: 2, reliable: false, reason: "too_few_events" });
+  });
+  it("build days = median order-days covered by the stock after production; Friday target = median Friday end stock / next week's orders", () => {
+    expect(get(1).buildDays!.value).toBeGreaterThanOrEqual(4.5); // 4.5 order-days after Wednesday, 5 after Friday
+    expect(get(1).buildDays!.value).toBeLessThanOrEqual(5);
+    expect(get(1).buildDays).toMatchObject({ source: "learned", reliable: true });
+    expect(get(1).fridayTarget).toMatchObject({ source: "learned", reliable: true });
+    expect(get(1).fridayTarget!.value).toBeGreaterThan(0.95);
+    expect(get(1).fridayTarget!.value).toBeLessThanOrEqual(1);
+    expect(get(2).fridayTarget!.value).toBeNull(); // no Friday production
+  });
+  it("the register's values are the user's and win", () => {
+    const reg = learnFromSheets(sheetsFor([S], { weeks: 104, helpers: false }), { "1": { productionType: "order", buildDays: 3, fridayTarget: 0.5 } }, undefined, DEFAULT_LEARN_SETTINGS, NOW).products[0];
+    expect(reg.productionType).toMatchObject({ value: "order", source: "user" });
+    expect(reg.buildDays).toMatchObject({ value: 3, source: "user" });
+    expect(reg.fridayTarget).toMatchObject({ value: 0.5, source: "user" });
+  });
+  it("merge keeps an accepted type / build days; a typed production type wins; export/import round trip", async () => {
+    const { setProductionType } = await import("@/lib/learn");
+    let { store } = mergeLearned(null, r, {}, { now: NOW });
+    store = setProductionType(store, "1", "order");
+    store = acceptLearned(store, { kind: "product", id: "1", field: "buildDays" });
+    const again = mergeLearned(store, r, {}, { now: NOW }).store.products.find((p) => p.id === "1")!;
+    expect(again.productionType).toMatchObject({ value: "order", source: "user" });
+    expect(again.buildDays).toMatchObject({ value: get(1).buildDays!.value, source: "user" });
+    const back = sanitizeSettings(JSON.parse(JSON.stringify({ learned: store })));
+    expect(back.errors).toEqual([]);
+    expect(back.settings.learned!.products.find((p) => p.id === "1")!.productionType).toMatchObject({ value: "order", source: "user" });
+    expect(back.settings.learned!.products.find((p) => p.id === "2")!.fridayTarget).toMatchObject({ value: null });
+  });
+  it("an invalid production type in stored settings is refused with a path", () => {
+    const { store } = mergeLearned(null, r, {}, { now: NOW });
+    const copy = JSON.parse(JSON.stringify(store)) as { products: { productionType: { value: unknown } }[] };
+    copy.products[0].productionType.value = "maybe";
+    expect(sanitizeSettings({ learned: copy }).errors).toEqual([{ path: "learned.products.0.productionType.value", code: "invalid" }]);
+  });
+});
+
+describe("learning the produce trigger", () => {
+  it("triggerDays = the smallest number of order-days that 80 % of the runs started below (1 to 5, in halves); the register's value is the user's", () => {
+    const S = { id: 1, name: "Hummus Lager 275gx6", at: (_w: number, wd: number) => ({ orders: 100, plan: wd === 3 || wd === 5 ? 250 : 0 }) };
+    const r = learnFromSheets(sheetsFor([S], { weeks: 104, helpers: false }), {}, undefined, DEFAULT_LEARN_SETTINGS, NOW).products[0];
+    expect(r.triggerDays).toMatchObject({ source: "learned", reliable: true });
+    expect(r.triggerDays!.value).toBeGreaterThanOrEqual(1);
+    expect(r.triggerDays!.value).toBeLessThanOrEqual(5);
+    expect((r.triggerDays!.value! * 2) % 1).toBe(0);
+    const reg = learnFromSheets(sheetsFor([S], { weeks: 104, helpers: false }), { "1": { triggerDays: 2 } }, undefined, DEFAULT_LEARN_SETTINGS, NOW).products[0];
+    expect(reg.triggerDays).toMatchObject({ value: 2, source: "user" });
+  });
+});
+
+describe("production type: a just-in-time stock product is not make to order", () => {
+  // J: runs when the stock has fallen to zero (every run starts at zero) but then makes 3 days of demand (a buffer): STOCK. O: makes exactly the next order: ORDER.
+  const J = { id: 1, name: "Hummus Just 275gx6", opening: 0, at: (w: number, wd: number) => ({ orders: wd >= 1 && wd <= 5 ? 100 : 0, plan: wd === 1 || wd === 4 ? 300 + (wd === 1 ? 0 : 0) : 0 }) };
+  const O2 = { id: 2, name: "Hummus Order 275gx6", opening: 0, at: (_w: number, wd: number) => ({ orders: wd === 2 ? 300 : 0, plan: wd === 1 ? 300 : 0 }) };
+  const F = { id: 3, name: "Hummus Few 275gx6", at: (w: number, wd: number) => ({ orders: 50, plan: w < 3 && wd === 2 ? 100 : 0 }) };
+  const r = learnFromSheets(sheetsFor([J, O2, F], { weeks: 104, helpers: false }), {}, undefined, DEFAULT_LEARN_SETTINGS, NOW);
+  const get = (id: number) => r.products.find((p) => p.id === String(id))!;
+  it("stock after the run covering >= 1.5 order-days = stock (basis cover), even when every run starts at zero; exactly the next order = order", () => {
+    expect(get(1).productionType).toMatchObject({ value: "stock", basis: "cover", reliable: true });
+    expect(get(1).productionType!.coverAfter).toBeGreaterThanOrEqual(1.5);
+    expect(get(2).productionType).toMatchObject({ value: "order", reliable: true });
+  });
+  it("3 runs or fewer: no type at all (null, too_few_events); reliable needs 8 runs", () => {
+    expect(get(3).productionType).toMatchObject({ value: null, reliable: false, reason: "too_few_events", runs: 3 });
+  });
+});

@@ -2,6 +2,7 @@
 // Pure type module, browser-safe. A learned value is a SUGGESTION (`source: "learned"`, shown as "assumed, confirm"); a value the user typed or
 // accepted has `source: "user"` and is NEVER overwritten by a later learning run.
 import type { Problem } from "./planning";
+import type { BacktestReport, LearnedProductionType } from "./stock-build-types";
 import type { LineId } from "./settings-types";
 
 export type LearnSource = "user" | "learned";
@@ -32,7 +33,7 @@ export interface Learned<T> {
 }
 
 /** The product parameters that can be learned (and accepted). */
-export type LearnedProductField = "line" | "palletSize" | "reserve" | "safety" | "maxLevel";
+export type LearnedProductField = "line" | "palletSize" | "reserve" | "safety" | "maxLevel" | "buildDays" | "fridayTarget" | "triggerDays" | "productionType";
 /** The line capacity parameters that can be learned (and accepted). */
 export type LearnedLineField = "palletsPerShift" | "shiftsDefault";
 
@@ -60,6 +61,12 @@ export interface LearnedProduct {
   productionWeekdays: number[];
   /** Weeks in the window with any production of this product. */
   weeksWithProduction: number;
+  /** Stock building (optional: stores made before it load): make to stock / make to order, build days, Friday target. */
+  productionType?: LearnedProductionType;
+  buildDays?: Learned<number>;
+  fridayTarget?: Learned<number>;
+  /** Make to stock: produce when the stock after the day's orders does not cover the next `triggerDays` order-days (0.5 to 5). */
+  triggerDays?: Learned<number>;
 }
 
 export interface LearnedLine {
@@ -135,7 +142,12 @@ export interface LearnedStore {
   weeksRead: number;
   firstWeek: string;
   lastWeek: string;
+  /** The last backtest (older weeks calibrated, the most recent weeks judged; see backtest.ts), without the per-product list. Optional: stores made before it load. */
+  backtest?: StoredBacktest;
 }
+
+/** A backtest report as it is kept with the settings: the numbers, not the per-product calibration (that is written into the learned values by `applyCalibration`). */
+export type StoredBacktest = Omit<BacktestReport, "calibrated"> & { ranAt: string };
 
 /** Values the user typed in the register / capacity table (they win over anything learned; `mergeLearned` marks them `source: "user"`). */
 export interface UserValues {

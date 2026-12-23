@@ -1,5 +1,6 @@
 // Server side of the inventory API: reads the workbook and the database, validates requests.
 // The routes in src/app/api only call these functions and turn the result into a Response.
+import { buildSettingsFrom } from "./stock-build";
 import { addDays, factoryNow } from "./dates";
 import { hasProductionCompletion, getAllParams, getParams, getRegister, getSettings, insertMovement, latestPlanRun, listMovements, replaceProductionCompletion, saveParams } from "./db";
 import type { Cell } from "./planning";
@@ -61,6 +62,7 @@ export async function loadInventory(date: string, horizonDays: number, lang: Exp
     adjustments,
     lineFor: (id) => own(register, id)?.line ?? null,
     cartonCounts: cartonCountsOf(register),
+    buildSettings: buildSettingsFrom(register, null), // the register's production types (the learned ones live in the browser)
   });
 }
 
@@ -71,7 +73,7 @@ export async function inventoryResponse(dateParam: string | null, langParam: str
   if (!isDate(date)) return bad("invalid_date");
   if (langParam !== null && langParam !== "sv" && langParam !== "en") return bad("invalid_lang");
   const result = await loadInventory(date, 14, langParam ?? "en", adjustments);
-  const items = result.items.map(({ series: _series, ...item }) => item);
+  const items = result.items.map(({ series: _series, countCheck: _countCheck, ...item }) => item);
   return { status: 200, body: { date, items, totals: result.totals, problems: result.problems } };
 }
 

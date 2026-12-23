@@ -105,14 +105,14 @@ describe("browser-safe import graph", () => {
     walk(path.join(root, entry));
     return seen;
   };
-  it.each(["plan-engine.ts", "pdf.ts", "learn.ts", "learn-validation.ts"])("%s reaches no node:*, fs, database, scheduler or next/* module", (entry) => {
+  it.each(["plan-engine.ts", "pdf.ts", "learn.ts", "learn-validation.ts", "stock-build.ts", "outlook.ts", "learn-build.ts", "saldo.ts", "backtest.ts", "outlook-sim.ts"])("%s reaches no node:*, fs, database, scheduler or next/* module", (entry) => {
     const graph = reachable(entry);
     expect([...graph.keys()].map((f) => path.basename(f))).not.toEqual(expect.arrayContaining(["db.ts"]));
     expect([...graph.keys()].map((f) => path.basename(f))).not.toEqual(expect.arrayContaining(["scheduler.ts"]));
     expect([...graph.keys()].map((f) => path.basename(f))).not.toEqual(expect.arrayContaining(["order-source.ts"]));
     const offenders = [...graph.entries()].filter(([, bad]) => bad.length > 0).map(([f, bad]) => `${path.basename(f)}: ${bad.join(", ")}`);
     expect(offenders).toEqual([]);
-    expect(graph.size).toBeGreaterThan(entry === "learn-validation.ts" ? 1 : 10); // the walk really followed the imports
+    expect(graph.size).toBeGreaterThan(["learn-validation.ts", "saldo.ts", "stock-build.ts"].includes(entry) ? 0 : 10); // the walk really followed the imports
   });
 });
 

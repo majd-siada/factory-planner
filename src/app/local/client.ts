@@ -5,7 +5,7 @@ import type { EngineResult } from "@/lib/plan-engine";
 import type { Job, LearnInput, LearnOutput } from "./core";
 import { setProgress } from "./progress";
 
-type Out = { id: number; kind: "progress" | "done" | "error"; phase?: "read" | "learn" | "plan" | "kpi" | "pdf"; result?: unknown; message?: string; ms?: number };
+type Out = { id: number; kind: "progress" | "done" | "error"; phase?: "read" | "learn" | "outlook" | "plan" | "kpi" | "pdf"; result?: unknown; message?: string; ms?: number };
 
 let worker: Worker | null = null;
 let workerBroken = false;
@@ -32,7 +32,7 @@ function getWorker(): Worker | null {
   } catch { workerBroken = true; return null; }
 }
 
-async function track<T>(phase: "read" | "learn" | "plan" | "kpi" | "pdf", fileName: string | undefined, fn: () => Promise<T>): Promise<T> {
+async function track<T>(phase: "read" | "learn" | "outlook" | "plan" | "kpi" | "pdf", fileName: string | undefined, fn: () => Promise<T>): Promise<T> {
   active++;
   setProgress({ phase, fileName, startedAt: Date.now() });
   try { return await fn(); } finally { active--; if (active === 0) setProgress(null); }
@@ -78,7 +78,7 @@ export async function parseLocal(file: File): Promise<{ sheets: number; parseMs:
 }
 
 export async function runLocal<T>(type: Job["type"], input: Job["input"]): Promise<EngineResult<T>> {
-  return track(type === "plan" ? "plan" : type === "kpi" ? "kpi" : "pdf", undefined, async () => {
+  return track(type === "plan" ? "plan" : type === "kpi" ? "kpi" : type === "outlook" ? "outlook" : "pdf", undefined, async () => {
     const { result, ms } = await send<EngineResult<T>>({ kind: "job", job: { type, input } });
     note(`${type}Ms`, ms);
     return result;

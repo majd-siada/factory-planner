@@ -22,10 +22,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           trial={trial}
           labels={{
             appName: tr.shellName, subtitle: tr.shellSubtitle, workspace: tr.shellWorkspace, preferences: tr.shellPreferences, skip: tr.shellSkip, exportPdf: tr.shellExportPdf,
-            navOverview: tr.navOverview, navWorkbook: tr.navWorkbook, navLines: tr.navLines, navCapacity: tr.navCapacity, navPrintout: tr.navPrintout,
+            navOverview: tr.navOverview, navWorkbook: tr.navWorkbook, navLines: tr.navLines, navCapacity: tr.navCapacity, navOutlook: tr.navOutlook, navPrintout: tr.navPrintout,
             navRegister: tr.navRegister, navDashboard: tr.navDashboard, navSettings: tr.navSettings,
             workspaceCard: tr.shellWorkspaceCard, workspaceMode: trial ? tr.shellModeTrial : tr.shellModeLive, language: tr.language,
-            progress: { reading: tr.bpReading, learning: tr.lhProgress, planning: tr.bpPlanning, kpi: tr.bpKpi, pdf: tr.bpPdf },
+            progress: { reading: tr.bpReading, learning: tr.lhProgress, outlook: tr.bpOutlook, planning: tr.bpPlanning, kpi: tr.bpKpi, pdf: tr.bpPdf },
           }}
         >
           {children}

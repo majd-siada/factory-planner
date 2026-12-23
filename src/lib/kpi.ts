@@ -1,6 +1,8 @@
 // PPIC KPIs from the order workbook alone (all week sheets, no database). The workbook's Plan cells ARE the production
 // (what was produced); a shortage = orders not covered by stock + Plan (a negative Saldo); cartons not produced = that unmet
 // quantity. Pure; every metric carries a plain-language explanation (sv/en).
+import { buildSettingsFrom, demandFromHistory, requirementFor, resolveBuild } from "./stock-build";
+import { saldoSeries, unmetOrders } from "./saldo";
 import { finalFor } from "./final-quantities";
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import { percentile, requirement } from "./inventory";
@@ -30,6 +32,8 @@ interface Day {
   orders: number;
   end: number;
   /** Position in the product's same-weekday list (chronological): the forecast looks back from here. */
+  /** The sheet's own Saldo cell of the day (the stock at the start of the day), when the column is trusted. */
+  saldoCell?: number;
   nth?: number;
   wd?: number;
 }
@@ -63,14 +67,15 @@ export function computeKpis(
     for (const p of parse(sheet.name, sheet.rows)) {
       if (seen.has(p.id)) continue; // first row of a duplicate article number
       seen.add(p.id);
-      let stock = p.startStockCounted ? p.startStock : (carried.get(p.id) ?? p.startStock);
+      let stock = carried.get(p.id) ?? p.startStock; // carried from the previous week; the count only opens the first week
       const line = (own(register, p.id)?.line ?? suggestLine(p.name) ?? null) as LineId | null;
       WEEK_ORDER.forEach((wd, k) => {
         const d = p.days[wd];
         if (!d) return;
-        const start = stock;
-        stock = start + d.plan - d.orders;
-        const day: Day = { date: addDays(m, k), id: p.id, name: p.name, line, start, plan: d.plan, orders: d.orders, end: stock };
+        const [pt] = saldoSeries([{ orders: d.orders, plan: d.plan, cell: d.saldoCell }], stock); // the workbook's day convention, in one place
+        const start = pt.start;
+        stock = pt.end;
+        const day: Day = { date: addDays(m, k), id: p.id, name: p.name, line, start, plan: d.plan, orders: d.orders, end: pt.end };
         days.push(day);
         (byId.get(p.id) ?? byId.set(p.id, []).get(p.id)!).push(day);
         const key = `${p.id}|${wd}`;
@@ -94,7 +99,8 @@ export function computeKpis(
   const notProduced: KpiResult["notProducedCartons"] = { total: 0, byLine: {}, byWeek: {}, explanation: "" };
   for (const d of inRange) {
     // Unmet = how much the deficit GREW that day (capped at the day's orders): a standing backlog is not counted again each day.
-    const unmet = Math.min(d.orders, Math.max(0, -d.end) - Math.max(0, -d.start));
+    // The orders listed beside a day's Plan are covered by that Plan: a shortage is a negative END of day (the sheet's Saldo of the next day).
+    const unmet = unmetOrders({ start: d.start, end: d.end, orders: d.orders });
     if (unmet <= 0) continue;
     shortages.count += 1;
     add(shortages.byLine, lineKey(d.line), 1);
@@ -204,11 +210,20 @@ export function computeKpis(
 
   // ---- plan match: engine suggestion within ONE PALLET of the planner's Plan ----
   const orderOn = new Map(days.map((d) => [`${d.id}|${d.date}`, d.orders]));
+  const buildSettings = buildSettingsFrom(register, settings.learned);
+  const ordersById = new Map<string, Map<string, number>>();
   const match = { n: {} as ByKey, t: {} as ByKey, nL: {} as ByKey, tL: {} as ByKey, nAll: 0, tAll: 0 };
   for (const d of inRange) {
     const size = sizeOf(d.id);
     const forecast = d.orders + (orderOn.get(`${d.id}|${addDays(d.date, 1)}`) ?? 0); // coverage 2 days: today and tomorrow
-    const suggestion = requirement({ onHand: d.start, forecast, batchSize: size }).production;
+    const setting = buildSettings[d.id];
+    let suggestion: number;
+    if (setting?.type) {
+      // a product with a production type is judged by the stock-build rule (the same one the plan uses)
+      const orders = ordersById.get(d.id) ?? ordersById.set(d.id, new Map((byId.get(d.id) ?? []).map((x) => [x.date, x.orders]))).get(d.id)!;
+      const p = resolveBuild(setting);
+      suggestion = requirementFor({ date: d.date, type: setting.type, saldo: d.start - d.orders, demand: demandFromHistory(orders, d.date, d.orders), buildDays: p.buildDays, fridayTarget: p.fridayTarget, triggerDays: p.triggerDays, safety: 0, reserve: own(register, d.id)?.reserve ?? 0, batchSize: size, capacity: null }).production;
+    } else suggestion = requirement({ onHand: d.start, forecast, batchSize: size }).production;
     if (suggestion === 0 && d.plan === 0) continue;
     const ok = Math.abs(suggestion - d.plan) <= size ? 1 : 0;
     add(match.n, weekKey(d.date), ok);

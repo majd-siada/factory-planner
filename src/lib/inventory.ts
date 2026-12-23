@@ -7,6 +7,7 @@
 //   target   = forecast demand over the coverage period + safety stock
 //   net      = max(0, target - position)
 //   produce  = net rounded up to whole batches (pallets), capped by capacity
+import { saldoSeries } from "./saldo";
 import { addDays, weekdayOf } from "./dates";
 import { type ProductWeek } from "./planning";
 
@@ -209,10 +210,12 @@ export function projectStartStock(position: number, demand: number[], plan: numb
   return out;
 }
 
-/** End-of-day stock for each day. */
-export function projectEndStock(position: number, demand: number[], plan: number[] = []): number[] {
-  const starts = projectStartStock(position, demand, plan);
-  return starts.map((s, i) => s + (plan[i] ?? 0) - demand[i]);
+/** End-of-day stock for each day: start + plan[i] - demand[i] (the sheet's Saldo of the next day). */
+export function projectEndStock(position: number, demand: number[], plan: number[] = [], arrivals: number[] = []): number[] {
+  // The workbook's day convention (saldo.ts): the orders listed beside a day's Plan are covered by that Plan, so the end of day i is start + plan[i] - demand[i]
+  // (= the sheet's Saldo cell of day i + 1); `arrivals[i]` (goods received on day i) are in the warehouse that day.
+  const starts = projectStartStock(position, demand, demand.map((_, i) => (plan[i] ?? 0) + (arrivals[i] ?? 0)));
+  return starts.map((s, i) => s + (plan[i] ?? 0) + (arrivals[i] ?? 0) - demand[i]);
 }
 
 /** Target on each day: demand of that day and the following (coverage - 1) days + safety. */
@@ -319,18 +322,17 @@ export function weekdayAverages(weeks: ProductWeek[], k: number): number[] {
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 /** Chronological days of the given weeks with the book stock at the end of each day (start + plan - orders). */
-function historyDays(weeks: ProductWeek[]): { end: number; plan: number; orders: number }[] {
-  const out: { end: number; plan: number; orders: number }[] = [];
+function historyDays(weeks: ProductWeek[]): { end: number; saldo: number; plan: number; orders: number }[] {
+  const out: { end: number; saldo: number; plan: number; orders: number }[] = [];
   let carried = 0;
+  let first = true;
   for (const w of weeks) {
-    let stock = w.startStockCounted ? w.startStock : carried;
-    for (const d of DAY_ORDER) {
-      const day = w.days[d];
-      if (!day) continue;
-      stock += day.plan - day.orders;
-      out.push({ end: stock, plan: day.plan, orders: day.orders });
-    }
-    carried = stock;
+    const days = DAY_ORDER.flatMap((d) => (w.days[d] ? [{ orders: w.days[d]!.orders, plan: w.days[d]!.plan, cell: w.days[d]!.saldoCell }] : []));
+    // the workbook's day convention (saldo.ts): a day's own production reaches the next day; `end` = stock after the day's production
+    const series = saldoSeries(days, first ? w.startStock : carried); // carried whenever there is a previous week; the count opens the first one
+    first = false;
+    for (const p of series) out.push({ end: p.end, saldo: p.saldo, plan: p.plan, orders: p.orders });
+    if (series.length > 0) carried = series[series.length - 1].end;
   }
   return out;
 }

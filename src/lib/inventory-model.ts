@@ -7,6 +7,8 @@ import {
   productionDate, projectEndStock, requirement, resolveParams, roundToBatch, rollOnHand, stockPosition, targetInventory, targetSeries, weekdayAverages,
   EMPTY_PARAMS, type DemandDay, type ExplainLang, type Movement, type ProductParams, type ResolvedParams,
 } from "./inventory";
+import { OUTLOOK_SERIES_DAYS, simulateOutlook, type OutlookDay } from "./outlook-sim";
+import { BUILD_LOOKAHEAD_DAYS, explainBuild, requirementFor, resolveBuild, type BuildResult, type BuildSettings } from "./stock-build";
 import { applyAdjustments } from "./adjustments";
 import type { ColumnMap } from "./column-map";
 import type { Adjustment, AppliedAdjustment, LineId } from "./settings-types";
@@ -48,6 +50,12 @@ export interface InventoryItem {
   nextCycleDate: string | null;
   excessDate: string | null;
   explanation: string;
+  /** Stock building (make to stock / make to order) for this product, when it has a production type. */
+  build?: BuildResult;
+  /** This week's "Inv. Jeeves" count differs from the carried stock (the carried stock is used): for a warning. */
+  countCheck?: { count: number; carried: number; row: number };
+  /** The simulated days up to the end of next week (only when `outlook` was asked for). */
+  outlook?: { days: OutlookDay[]; applied: string[] };
   /** Manual forecast adjustments that changed this product's forecast. */
   adjustmentsApplied: AppliedAdjustment[];
   explanationParts: { position: number; reserve: number; available: number; forecast: number; safety: number; target: number; net: number; recommended: number; batchSize: number };
@@ -88,6 +96,10 @@ export interface InventoryInput {
   cartonCounts?: Record<string, number>;
   /** Learned / accepted values from the history (see LearnedParams). */
   learnedParams?: LearnedParams;
+  /** Stock building per product (make to stock / make to order, build days, Friday target). Products without an entry keep the coverage rule. */
+  buildSettings?: BuildSettings;
+  /** Also simulate the days from `date` to the end of NEXT week with the build rule (the "Next week outlook"). */
+  outlook?: boolean;
   historyWeeks?: number;
   /** Past weeks averaged to estimate days that are not filled in yet. */
   averageWeeks?: number;
@@ -114,7 +126,7 @@ export function computeInventory(input: InventoryInput): InventoryResult {
 
   const monday = mondayOf(date);
   const maxCoverage = Math.max(input.defaultCoverageDays, ...Object.values(input.params).map((p) => p.coverageDays ?? 0));
-  const demandDays = horizonDays + Math.ceil(maxCoverage);
+  const demandDays = Math.max(horizonDays + Math.ceil(maxCoverage), input.buildSettings ? BUILD_LOOKAHEAD_DAYS + 1 : 0, input.outlook ? OUTLOOK_SERIES_DAYS : 0);
   const futureWeeks = Math.ceil((weekdayOf(date) + demandDays) / 7) + 1;
   const dates = Array.from({ length: horizonDays }, (_, i) => addDays(date, i));
 
@@ -161,6 +173,7 @@ export function computeInventory(input: InventoryInput): InventoryResult {
     // Resolve start stocks week by week: a count wins, otherwise carry the previous week's end stock
     // (actual production where it was recorded, otherwise the planner's Plan).
     const resolved = new Map<number, ProductWeek>();
+    const countChecks = new Map<string, { count: number; carried: number; row: number }>();
     let prev: { week: ProductWeek; offset: number } | undefined;
     for (const offset of offsets) {
       const w = weeks.get(offset)?.get(id);
@@ -169,13 +182,14 @@ export function computeInventory(input: InventoryInput): InventoryResult {
         continue;
       }
       let start = w.startStock;
-      if (!w.startStockCounted && prev) {
+      if (prev) {
         start = prev.week.startStock;
         for (const wd of [1, 2, 3, 4, 5, 6, 0]) {
           const d = addDays(weekMonday(prev.offset), (wd + 6) % 7);
           start += (producedOn(d) ?? prev.week.days[wd]?.plan ?? 0) - (prev.week.days[wd]?.orders ?? 0);
         }
       }
+      if (prev && w.startStockCounted && Math.abs(w.startStock - start) > 0.5) countChecks.set(`${id}|${offset}`, { count: w.startStock, carried: start, row: w.row ?? 0 });
       const r = { ...w, startStock: start };
       resolved.set(offset, r);
       prev = { week: r, offset };
@@ -226,14 +240,26 @@ export function computeInventory(input: InventoryInput): InventoryResult {
     const series = demandSeries(date, horizonDays + Math.ceil(coverage), (d) => (filled.has(d) ? (ordersOn(d) ?? 0) : undefined), average);
     const adjusted = applyAdjustments(series, input.adjustments ?? [], { id }, (input.lineFor?.(id, now.name) ?? null) as LineId | null, input.lang ?? "en");
     const forecast = forecastDemand(adjusted.days, coverage);
-    const req = requirement({ onHand, reserve, incoming, forecast: forecast.total, safety, minLevel: params.minLevel.value, batchSize, capacity });
+    const coverageReq = requirement({ onHand, reserve, incoming, forecast: forecast.total, safety, minLevel: params.minLevel.value, batchSize, capacity });
+    // Stock building: a product with a production type (the user's or a reliable learned one) is built to its own rule instead of the coverage rule.
+    // Production of day D reaches the stock from D+1, so the target looks at the order-days AFTER D and starts from the saldo after D's orders.
+    const buildSetting = input.buildSettings?.[id];
+    let build: BuildResult | undefined;
+    if (buildSetting?.type) {
+      const p = resolveBuild(buildSetting);
+      const longSeries = demandSeries(date, BUILD_LOOKAHEAD_DAYS + 1, (d) => (filled.has(d) ? (ordersOn(d) ?? 0) : undefined), average);
+      const longDemand = applyAdjustments(longSeries, input.adjustments ?? [], { id }, (input.lineFor?.(id, now.name) ?? null) as LineId | null, input.lang ?? "en").days;
+      build = requirementFor({ date, type: buildSetting.type, saldo: onHand + incoming - longDemand[0].orders, demand: longDemand, buildDays: p.buildDays, fridayTarget: p.fridayTarget, triggerDays: p.triggerDays, safety, reserve, batchSize, capacity });
+      build = { ...build, assumedFields: p.assumedFields };
+    }
+    const req = build ? { ...coverageReq, target: build.target, net: build.needed, rounded: build.rounded, production: build.production, pallets: build.pallets, capped: build.capped } : coverageReq;
     const { target, net, rounded, production: recommended } = req;
 
     const demand = adjusted.days.map((d) => d.orders);
     const horizonDemand = demand.slice(0, horizonDays);
     const base = pos.available;
-    const stock = projectEndStock(base, horizonDemand, receipts);
-    const withPlan = projectEndStock(base, horizonDemand, dates.map((d, i) => planOn(d) + receipts[i]));
+    const stock = projectEndStock(base, horizonDemand, [], receipts);
+    const withPlan = projectEndStock(base, horizonDemand, dates.map((d) => planOn(d)), receipts);
     const targets = targetSeries(demand, coverage, safety).slice(0, horizonDays);
 
     const shortageDate = firstShortageDate(dates, stock);
@@ -261,7 +287,10 @@ export function computeInventory(input: InventoryInput): InventoryResult {
       productionDate: prodDate,
       nextCycleDate: nextCycleDate(dates, pos.position, recommended, horizonDemand, targets),
       excessDate,
-      explanation: explain({
+      ...(build ? { build } : {}),
+      ...(countChecks.get(`${id}|0`) ? { countCheck: countChecks.get(`${id}|0`) } : {}),
+      ...(input.outlook ? { outlook: simulateOutlook({ date, onHand: onHand + incoming, buildSetting, safety, reserve, batchSize, capacity, series: demandSeries(date, OUTLOOK_SERIES_DAYS, (d) => (filled.has(d) ? (ordersOn(d) ?? 0) : undefined), average), adjustments: input.adjustments ?? [], id, line: (input.lineFor?.(id, now.name) ?? null) as LineId | null, lang: input.lang ?? "en" }) } : {}),
+      explanation: build ? explainBuild(build, input.lang ?? "en", batchSize) : explain({
         position: pos.position, onHand, reserved: 0, reserve, available: pos.available, incoming, coverageDays: coverage, forecast: forecast.total,
         forecastConfirmed: forecast.confirmed, forecastEstimated: forecast.estimated, safety, target, net, recommended, batchSize,
         capped: req.capped, adjustments: adjusted.applied.map((a) => a.label),

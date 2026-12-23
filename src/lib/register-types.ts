@@ -3,6 +3,7 @@
 // Everything is counted in cartons (dfp).
 import type { Line, PlanItem, ProductRef } from "./planning";
 import type { Unit } from "./products";
+import type { ProductionType } from "./stock-build-types";
 
 /** One register row. The key is the article number (`id`). */
 export interface RegisterRow {
@@ -25,10 +26,18 @@ export interface RegisterRow {
   marking?: string;
   unit?: Unit;
   kgPerCarton?: number;
+  /** "stock" = make to stock, "order" = make to order (the user's value; wins over the learned one). Empty = learned / default. */
+  productionType?: ProductionType;
+  /** Make to stock: order-days of demand to hold after production; positive number up to 10. Empty = learned / default. */
+  buildDays?: number;
+  /** Make to stock: Friday target, share (0..1.5) of next week's expected orders held after Friday. Empty = learned / default. */
+  fridayTarget?: number;
+  /** Make to stock: produce when the stock after the day's orders does not cover the next `triggerDays` order-days (0.5 to 5, halves). Empty = learned / default 1. */
+  triggerDays?: number;
 }
 export type RegisterField = keyof RegisterRow;
 export const REGISTER_FIELDS: readonly RegisterField[] = [
-  "id", "name", "cartonCount", "allergen", "reserve", "group", "flexible", "line", "spec", "brand", "marking", "unit", "kgPerCarton",
+  "id", "name", "cartonCount", "allergen", "reserve", "group", "flexible", "line", "spec", "brand", "marking", "unit", "kgPerCarton", "productionType", "buildDays", "fridayTarget", "triggerDays",
 ];
 
 /** Codes returned by validateCell (src/lib/register-validation.ts) and by the register API. */

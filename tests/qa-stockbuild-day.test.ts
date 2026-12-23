@@ -26,10 +26,10 @@ describe("day convention: Plan on Monday reaches Tuesday's saldo, not Monday's",
   });
   // The planner's saldo after Monday's orders is -100 (Monday's Plan is not there yet). The engine's projection counts the same day's Plan against the
   // same day's orders: end-of-day Monday = 400. Back end audits this one-day offset (contract "Day convention").
-  it.fails("the projection does not use Monday's Plan for Monday's orders: planner saldo(Mon) = 0 - 100 = -100 (series.withPlan[0] must be -100)", () => {
+  it("the projection does not use Monday's Plan for Monday's orders: planner saldo(Mon) = 0 - 100 = -100 (series.withPlan[0] must be -100)", () => {
     expect(run("2026-12-21", 0, [100], [500]).series.withPlan[0]).toBe(-100);
   });
-  it.fails("the same, for a Plan on Tuesday: Monday saldo -100 and Tuesday saldo = -100 + 0 - 0 (Tuesday's Plan reaches Wednesday)", () => {
+  it("the same, for a Plan on Tuesday: Monday saldo -100 and Tuesday saldo = -100 + 0 - 0 (Tuesday's Plan reaches Wednesday)", () => {
     const x = run("2026-12-21", 0, [100], [0, 500]);
     expect([x.series.withPlan[0], x.series.withPlan[1], x.series.withPlan[2]]).toEqual([-100, -100, 400]);
   });
@@ -42,7 +42,7 @@ describe("day convention: Plan on Monday reaches Tuesday's saldo, not Monday's",
 import { buildKpiResponse } from "@/lib/plan-engine";
 describe("opening stock of a week: a 0 in the 'Inv. Jeeves' cell must not wipe the stock carried over from last week", () => {
   const week = (name: string, inv: Cell, orders: number[], plan: number[] = []) => sheet(0, orders, plan).map((s) => ({ ...s, name, rows: s.rows.map((r, i) => (i === 4 ? [r[0], r[1], inv, ...r.slice(3)] : r)) }))[0];
-  it.fails("week 651 ends with 90 in stock; week 652 has Inv. Jeeves = 0 and Monday orders 50 -> no shortage (the sheet's saldo is 90 - 50 = 40)", () => {
+  it("week 651 ends with 90 in stock; week 652 has Inv. Jeeves = 0 and Monday orders 50 -> no shortage (the sheet's saldo is 90 - 50 = 40)", () => {
     const sheets = [week("651", 100, [10]), week("652", 0, [50])];
     expect(buildKpiResponse({ sheets, from: "2026-12-21", to: "2026-12-25", lang: "en" }).shortages.count).toBe(0);
   });

@@ -11,7 +11,9 @@
 //     customer columns hold ordered cartons. The block ends at the next "Ordersum.".
 // Column positions change from week to week, so everything is found by header text.
 
+import type { BuildSettings } from "./stock-build";
 import type { BuildExplanation } from "./stock-build-types";
+import { explainBuild } from "./stock-build";
 import { explainFinal } from "./final-quantities";
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
@@ -326,6 +328,8 @@ export interface PlanInventoryData {
   cartonCounts?: Record<string, number>;
   /** Learned / accepted parameters from the history (precedence in inventory-model.ts). */
   learnedParams?: LearnedParams;
+  /** Stock building per product (see stock-build.ts). */
+  buildSettings?: BuildSettings;
   /** Manual forecast adjustments (the browser's settings): the same ones the inventory view uses. */
   adjustments?: Adjustment[];
   /** Manual column mapping for sheets whose headers are not found automatically (see column-map.ts). */
@@ -383,6 +387,7 @@ export function planForDateDetailed(
     horizonDays: 1,
     cartonCounts: inventory.cartonCounts,
     learnedParams: inventory.learnedParams,
+    buildSettings: inventory.buildSettings,
     adjustments: inventory.adjustments,
     columnMap: inventory.columnMap,
     lineFor: (id) => infoByProduct(id),
@@ -421,6 +426,7 @@ export function planForDateDetailed(
         quantity: qty,
         info,
         explanation: inv.explanation, // replaced below for the orders basis
+        ...(inv.build ? { build: inv.build } : {}),
         reserve: inv.reserve,
         available: inv.available,
         position: inv.position,
@@ -479,6 +485,7 @@ export function explainPlanItem(item: PlanItem, lookaheadDays: number, lang: "en
   if (item.overridden) return `${explainFinal(item, lang)} ${explainPlanItem({ ...item, quantity: item.suggested ?? 0, overridden: false }, lookaheadDays, lang)}`;
   if (item.addedFromSuggestion) return explainFill(item, lang);
   if (item.netRequirement === undefined || item.rounded === undefined) return explainSuggestion(item, lookaheadDays, lang);
+  if (item.build) return explainBuild(item.build, lang, item.palletSize ?? 1);
   // With the "orders" basis the PlayPlan quantity is the day's orders, not the calculated production.
   const ordersBasis = item.quantityBasis === "orders";
   const basis = ordersBasis ? (lang === "sv" ? `På PlayPlan: dagens order ${item.quantity} (inställning). Beräknad produktion: ` : `On the PlayPlan: today's orders ${item.quantity} (setting). Calculated production: `) : "";

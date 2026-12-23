@@ -33,7 +33,7 @@ export interface Learned<T> {
 }
 
 /** The product parameters that can be learned (and accepted). */
-export type LearnedProductField = "line" | "palletSize" | "reserve" | "safety" | "maxLevel" | "buildDays" | "fridayTarget";
+export type LearnedProductField = "line" | "palletSize" | "reserve" | "safety" | "maxLevel" | "buildDays" | "fridayTarget" | "productionType";
 /** The line capacity parameters that can be learned (and accepted). */
 export type LearnedLineField = "palletsPerShift" | "shiftsDefault";
 

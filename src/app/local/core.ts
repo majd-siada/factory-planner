@@ -1,8 +1,9 @@
 // The local engine's work, shared by the Web Worker and the main-thread fallback:
 // parse the xlsx, keep the sheets in IndexedDB, and run the plan / key figures / PDF from them.
 import type { Cell } from "@/lib/planning";
-import { tryKpiResponse, tryPlanResponse, type EngineResult, type Sheet as EngineSheet } from "@/lib/plan-engine";
-import { tryOutlookResponse } from "@/lib/outlook";
+import { attempt, tryKpiResponse, tryPlanResponse, type EngineResult, type Sheet as EngineSheet } from "@/lib/plan-engine";
+import { buildOutlook } from "@/lib/outlook";
+import { factoryNow } from "@/lib/dates";
 import { tryPlanPdf } from "@/lib/pdf";
 import { DEFAULT_LEARN_SETTINGS, type LearnSettings, type LearnedStore, type LearnSummary, type UserValues } from "@/lib/learn-types";
 import { learnFromSheets, mergeLearned } from "@/lib/learn";
@@ -46,7 +47,7 @@ export async function runJob(job: Job): Promise<EngineResult<unknown>> {
   const sheets = await sheetsOrLoad();
   if (!sheets) return { ok: false, status: 400, error: "no_file" };
   const { fields: f, register, settings, columnMap, lang, sourceLabel, query } = job.input;
-  if (job.type === "outlook") return tryOutlookResponse({ sheets, date: f.date || undefined, register, settings, columnMap, lang });
+  if (job.type === "outlook") return attempt(() => buildOutlook({ sheets, date: f.date || factoryNow().date, register, settings, columnMap, lang }));
   if (job.type === "kpi") return tryKpiResponse({ sheets, from: query?.from ?? "", to: query?.to ?? "", line: query?.line ?? null, lang, register, settings });
   const plan = { sheets, date: f.date, lookahead: f.lookahead, basis: f.basis, groupOverride1: f.groupOverride1, groupOverride2: f.groupOverride2, register, settings, columnMap, lang, sourceLabel };
   return job.type === "plan" ? tryPlanResponse(plan) : tryPlanPdf(plan);

@@ -74,7 +74,10 @@ class Acc {
       if (e > 0 && Math.abs(e - p) <= Math.max(1, batch)) this.onePallet++;
       if (e > 0 && Math.abs(e - p) <= 0.2 * p) this.pct20++;
     }
-    this.cartonsE += e;
+  }
+  /** Volume: what the engine makes on ITS OWN stock trajectory (its production reaches its own stock) against the planner's Plan, every day. */
+  addCartons(eSim: number, p: number) {
+    this.cartonsE += eSim;
     this.cartonsP += p;
   }
   addStock(orders: number, endE: number, endP: number, max: number | null) {
@@ -179,6 +182,7 @@ function replay(days: { day: PDay; demand: DemandDay[] }[], rule: Rule, s: Stati
     acc.add(e, day.plan, day.orders, s.batch);
     // the engine's own stock trajectory (production available from the next day)
     const eSim = rule(day, { start: sim }, demand);
+    acc.addCartons(eSim, day.plan);
     const saldoSim = sim - day.orders;
     acc.addStock(day.orders, saldoSim + eSim, day.end, s.maxLevel);
     sim = saldoSim + eSim;
@@ -188,12 +192,21 @@ function replay(days: { day: PDay; demand: DemandDay[] }[], rule: Rule, s: Stati
 const cost = (days: { day: PDay; demand: DemandDay[] }[], rule: Rule, s: Static) => {
   const scale = Math.max(1, s.batch, days.reduce((t, d) => t + d.day.plan, 0) / Math.max(1, days.filter((d) => d.day.plan > 0).length));
   let c = 0;
+  let sim = days.length > 0 ? days[0].day.start : 0;
+  let simSum = 0;
+  let planSum = 0;
+  let runs = 0;
   for (const { day, demand } of days) {
     const e = rule(day, { start: day.start }, demand);
-    if (e <= 0 && day.plan <= 0) continue;
-    c += (e > 0 !== day.plan > 0 ? 1 : 0) + Math.abs(e - day.plan) / scale;
+    if (e > 0 || day.plan > 0) c += (e > 0 !== day.plan > 0 ? 1 : 0) + Math.abs(e - day.plan) / scale;
+    // volume: the engine on its own stock must make about what the planner made (a rule that matches the days but under- or over-produces overall is penalised)
+    const eSim = rule(day, { start: sim }, demand);
+    sim = sim - day.orders + eSim;
+    simSum += eSim;
+    planSum += day.plan;
+    if (day.plan > 0) runs++;
   }
-  return c;
+  return c + 2 * Math.max(1, runs) * (Math.abs(simSum - planSum) / Math.max(1, planSum));
 };
 
 /** The rule only (no parameter search): the learned default, make to order or the old coverage rule, whichever imitates the planner best on the older weeks (3 % margin). */

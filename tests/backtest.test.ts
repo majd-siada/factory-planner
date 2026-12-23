@@ -189,3 +189,14 @@ describe("a product that exists in one week only never runs away", () => {
     expect(b.cartonsPlanner).toBe(210);
   });
 });
+
+describe("volume: the engine's cartons come from its OWN stock trajectory", () => {
+  it("on the synthetic closed-loop planner the calibrated engine makes about what the planner made (volume is part of the calibration objective)", () => {
+    const r2 = runBacktest(sheets, { now: NOW });
+    for (const m of [r2.after, r2.trainAfter]) {
+      const ratio = m.cartonsEngine / m.cartonsPlanner;
+      expect(ratio).toBeGreaterThan(0.75);
+      expect(ratio).toBeLessThan(1.25);
+    }
+  });
+});

@@ -79,6 +79,7 @@ export interface Metrics {
   /** The same two rates for the planner's actual production, for comparison. */
   plannerShortageRate: number | null;
   plannerExcessRate: number | null;
+  /** Cartons the engine makes on ITS OWN stock trajectory (so its volume is comparable: what it would really produce) / the planner's Plan, over the same days. */
   cartonsEngine: number;
   cartonsPlanner: number;
   /** Product-days compared. */

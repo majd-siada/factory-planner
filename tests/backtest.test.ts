@@ -173,3 +173,14 @@ describe("no evidence, no stock building", () => {
     expect(typed.calibrated.find((c) => c.productId === "8")!.coverage).toBe(false);
   });
 });
+
+describe("a product that exists in one week only never runs away", () => {
+  it("orders 210 in one hold-out week and nothing before: the engine's total is about 210, not a multiple (and it is the coverage rule: no evidence)", () => {
+    const one: SynthProduct = { id: 9, name: "Falafel Ensam 2kgx2", opening: 0, at: (w, wd) => (w === 60 ? { orders: wd === 2 ? 210 : 0, plan: wd === 1 ? 210 : 0 } : {}) };
+    const rr = runBacktest(sheetsFor([O, one], { weeks: 70, helpers: false }), { now: NOW });
+    const b = rr.byProduct!.find((x) => x.productId === "9")!;
+    expect(b.coverage).toBe(true);
+    expect(b.cartonsEngine).toBeLessThanOrEqual(210 + 50);
+    expect(b.cartonsPlanner).toBe(210);
+  });
+});

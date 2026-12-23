@@ -28,6 +28,7 @@ export function BacktestCard({ tr }: { tr: TrialLabels }) {
     <section className="card" aria-labelledby="bt-title">
       <h2 id="bt-title">{tr.btTitle}</h2>
       <p className="muted small">{tr.btIntro}</p>
+      <p className="explain-box" role="status">{tr.btRecommend[report.recommendation]}</p>
       <p className="small">{fill(tr.btTrain, { from: report.train.fromWeek, to: report.train.toWeek })} · {fill(tr.btHoldout, { from: report.holdout.fromWeek, to: report.holdout.toWeek })}</p>
       <DataTable caption={tr.btTitle} suffix={tr.scrollTable} className="bt-table">
         <thead><tr><th scope="col">{c.set}</th><th scope="col" className="num">{c.agreement}</th><th scope="col" className="num">{c.pallet}</th><th scope="col" className="num">{c.pct20}</th><th scope="col" className="num">{c.shortage}</th><th scope="col" className="num">{c.excess}</th><th scope="col" className="num">{c.engine}</th><th scope="col" className="num">{c.planner}</th><th scope="col" className="num">{c.n}</th></tr></thead>

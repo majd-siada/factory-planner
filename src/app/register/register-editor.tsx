@@ -34,7 +34,7 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
       const hit = (["stock", "order"] as const).find((t) => text.toLowerCase() === typeLabel(t).toLowerCase() || text === t);
       return validateCell(field, text === "" ? "" : hit ?? "?");
     }
-    if (field === "buildDays" && text !== "") { const n = Number(text.replace(",", ".")); if (!Number.isInteger(n) || n < 1 || n > 10) return { ok: false, code: "sbBuildDays" }; }
+    if (field === "buildDays" && text !== "") { const n = Number(text.replace(",", ".")); if (!Number.isFinite(n) || n < 1 || n > 10 || !Number.isInteger(n * 2)) return { ok: false, code: "sbBuildDays" }; }
     if (field === "fridayTarget" && text !== "") {
       const n = Number(text.replace(",", "."));
       if (!Number.isFinite(n) || n < 0 || n > 150) return { ok: false, code: "sbFriday" };

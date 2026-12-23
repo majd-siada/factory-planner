@@ -2,7 +2,7 @@
 // Information card: the replay of the engine against the planner's own plan (before / after calibration, calibration vs hold-out weeks,
 // per production type and per line). Shown only when a report exists; the figures come from the engine, nothing is calculated here.
 import type { TrialLabels } from "@/lib/i18n";
-import type { BacktestReport, Metrics } from "@/lib/stock-build-types";
+import type { Metrics } from "@/lib/stock-build-types";
 import { DataTable } from "../components/DataTable";
 import { fill } from "../learn/learned-parts";
 import { fmt } from "../format";
@@ -12,7 +12,7 @@ const pct = (n: number | null) => (n === null ? "–" : `${fmt(n * 100)} %`);
 
 export function BacktestCard({ tr }: { tr: TrialLabels }) {
   const [settings] = useSettings();
-  const report = (settings.learned as { backtest?: BacktestReport } | undefined)?.backtest;
+  const report = settings.learned?.backtest;
   if (!report) return null;
   const c = tr.btCols;
   const rows: { label: string; m: Metrics | undefined }[] = [

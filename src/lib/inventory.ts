@@ -7,6 +7,7 @@
 //   target   = forecast demand over the coverage period + safety stock
 //   net      = max(0, target - position)
 //   produce  = net rounded up to whole batches (pallets), capped by capacity
+import { saldoSeries } from "./saldo";
 import { addDays, weekdayOf } from "./dates";
 import { type ProductWeek } from "./planning";
 
@@ -319,18 +320,15 @@ export function weekdayAverages(weeks: ProductWeek[], k: number): number[] {
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 /** Chronological days of the given weeks with the book stock at the end of each day (start + plan - orders). */
-function historyDays(weeks: ProductWeek[]): { end: number; plan: number; orders: number }[] {
-  const out: { end: number; plan: number; orders: number }[] = [];
+function historyDays(weeks: ProductWeek[]): { end: number; saldo: number; plan: number; orders: number }[] {
+  const out: { end: number; saldo: number; plan: number; orders: number }[] = [];
   let carried = 0;
   for (const w of weeks) {
-    let stock = w.startStockCounted ? w.startStock : carried;
-    for (const d of DAY_ORDER) {
-      const day = w.days[d];
-      if (!day) continue;
-      stock += day.plan - day.orders;
-      out.push({ end: stock, plan: day.plan, orders: day.orders });
-    }
-    carried = stock;
+    const days = DAY_ORDER.flatMap((d) => (w.days[d] ? [{ orders: w.days[d]!.orders, plan: w.days[d]!.plan }] : []));
+    // the workbook's day convention (saldo.ts): a day's own production reaches the next day; `end` = stock after the day's production
+    const series = saldoSeries(days, w.startStockCounted ? w.startStock : carried);
+    for (const p of series) out.push({ end: p.end, saldo: p.saldo, plan: p.plan, orders: p.orders });
+    if (series.length > 0) carried = series[series.length - 1].end;
   }
   return out;
 }

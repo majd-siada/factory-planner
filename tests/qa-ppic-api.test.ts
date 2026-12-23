@@ -68,12 +68,13 @@ describe("POST /api/plan", () => {
     for (const id of ["100101", "100102"]) expect(all).not.toContain(id); // these have a cartonCount in the register
   });
   it("a shiftMove naming a product that is only a fill suggestion adds exactly one whole pallet, explicitly", async () => {
+    const FILL_DATE = "2026-12-21"; // a day of the sample file with spare capacity and a product that is not on the plan (the stock is carried between weeks)
     const s = { capacity: { lines: { 1: { shifts: 2, palletsPerShift: 500 } } } };
-    const first = await json(await post({ date: DATE, lang: "en", settings: s }));
+    const first = await json(await post({ date: FILL_DATE, lang: "en", settings: s }));
     const sug = first.shifts![0].fillSuggestions[0];
     expect(sug, 'the sample data must produce at least one fill suggestion for this test to mean anything').toBeDefined();
     expect(first.lines[0].items.map((i) => i.id)).not.toContain(sug.id); // never silently on the plan
-    const added = await json(await post({ date: DATE, lang: "en", settings: { ...s, shiftMoves: [{ date: DATE, productId: sug.id, shift: "day" }] } }));
+    const added = await json(await post({ date: FILL_DATE, lang: "en", settings: { ...s, shiftMoves: [{ date: FILL_DATE, productId: sug.id, shift: "day" }] } }));
     const item = [...added.shifts![0].day as { id: string; quantity: number; addedFromSuggestion?: boolean }[]].find((i) => i.id === sug.id);
     expect(item, "the suggestion was added").toBeDefined();
     expect(item!.quantity).toBe(100);

@@ -246,7 +246,7 @@ function buildFields(saved: ReturnType<typeof own>, b: BuildStats, weeks: number
       ? userValue(saved.buildDays)
       : b.runs === 0
         ? learnedNumber(null, undefined, false, "no_data")
-        : learnedNumber(Math.min(10, Math.max(0.5, roundHalf(medianOfNumbers(b.coverDays)!))), spread(b.coverDays.map((x) => Math.round(x * 10) / 10), weeks, b.runs), enough, enough ? undefined : "too_few_events");
+        : learnedNumber(Math.min(10, Math.max(1, roundHalf(medianOfNumbers(b.coverDays)!))), spread(b.coverDays.map((x) => Math.round(x * 10) / 10), weeks, b.runs), enough, enough ? undefined : "too_few_events");
   const fri = b.fridayShares;
   const friday: Learned<number> =
     saved?.fridayTarget !== undefined
@@ -487,6 +487,8 @@ export function applyCalibration(store: LearnedStore, report: BacktestReport, no
   const byId = new Map(report.calibrated.map((c) => [c.productId, c]));
   const { calibrated: _calibrated, ...numbers } = report;
   void _calibrated;
+  // the calibration is written only when the hold-out says it generalises; otherwise the learned defaults / the old coverage rule stay (the report says so)
+  if (report.recommendation !== "calibrated") return { ...store, backtest: { ...numbers, ranAt: now.toISOString() } };
   return {
     ...store,
     backtest: { ...numbers, ranAt: now.toISOString() },

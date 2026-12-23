@@ -325,10 +325,12 @@ const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 function historyDays(weeks: ProductWeek[]): { end: number; saldo: number; plan: number; orders: number }[] {
   const out: { end: number; saldo: number; plan: number; orders: number }[] = [];
   let carried = 0;
+  let first = true;
   for (const w of weeks) {
     const days = DAY_ORDER.flatMap((d) => (w.days[d] ? [{ orders: w.days[d]!.orders, plan: w.days[d]!.plan, saldo: w.days[d]!.saldo }] : []));
     // the workbook's day convention (saldo.ts): a day's own production reaches the next day; `end` = stock after the day's production
-    const series = saldoSeries(days, w.startStockCounted ? w.startStock : carried);
+    const series = saldoSeries(days, first ? w.startStock : carried); // carried whenever there is a previous week; the count opens the first one
+    first = false;
     for (const p of series) out.push({ end: p.end, saldo: p.saldo, plan: p.plan, orders: p.orders });
     if (series.length > 0) carried = series[series.length - 1].end;
   }

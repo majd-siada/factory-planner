@@ -52,6 +52,8 @@ export interface InventoryItem {
   explanation: string;
   /** Stock building (make to stock / make to order) for this product, when it has a production type. */
   build?: BuildResult;
+  /** This week's "Inv. Jeeves" count differs from the carried stock (the carried stock is used): for a warning. */
+  countCheck?: { count: number; carried: number; row: number };
   /** The simulated days up to the end of next week (only when `outlook` was asked for). */
   outlook?: { days: OutlookDay[]; applied: string[] };
   /** Manual forecast adjustments that changed this product's forecast. */
@@ -171,6 +173,7 @@ export function computeInventory(input: InventoryInput): InventoryResult {
     // Resolve start stocks week by week: a count wins, otherwise carry the previous week's end stock
     // (actual production where it was recorded, otherwise the planner's Plan).
     const resolved = new Map<number, ProductWeek>();
+    const countChecks = new Map<string, { count: number; carried: number; row: number }>();
     let prev: { week: ProductWeek; offset: number } | undefined;
     for (const offset of offsets) {
       const w = weeks.get(offset)?.get(id);
@@ -179,13 +182,14 @@ export function computeInventory(input: InventoryInput): InventoryResult {
         continue;
       }
       let start = w.startStock;
-      if (!w.startStockCounted && prev) {
+      if (prev) {
         start = prev.week.startStock;
         for (const wd of [1, 2, 3, 4, 5, 6, 0]) {
           const d = addDays(weekMonday(prev.offset), (wd + 6) % 7);
           start += (producedOn(d) ?? prev.week.days[wd]?.plan ?? 0) - (prev.week.days[wd]?.orders ?? 0);
         }
       }
+      if (prev && w.startStockCounted && w.days[1]?.saldo === undefined && Math.abs(w.startStock - start) > 0.5) countChecks.set(`${id}|${offset}`, { count: w.startStock, carried: start, row: w.row ?? 0 });
       const r = { ...w, startStock: start };
       resolved.set(offset, r);
       prev = { week: r, offset };
@@ -283,6 +287,7 @@ export function computeInventory(input: InventoryInput): InventoryResult {
       nextCycleDate: nextCycleDate(dates, pos.position, recommended, horizonDemand, targets),
       excessDate,
       ...(build ? { build } : {}),
+      ...(countChecks.get(`${id}|0`) ? { countCheck: countChecks.get(`${id}|0`) } : {}),
       ...(input.outlook ? { outlook: simulateOutlook({ date, onHand: onHand + incoming, buildSetting, safety, reserve, batchSize, capacity, series: demandSeries(date, OUTLOOK_SERIES_DAYS, (d) => (filled.has(d) ? (ordersOn(d) ?? 0) : undefined), average), adjustments: input.adjustments ?? [], id, line: (input.lineFor?.(id, now.name) ?? null) as LineId | null, lang: input.lang ?? "en" }) } : {}),
       explanation: build ? explainBuild(build, input.lang ?? "en", batchSize) : explain({
         position: pos.position, onHand, reserved: 0, reserve, available: pos.available, incoming, coverageDays: coverage, forecast: forecast.total,

@@ -46,7 +46,7 @@ export function buildStatsOf(weeks: ProductWeek[], mondays: string[]): BuildStat
   let carried = 0;
   weeks.forEach((w, i) => {
     const days = DAY_ORDER.filter((d) => w.days[d]);
-    const series = saldoSeries(days.map((d) => ({ orders: w.days[d]!.orders, plan: w.days[d]!.plan, saldo: w.days[d]!.saldo })), w.startStockCounted ? w.startStock : carried);
+    const series = saldoSeries(days.map((d) => ({ orders: w.days[d]!.orders, plan: w.days[d]!.plan, saldo: w.days[d]!.saldo })), i === 0 ? w.startStock : carried);
     series.forEach((p, k) => points.push({ date: addDays(mondays[i], (days[k] + 6) % 7), wd: days[k], orders: p.orders, plan: p.plan, saldo: p.saldo, end: p.end }));
     if (series.length > 0) carried = series[series.length - 1].end;
   });

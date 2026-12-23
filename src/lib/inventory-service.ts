@@ -73,7 +73,7 @@ export async function inventoryResponse(dateParam: string | null, langParam: str
   if (!isDate(date)) return bad("invalid_date");
   if (langParam !== null && langParam !== "sv" && langParam !== "en") return bad("invalid_lang");
   const result = await loadInventory(date, 14, langParam ?? "en", adjustments);
-  const items = result.items.map(({ series: _series, ...item }) => item);
+  const items = result.items.map(({ series: _series, countCheck: _countCheck, ...item }) => item);
   return { status: 200, body: { date, items, totals: result.totals, problems: result.problems } };
 }
 

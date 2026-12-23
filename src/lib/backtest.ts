@@ -144,7 +144,8 @@ const demandOn = (prod: Prod, day: PDay, confirmed: number): DemandDay[] => dema
 // ---------- the rules ----------
 
 interface Params {
-  type: ProductionType;
+  /** "coverage" = the existing coverage rule (no production type): chosen for a product when neither building stock nor making to order imitates its planner better. */
+  type: ProductionType | "coverage";
   buildDays: number;
   fridayTarget: number;
   /** Produce (make to stock) when the saldo does not cover the next `triggerDays` order-days. */
@@ -159,7 +160,7 @@ interface Static {
 }
 
 const build = (p: Params, s: Static, day: PDay, saldo: number, demand: DemandDay[]) =>
-  requirementFor({ date: day.date, type: p.type, saldo, demand, buildDays: p.buildDays, fridayTarget: p.fridayTarget, triggerDays: p.triggerDays, safety: 0, reserve: s.reserve, batchSize: s.batch, capacity: null, minNeed: p.trigger * Math.max(1, s.batch) }).production;
+  p.type === "coverage" ? legacy(s, saldo + day.orders, demand) : requirementFor({ date: day.date, type: p.type, saldo, demand, buildDays: p.buildDays, fridayTarget: p.fridayTarget, triggerDays: p.triggerDays, safety: 0, reserve: s.reserve, batchSize: s.batch, capacity: null, minNeed: p.trigger * Math.max(1, s.batch) }).production;
 
 const legacy = (s: Static, start: number, demand: DemandDay[]) => {
   const coverage = DEFAULT_LOOKAHEAD_DAYS + 1;
@@ -217,7 +218,10 @@ function calibrate(days: { day: PDay; demand: DemandDay[] }[], s: Static, base: 
   const asOrder = improve({ ...base, type: "order" }, TRIGGER_GRID.map((trigger) => ({ ...base, type: "order" as const, trigger })));
   const incumbent = base.type === "order" ? asOrder : asStock;
   const other = base.type === "order" ? asStock : asOrder;
-  return costOf(other) < costOf(incumbent) * 0.97 ? other : incumbent;
+  const best = costOf(other) < costOf(incumbent) * 0.97 ? other : incumbent;
+  // The old coverage rule is a third candidate: kept for a product when it imitates the planner clearly better than building (or making to order) does.
+  const coverage: Params = { ...base, type: "coverage" };
+  return costOf(coverage) < costOf(best) * 0.97 ? coverage : best;
 }
 
 // ---------- the report ----------
@@ -251,7 +255,7 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
   const before = { train: new Acc(), hold: new Acc() };
   const after = { train: new Acc(), hold: new Acc() };
   const defaults = { train: new Acc(), hold: new Acc() };
-  const byType = { stock: new Acc(), order: new Acc() };
+  const byType = { stock: new Acc(), order: new Acc(), coverage: new Acc() };
   const byLine = new Map<LineId, Acc>();
   const calibrated: BacktestReport["calibrated"] = [];
   const topErrors: NonNullable<BacktestReport["topErrors"]> = [];
@@ -267,7 +271,7 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     const ends = prod.days.filter((d) => d.date < holdFrom && d.end > 0).map((d) => d.end);
     const p75 = percentile(ends, 0.75);
     const s: Static = { batch, reserve: saved?.reserve ?? 0, maxLevel: p75 === null ? null : 2 * p75 };
-    const base: Params = { type: l?.productionType?.value ?? "stock", buildDays: l?.buildDays?.value ?? DEFAULT_BUILD_DAYS, fridayTarget: l?.fridayTarget?.value ?? DEFAULT_FRIDAY_TARGET, triggerDays: l?.triggerDays?.value ?? DEFAULT_TRIGGER_DAYS, trigger: 0 };
+    const base: Params = { type: (l?.productionType?.value ?? "stock") as ProductionType, buildDays: l?.buildDays?.value ?? DEFAULT_BUILD_DAYS, fridayTarget: l?.fridayTarget?.value ?? DEFAULT_FRIDAY_TARGET, triggerDays: l?.triggerDays?.value ?? DEFAULT_TRIGGER_DAYS, trigger: 0 };
     const runs = trainDays.filter((d) => d.day.plan > 0).length;
     const tuned = runs >= minRuns ? calibrate(trainDays, s, base) : base;
     const ruleOf = (p: Params): Rule => (day, st, demand) => build(p, s, { ...day, start: st.start }, st.start - day.orders, demand);
@@ -279,14 +283,15 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     replay(trainDays, ruleOf(base), s, defaults.train);
     replay(holdDays, ruleOf(base), s, defaults.hold);
     const typeAcc = byType[tuned.type];
+    const asType: ProductionType = tuned.type === "coverage" ? base.type === "coverage" ? "stock" : base.type : tuned.type;
     replay(holdDays, ruleOf(tuned), s, typeAcc);
     if (prod.line) replay(holdDays, ruleOf(tuned), s, byLine.get(prod.line) ?? byLine.set(prod.line, new Acc()).get(prod.line)!);
     const single = new Acc();
     replay(holdDays, ruleOf(tuned), s, single);
     const om = single.metrics();
-    byProduct.push({ productId: prod.id, productionType: tuned.type, line: prod.line, n: om.n, produceAgreement: om.produceAgreement, cartonsEngine: om.cartonsEngine, cartonsPlanner: om.cartonsPlanner, buildDays: tuned.buildDays, fridayTarget: tuned.fridayTarget, triggerDays: tuned.triggerDays });
-    topErrors.push({ productId: prod.id, productionType: tuned.type, line: prod.line, engine: om.cartonsEngine, planner: om.cartonsPlanner });
-    calibrated.push({ productId: prod.id, productionType: tuned.type, buildDays: tuned.buildDays, fridayTarget: tuned.fridayTarget, triggerDays: tuned.triggerDays, minNeed: tuned.trigger * Math.max(1, batch) });
+    byProduct.push({ productId: prod.id, productionType: asType, coverage: tuned.type === "coverage", line: prod.line, n: om.n, produceAgreement: om.produceAgreement, cartonsEngine: om.cartonsEngine, cartonsPlanner: om.cartonsPlanner, buildDays: tuned.buildDays, fridayTarget: tuned.fridayTarget, triggerDays: tuned.triggerDays });
+    topErrors.push({ productId: prod.id, productionType: asType, coverage: tuned.type === "coverage", line: prod.line, engine: om.cartonsEngine, planner: om.cartonsPlanner });
+    calibrated.push({ productId: prod.id, productionType: asType, coverage: tuned.type === "coverage", buildDays: tuned.buildDays, fridayTarget: tuned.fridayTarget, triggerDays: tuned.triggerDays, minNeed: tuned.trigger * Math.max(1, batch) });
   }
   const score = (m: Metrics) => m.produceAgreement ?? -1;
   const [mBefore, mAfter, mDefaults] = [before.hold.metrics(), after.hold.metrics(), defaults.hold.metrics()];
@@ -301,7 +306,7 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     trainAfter: after.train.metrics(),
     defaults: defaults.hold.metrics(),
     trainDefaults: defaults.train.metrics(),
-    byType: { stock: byType.stock.metrics(), order: byType.order.metrics() },
+    byType: { stock: byType.stock.metrics(), order: byType.order.metrics(), coverage: byType.coverage.metrics() },
     byLine: Object.fromEntries([...byLine.entries()].sort(([a], [b]) => a - b).map(([line, acc]) => [line, acc.metrics()])),
     calibrated,
     topErrors: topErrors.sort((a, b) => Math.abs(b.engine - b.planner) - Math.abs(a.engine - a.planner)).slice(0, 10),

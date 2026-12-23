@@ -113,14 +113,42 @@ describe("calibration guard: it must generalise to the weeks it never saw", () =
     const r = runBacktest(sheets, { now: NOW });
     expect(["calibrated", "defaults", "coverage"]).toContain(r.recommendation);
     const { store } = mergeLearned(null, learnFromSheets(sheets, {}, undefined, DEFAULT_LEARN_SETTINGS, NOW), {}, { now: NOW });
-    const kept = applyCalibration(store, { ...r, recommendation: "coverage", calibrated: [{ productId: "1", productionType: "order", buildDays: 9, fridayTarget: 1.4, triggerDays: 1, minNeed: 0 }] }, NOW);
+    const kept = applyCalibration(store, { ...r, recommendation: "coverage", calibrated: [{ productId: "1", productionType: "order", buildDays: 9, fridayTarget: 1.4, triggerDays: 1, coverage: false, minNeed: 0 }] }, NOW);
     expect(kept.products).toEqual(store.products); // nothing written
     expect(kept.backtest).toMatchObject({ recommendation: "coverage" });
-    const used = applyCalibration(store, { ...r, recommendation: "calibrated", calibrated: [{ productId: "1", productionType: "order", buildDays: 9, fridayTarget: 1.4, triggerDays: 1, minNeed: 0 }] }, NOW);
+    const used = applyCalibration(store, { ...r, recommendation: "calibrated", calibrated: [{ productId: "1", productionType: "order", buildDays: 9, fridayTarget: 1.4, triggerDays: 1, coverage: false, minNeed: 0 }] }, NOW);
     expect(used.products.find((p) => p.id === "1")!.buildDays).toMatchObject({ value: 9, source: "learned" });
   });
   it("build days are 1 to 10 in halves (register validation, learned values)", async () => {
     const { validateCell } = await import("@/lib/register-validation");
     for (const [v, ok] of [[1, true], [2.5, true], [10, true], [0.5, false], [2.3, false], [11, false], [0, false]] as const) expect(validateCell("buildDays", v).ok, String(v)).toBe(ok);
+  });
+});
+
+describe("the old coverage rule is a calibration candidate per product", () => {
+  // C: a planner that makes exactly the gap the coverage rule sees: today's orders + tomorrow's against the stock at the start of the day
+  const orders = Array.from({ length: WEEKS * 5 }, (_, i) => (i % 5 === 4 ? 40 : 80 + ((i * 7) % 5) * 10));
+  const covPlan: { orders: number; plan: number }[] = [];
+  let st = 50;
+  for (let i = 0; i < orders.length; i++) {
+    const next = i % 5 === 4 ? 0 : (orders[i + 1] ?? 0); // the next CALENDAR day (Saturday has no orders)
+    const make = Math.max(0, orders[i] + next - st);
+    covPlan.push({ orders: orders[i], plan: make });
+    st = st + make - orders[i];
+  }
+  const C: SynthProduct = { id: 5, name: "Hummus Gap 275gx6", opening: 50, at: (w, wd) => covPlan[w * 5 + wd - 1] };
+  it("a product whose planner follows the coverage rule keeps it (coverage: true, no production type written), the others are unchanged", async () => {
+    const { learnFromSheets, mergeLearned, applyCalibration } = await import("@/lib/learn");
+    const { DEFAULT_LEARN_SETTINGS } = await import("@/lib/learn-types");
+    const sh = sheetsFor([S, O, C], { weeks: WEEKS, helpers: false });
+    const rr = runBacktest(sh, { now: NOW });
+    expect(rr.calibrated.find((c) => c.productId === "5")!.coverage).toBe(true);
+    expect(rr.calibrated.find((c) => c.productId === "1")!.coverage).toBe(false);
+    expect(rr.byType.coverage.n).toBeGreaterThan(0);
+    expect(rr.byProduct!.find((b) => b.productId === "5")!.coverage).toBe(true);
+    const { store } = mergeLearned(null, learnFromSheets(sh, {}, undefined, DEFAULT_LEARN_SETTINGS, NOW), {}, { now: NOW });
+    const done = applyCalibration(store, { ...rr, recommendation: "calibrated" }, NOW);
+    expect(done.products.find((p) => p.id === "5")!.productionType).toMatchObject({ value: null, source: "learned", reliable: false });
+    expect(done.products.find((p) => p.id === "1")!.productionType!.value).toBe("stock");
   });
 });

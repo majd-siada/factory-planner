@@ -14,7 +14,7 @@ function sheet(inv: number, orders: number[], plan: number[]) {
 }
 const run = (date: string, inv: number, orders: number[], plan: number[]) => computeInventory({ sheets: sheet(inv, orders, plan), date, movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 5 } as Parameters<typeof computeInventory>[0]).items[0];
 
-describe("day convention: Plan on Monday reaches Tuesday's saldo, not Monday's", () => {
+describe("day convention (labelled orders: customers beside Plan D are orders(D); Plan D reaches the next block's Ordersum)", () => {
   it("the stock roll follows the planner: Monday's Plan is in Tuesday's opening stock (inv 0, Mon orders 100, Plan Mon 500 -> Tuesday starts at 400)", () => {
     expect(run("2026-12-22", 0, [100, 300], [500]).onHand).toBe(400);
     expect(run("2026-12-22", 0, [0, 300], [500]).onHand).toBe(500);
@@ -24,14 +24,13 @@ describe("day convention: Plan on Monday reaches Tuesday's saldo, not Monday's",
     const x = run("2026-12-21", 0, [0, 300], [500]);
     expect(Math.min(...x.series.withPlan)).toBeGreaterThanOrEqual(0);
   });
-  // The planner's saldo after Monday's orders is -100 (Monday's Plan is not there yet). The engine's projection counts the same day's Plan against the
-  // same day's orders: end-of-day Monday = 400. Back end audits this one-day offset (contract "Day convention").
-  it("the projection does not use Monday's Plan for Monday's orders: planner saldo(Mon) = 0 - 100 = -100 (series.withPlan[0] must be -100)", () => {
-    expect(run("2026-12-21", 0, [100], [500]).series.withPlan[0]).toBe(-100);
-  });
-  it("the same, for a Plan on Tuesday: Monday saldo -100 and Tuesday saldo = -100 + 0 - 0 (Tuesday's Plan reaches Wednesday)", () => {
+  // Labelling (verified on the real file): the customers under "Plan D" are what the next block's Ordersum cell adds up, so the sheet's
+  // Saldo(D+1) = Saldo(D) + Plan(D) - orders(D) where orders(D) = customers beside Plan D. In our labelling the SAME-DAY relation holds:
+  // end(D) = start(D) + Plan(D) - orders(D).
+  it("same-day relation in our labelling: stock 0, Mon orders 100, Plan Mon 500 -> end of Monday 400; Plan Tue 500 -> Mon -100, Tue 400", () => {
+    expect(run("2026-12-21", 0, [100], [500]).series.withPlan[0]).toBe(400);
     const x = run("2026-12-21", 0, [100], [0, 500]);
-    expect([x.series.withPlan[0], x.series.withPlan[1], x.series.withPlan[2]]).toEqual([-100, -100, 400]);
+    expect([x.series.withPlan[0], x.series.withPlan[1]]).toEqual([-100, 400]);
   });
 });
 

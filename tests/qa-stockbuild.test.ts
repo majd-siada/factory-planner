@@ -92,8 +92,8 @@ describe("plan, inventory and KPI agree; old settings and export/import", () => 
     const sheets = [week("652", [{ ...A, inv: 0, orders: [0, 250, 0, 0, 0] }])];
     const bad = (extra: Record<string, unknown>) => { try { plan(sheets, "2026-12-21", reg(extra)); return "ok"; } catch (e) { return String((e as Error).message ?? e); } };
     for (const extra of [{ productionType: "weird" }, { buildDays: -1 }, { buildDays: 11 }, { fridayTarget: 2 }, { fridayTarget: -0.1 }]) expect(bad(extra), JSON.stringify(extra)).not.toBe("ok");
-    expect(bad({ productionType: "order", buildDays: 0.5, fridayTarget: 1.5 })).toBe("ok");
-    expect(bad({ buildDays: 0 }), "buildDays 0 is refused (the types say 0..10, the validation says > 0)").not.toBe("ok");
+    expect(bad({ productionType: "order", buildDays: 1.5, fridayTarget: 1.5 })).toBe("ok");
+    for (const v of [0, 0.5, 11]) expect(bad({ buildDays: v }), `buildDays ${v} refused (1..10 in halves)`).not.toBe("ok");
   });
 });
 

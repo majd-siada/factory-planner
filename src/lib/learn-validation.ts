@@ -1,5 +1,6 @@
 // Validation of AppSettings.learned (the stored learning result in the browser's settings / JSON import): shape, types and bounds.
 // Pure and browser-safe. Anything invalid is reported with a path and a code; nothing is trusted.
+import type { LearnedProductionType } from "./stock-build-types";
 import { DEFAULT_LEARN_SETTINGS, MAX_LEARNED_PRODUCTS, type Learned, type LearnedLine, type LearnedProduct, type LearnedStore, type LearnEvidence, type LearnReason } from "./learn-types";
 import { LINE_IDS, type LineId, type SettingsError, type SettingsErrorCode } from "./settings-types";
 
@@ -29,7 +30,7 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
   };
 
   /** A Learned<number>; `allowed` limits the values (a line number, a shift count). */
-  const learned = (raw: unknown, path: string, allowed?: readonly number[]): Learned<number> => {
+  const learned = (raw: unknown, path: string, allowed?: readonly number[], maxValue = MAX_VALUE): Learned<number> => {
     const bad: Learned<number> = { value: null, source: "learned", reliable: false };
     if (!isObj(raw)) return err(path, "invalid"), bad;
     const out: Learned<number> = { value: null, source: "learned", reliable: false };
@@ -38,7 +39,7 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
     else if (allowed) {
       if (typeof value === "number" && allowed.includes(value)) out.value = value;
       else err(`${path}.value`, "invalid");
-    } else out.value = num(value, `${path}.value`) ?? null;
+    } else out.value = num(value, `${path}.value`, maxValue) ?? null;
     const source = own(raw, "source");
     if (source === "user" || source === "learned") out.source = source;
     else err(`${path}.source`, "invalid");
@@ -63,6 +64,24 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
       }
     }
     return out;
+  };
+
+  /** Learned<ProductionType> with its evidence (runs, runsAtZeroStock, shareZero, basis). */
+  const learnedType = (raw: unknown, path: string): LearnedProductionType | undefined => {
+    if (!isObj(raw)) return void err(path, "invalid");
+    const value = own(raw, "value");
+    const source = own(raw, "source");
+    if (value !== null && value !== "stock" && value !== "order") return void err(`${path}.value`, "invalid");
+    if (source !== "user" && source !== "learned") return void err(`${path}.source`, "invalid");
+    if (typeof own(raw, "reliable") !== "boolean") return void err(`${path}.reliable`, "invalid");
+    const reason = own(raw, "reason");
+    if (reason !== undefined && !REASONS.includes(reason as LearnReason)) err(`${path}.reason`, "invalid");
+    const basis = own(raw, "basis");
+    if (basis !== "share" && basis !== "volume") err(`${path}.basis`, "invalid");
+    const runs = num(own(raw, "runs"), `${path}.runs`, 100_000) ?? 0;
+    const zero = num(own(raw, "runsAtZeroStock"), `${path}.runsAtZeroStock`, 100_000) ?? 0;
+    const share = num(own(raw, "shareZero"), `${path}.shareZero`, 1) ?? 0;
+    return { value: value as "stock" | "order" | null, source, reliable: own(raw, "reliable") as boolean, ...(reason ? { reason: reason as LearnReason } : {}), runs, runsAtZeroStock: zero, shareZero: share, basis: basis === "volume" ? "volume" : "share" };
   };
 
   const settingsIn = own(input, "settings");
@@ -119,6 +138,14 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
         weeksWithProduction: num(own(raw, "weeksWithProduction"), `${path}.weeksWithProduction`, 1000) ?? 0,
       };
       if (typeof own(raw, "active") !== "boolean") err(`${path}.active`, "invalid");
+      // stock building (optional: stores made before it load)
+      const typeIn = own(raw, "productionType");
+      if (typeIn !== undefined) {
+        const base = learnedType(typeIn, `${path}.productionType`);
+        if (base) p.productionType = base;
+      }
+      if (own(raw, "buildDays") !== undefined) p.buildDays = learned(own(raw, "buildDays"), `${path}.buildDays`, undefined, 10);
+      if (own(raw, "fridayTarget") !== undefined) p.fridayTarget = learned(own(raw, "fridayTarget"), `${path}.fridayTarget`, undefined, 1.5);
       products.push(p);
     });
   }

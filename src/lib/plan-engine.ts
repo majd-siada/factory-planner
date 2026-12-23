@@ -7,6 +7,7 @@ import { defaultPlanDate, factoryNow, isValidDate } from "./dates";
 import type { Lang } from "./i18n";
 import { cartonCountsOf, paramsFromRegister } from "./inventory-model";
 import { learnedInputs } from "./learn";
+import { buildSettingsFrom } from "./stock-build";
 import { computeKpis } from "./kpi";
 import { parseKpiQuery } from "./kpi-request";
 import { planResponseBody } from "./plan-response";
@@ -107,7 +108,7 @@ export function computePlanRun(input: PlanEngineInput): PlanRun {
     const learnedLine = lineOf(p.id);
     return learnedLine !== undefined ? { ...info, line: learnedLine } : info;
   };
-  const result = planWithRegister(input.sheets, planDate, infoFor, lookahead, basis, register, groupOverrides, { params: paramsFromRegister(register), cartonCounts: cartonCountsOf(register), learnedParams, columnMap: columns.map }, settings);
+  const result = planWithRegister(input.sheets, planDate, infoFor, lookahead, basis, register, groupOverrides, { params: paramsFromRegister(register), cartonCounts: cartonCountsOf(register), learnedParams, buildSettings: buildSettingsFrom(register, settings.learned), columnMap: columns.map }, settings);
   return { id: 0, createdAt: now.toISOString(), planDate, trigger: "manual", status: "ok", error: null, sourceLabel: input.sourceLabel ?? null, sourceVersion: null, result };
 }
 

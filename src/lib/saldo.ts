@@ -9,6 +9,8 @@
 export interface SaldoDay {
   orders: number;
   plan: number;
+  /** The sheet's own Saldo cell of the day, when it is trusted (planning.ts): it anchors the day instead of the running calculation. */
+  saldo?: number;
 }
 export interface SaldoPoint extends SaldoDay {
   /** Stock at the start of the day (before the day's orders). */
@@ -24,9 +26,10 @@ export function saldoSeries(days: SaldoDay[], opening: number): SaldoPoint[] {
   const out: SaldoPoint[] = [];
   let start = opening;
   for (const d of days) {
-    const saldo = start - d.orders;
+    const saldo = d.saldo ?? start - d.orders; // the planner's own cell wins where the sheet has a trusted one
+    start = saldo + d.orders;
     const end = saldo + d.plan;
-    out.push({ ...d, start, saldo, end });
+    out.push({ orders: d.orders, plan: d.plan, start, saldo, end });
     start = end;
   }
   return out;

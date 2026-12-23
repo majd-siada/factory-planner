@@ -72,7 +72,7 @@ export function computeKpis(
       WEEK_ORDER.forEach((wd, k) => {
         const d = p.days[wd];
         if (!d) return;
-        const [pt] = saldoSeries([{ orders: d.orders, plan: d.plan }], stock); // the workbook's day convention, in one place
+        const [pt] = saldoSeries([{ orders: d.orders, plan: d.plan, saldo: d.saldo }], stock); // the workbook's day convention, in one place
         const start = pt.start;
         stock = pt.end;
         const day: Day = { date: addDays(m, k), id: p.id, name: p.name, line, start, saldo: pt.saldo, plan: d.plan, orders: d.orders, end: pt.end };

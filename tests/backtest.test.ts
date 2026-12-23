@@ -90,3 +90,13 @@ describe("calibration written into the learned store; the report is stored and v
     expect(sanitizeSettings({ learned: bad }).errors).toEqual([{ path: "learned.backtest.after.produceAgreement", code: "range" }]);
   });
 });
+
+describe("weeks not filled in yet are left out of the hold-out", () => {
+  it("a tail of weeks whose Plan is far below the weeks before is excluded and named", () => {
+    const withTail = sheetsFor([{ ...S, at: (w, wd) => (w >= WEEKS - 2 ? { orders: 100, plan: 0 } : S.at(w, wd)) }, O], { weeks: WEEKS, helpers: false });
+    const rr = runBacktest(withTail, { now: NOW });
+    expect(rr.excludedWeeks).toHaveLength(2);
+    expect(rr.holdout.toWeek < rr.excludedWeeks![0]).toBe(true);
+    expect(runBacktest(sheets, { now: NOW }).excludedWeeks).toBeUndefined();
+  });
+});

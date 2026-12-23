@@ -29,6 +29,18 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
     return v;
   };
 
+  const evidenceOf = (raw: Record<string, unknown>, path: string): LearnEvidence | undefined => {
+    const ev = own(raw, "evidence");
+    if (ev === undefined) return undefined;
+    if (!isObj(ev)) return void err(`${path}.evidence`, "invalid");
+    const evidence: LearnEvidence = { weeks: num(own(ev, "weeks"), `${path}.evidence.weeks`, 1000) ?? 0 };
+    for (const k of ["min", "median", "max", "events"] as const) {
+      const n = optNum(ev, k, `${path}.evidence`);
+      if (n !== undefined) evidence[k] = n;
+    }
+    return evidence;
+  };
+
   /** A Learned<number>; `allowed` limits the values (a line number, a shift count). */
   const learned = (raw: unknown, path: string, allowed?: readonly number[], maxValue = MAX_VALUE): Learned<number> => {
     const bad: Learned<number> = { value: null, source: "learned", reliable: false };
@@ -50,19 +62,8 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
       if (REASONS.includes(reason as LearnReason)) out.reason = reason as LearnReason;
       else err(`${path}.reason`, "invalid");
     }
-    const ev = own(raw, "evidence");
-    if (ev !== undefined) {
-      if (!isObj(ev)) err(`${path}.evidence`, "invalid");
-      else {
-        const weeks = num(own(ev, "weeks"), `${path}.evidence.weeks`, 1000);
-        const evidence: LearnEvidence = { weeks: weeks ?? 0 };
-        for (const k of ["min", "median", "max", "events"] as const) {
-          const n = optNum(ev, k, `${path}.evidence`);
-          if (n !== undefined) evidence[k] = n;
-        }
-        out.evidence = evidence;
-      }
-    }
+    const evidence = evidenceOf(raw, path);
+    if (evidence) out.evidence = evidence;
     return out;
   };
 
@@ -81,7 +82,8 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
     const runs = num(own(raw, "runs"), `${path}.runs`, 100_000) ?? 0;
     const zero = num(own(raw, "runsAtZeroStock"), `${path}.runsAtZeroStock`, 100_000) ?? 0;
     const share = num(own(raw, "shareZero"), `${path}.shareZero`, 1) ?? 0;
-    return { value: value as "stock" | "order" | null, source, reliable: own(raw, "reliable") as boolean, ...(reason ? { reason: reason as LearnReason } : {}), runs, runsAtZeroStock: zero, shareZero: share, basis: basis === "volume" ? "volume" : "share" };
+    const evidence = evidenceOf(raw, path);
+    return { value: value as "stock" | "order" | null, source, ...(evidence ? { evidence } : {}), reliable: own(raw, "reliable") as boolean, ...(reason ? { reason: reason as LearnReason } : {}), runs, runsAtZeroStock: zero, shareZero: share, basis: basis === "volume" ? "volume" : "share" };
   };
 
   const settingsIn = own(input, "settings");

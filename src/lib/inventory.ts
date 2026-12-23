@@ -210,12 +210,12 @@ export function projectStartStock(position: number, demand: number[], plan: numb
   return out;
 }
 
-/** Stock after each day's orders (Saldo), before that day's own production: `plan[i]` reaches day i + 1. */
+/** End-of-day stock for each day: start + plan[i] - demand[i] (the sheet's Saldo of the next day). */
 export function projectEndStock(position: number, demand: number[], plan: number[] = [], arrivals: number[] = []): number[] {
-  // The workbook's day convention (saldo.ts): the stock after day i's orders; what is made on day i (plan[i]) reaches the NEXT day.
-  // `arrivals[i]` (goods received on day i) are in the warehouse that day.
+  // The workbook's day convention (saldo.ts): the orders listed beside a day's Plan are covered by that Plan, so the end of day i is start + plan[i] - demand[i]
+  // (= the sheet's Saldo cell of day i + 1); `arrivals[i]` (goods received on day i) are in the warehouse that day.
   const starts = projectStartStock(position, demand, demand.map((_, i) => (plan[i] ?? 0) + (arrivals[i] ?? 0)));
-  return starts.map((s, i) => s - demand[i] + (arrivals[i] ?? 0));
+  return starts.map((s, i) => s + (plan[i] ?? 0) + (arrivals[i] ?? 0) - demand[i]);
 }
 
 /** Target on each day: demand of that day and the following (coverage - 1) days + safety. */
@@ -327,7 +327,7 @@ function historyDays(weeks: ProductWeek[]): { end: number; saldo: number; plan: 
   let carried = 0;
   let first = true;
   for (const w of weeks) {
-    const days = DAY_ORDER.flatMap((d) => (w.days[d] ? [{ orders: w.days[d]!.orders, plan: w.days[d]!.plan, saldo: w.days[d]!.saldo }] : []));
+    const days = DAY_ORDER.flatMap((d) => (w.days[d] ? [{ orders: w.days[d]!.orders, plan: w.days[d]!.plan, cell: w.days[d]!.saldoCell }] : []));
     // the workbook's day convention (saldo.ts): a day's own production reaches the next day; `end` = stock after the day's production
     const series = saldoSeries(days, first ? w.startStock : carried); // carried whenever there is a previous week; the count opens the first one
     first = false;

@@ -189,7 +189,7 @@ export function computeInventory(input: InventoryInput): InventoryResult {
           start += (producedOn(d) ?? prev.week.days[wd]?.plan ?? 0) - (prev.week.days[wd]?.orders ?? 0);
         }
       }
-      if (prev && w.startStockCounted && w.days[1]?.saldo === undefined && Math.abs(w.startStock - start) > 0.5) countChecks.set(`${id}|${offset}`, { count: w.startStock, carried: start, row: w.row ?? 0 });
+      if (prev && w.startStockCounted && Math.abs(w.startStock - start) > 0.5) countChecks.set(`${id}|${offset}`, { count: w.startStock, carried: start, row: w.row ?? 0 });
       const r = { ...w, startStock: start };
       resolved.set(offset, r);
       prev = { week: r, offset };

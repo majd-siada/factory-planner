@@ -76,11 +76,11 @@ class Acc {
     this.cartonsE += e;
     this.cartonsP += p;
   }
-  addStock(orders: number, saldoE: number, saldoP: number, endE: number, endP: number, max: number | null) {
+  addStock(orders: number, endE: number, endP: number, max: number | null) {
     if (orders > 0) {
-      this.orderDays++;
-      if (saldoE < 0) this.shortE++;
-      if (saldoP < 0) this.shortP++;
+      this.orderDays++; // a shortage is a negative END of day: the orders beside a day's Plan are covered by that Plan (saldo.ts)
+      if (endE < 0) this.shortE++;
+      if (endP < 0) this.shortP++;
     }
     if (max !== null) {
       this.excessBase++;
@@ -122,7 +122,7 @@ function productsOf(weeks: { monday: string; products: ProductWeek[] }[], regist
       if (!prod) byId.set(p.id, (prod = { id: p.id, name: p.name, line: null, days: [], orders: new Map() }));
       prod.name = p.name || prod.name;
       const present = DAY_ORDER.filter((d) => p.days[d]);
-      const series = saldoSeries(present.map((d) => ({ orders: p.days[d]!.orders, plan: p.days[d]!.plan, saldo: p.days[d]!.saldo })), carried.get(p.id) ?? p.startStock);
+      const series = saldoSeries(present.map((d) => ({ orders: p.days[d]!.orders, plan: p.days[d]!.plan, cell: p.days[d]!.saldoCell })), carried.get(p.id) ?? p.startStock);
       series.forEach((s, k) => {
         const date = addDays(w.monday, (present[k] + 6) % 7);
         prod.days.push({ date, wd: present[k], orders: s.orders, plan: s.plan, start: s.start, saldo: s.saldo, end: s.end });
@@ -176,7 +176,7 @@ function replay(days: { day: PDay; demand: DemandDay[] }[], rule: Rule, s: Stati
     // the engine's own stock trajectory (production available from the next day)
     const eSim = rule(day, { start: sim }, demand);
     const saldoSim = sim - day.orders;
-    acc.addStock(day.orders, saldoSim, day.saldo, saldoSim + eSim, day.end, s.maxLevel);
+    acc.addStock(day.orders, saldoSim + eSim, day.end, s.maxLevel);
     sim = saldoSim + eSim;
   }
 }

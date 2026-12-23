@@ -21,18 +21,15 @@ const withCap = (palletsPerShift: number | null, shifts: 1 | 2 = 1): AppSettings
 describe("computeKpis (made-up workbook)", () => {
   it("shortages and cartons not produced: orders not covered by stock + Plan", () => {
     const r = kpis("2026-12-14", "2026-12-20");
-    // Day convention: a day's own Plan reaches the NEXT day (Saldo(D) = Saldo(D-1) + Plan(D-1) - Orders(D)).
-    // Tue: stock 60, orders 80 -> short 20. Wed: stock -20, orders 30, Wed's Plan 100 cannot cover Wed's orders -> short 30 more; the 100 reaches Thursday.
-    expect(r.shortages).toMatchObject({ count: 2, byLine: { 1: 2 }, byWeek: { "2026-W51": 2 } });
-    expect(r.shortages.rows).toEqual([{ date: "2026-12-15", productId: "1", line: 1, unmet: 20 }, { date: "2026-12-16", productId: "1", line: 1, unmet: 30 }]);
-    expect(r.notProducedCartons).toMatchObject({ total: 50, byLine: { 1: 50 }, byWeek: { "2026-W51": 50 } });
-    expect(r.shortages.explanation).toContain("2 product-days");
+    expect(r.shortages).toMatchObject({ count: 1, byLine: { 1: 1 }, byWeek: { "2026-W51": 1 } });
+    expect(r.shortages.rows).toEqual([{ date: "2026-12-15", productId: "1", line: 1, unmet: 20 }]);
+    expect(r.notProducedCartons).toMatchObject({ total: 20, byLine: { 1: 20 }, byWeek: { "2026-W51": 20 } });
+    expect(r.shortages.explanation).toContain("1 product-days");
   });
   it("a day without a shortage adds nothing; the carried stock across the week boundary is used", () => {
     const r = kpis("2026-12-21", "2026-12-27");
-    // carried stock 50 into Monday; Monday's orders 60 are not covered by Monday's own Plan 30 (it reaches Tuesday): short 10
-    expect(r.shortages.count).toBe(1);
-    expect(r.notProducedCartons.total).toBe(10);
+    expect(r.shortages.count).toBe(0);
+    expect(r.notProducedCartons.total).toBe(0);
   });
   it("planned vs required in cartons by week and line", () => {
     const r = kpis("2026-12-14", "2026-12-27");
@@ -69,7 +66,7 @@ describe("computeKpis (made-up workbook)", () => {
   });
   it("filters by line", () => {
     expect(computeKpis(sheets, register, DEFAULT_SETTINGS, q("2026-12-14", "2026-12-20", { line: 2 })).shortages.count).toBe(0);
-    expect(computeKpis(sheets, register, DEFAULT_SETTINGS, q("2026-12-14", "2026-12-20", { line: 1 })).shortages.count).toBe(2);
+    expect(computeKpis(sheets, register, DEFAULT_SETTINGS, q("2026-12-14", "2026-12-20", { line: 1 })).shortages.count).toBe(1);
   });
   it("every metric has an explanation, in Swedish too", () => {
     const sv = kpis("2026-12-14", "2026-12-20", DEFAULT_SETTINGS, "sv");
@@ -102,10 +99,9 @@ describe("a standing backlog is not counted again each day", () => {
   it("Mon orders 10 Plan 0 (short 10); Tue orders 10 Plan 10 (backlog stays): 1 shortage, 10 cartons", () => {
     const rows: Cell[][] = [["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1", "Ordersum.", "Plan TIS", "K2", "Ordersum.", "Plan ONS", "K3"], [1, "A", 0, 0, 0, 10, 0, 10, 10, 0, 0, 20]];
     const r = computeKpis([{ name: "652", rows }], register, DEFAULT_SETTINGS, { fromDate: "2026-12-21", toDate: "2026-12-23" });
-    // Mon short 10; Tue's own Plan 10 cannot cover Tue's orders 10 (it reaches Wednesday): short 10 more; Wed orders 20 grow the deficit by 20
-    expect(r.shortages.count).toBe(3);
-    expect(r.shortages.rows).toEqual([{ date: "2026-12-21", productId: "1", line: 1, unmet: 10 }, { date: "2026-12-22", productId: "1", line: 1, unmet: 10 }, { date: "2026-12-23", productId: "1", line: 1, unmet: 20 }]);
-    expect(r.notProducedCartons.total).toBe(40);
+    expect(r.shortages.count).toBe(2); // Mon (+10) and Wed (orders 20, nothing made: +20 capped at the day's orders 20)
+    expect(r.shortages.rows).toEqual([{ date: "2026-12-21", productId: "1", line: 1, unmet: 10 }, { date: "2026-12-23", productId: "1", line: 1, unmet: 20 }]);
+    expect(r.notProducedCartons.total).toBe(30);
   });
 });
 

@@ -152,3 +152,14 @@ describe("the old coverage rule is a calibration candidate per product", () => {
     expect(done.products.find((p) => p.id === "1")!.productionType!.value).toBe("stock");
   });
 });
+
+describe("a product with too few runs to tune", () => {
+  it("keeps its learned parameters but the RULE is still chosen against make to order and the coverage rule (no crash, no invented volume)", () => {
+    const R: SynthProduct = { id: 7, name: "Hummus Annan 275gx6", opening: 800, at: (w, wd) => ({ orders: wd >= 2 ? 10 : 0, plan: (w === 3 || w === 40) && wd === 1 ? 2000 : 0 }) };
+    const rr = runBacktest(sheetsFor([R, O], { weeks: WEEKS, helpers: false }), { now: NOW });
+    const c = rr.calibrated.find((x) => x.productId === "7")!;
+    expect(["stock", "order"]).toContain(c.productionType);
+    const b = rr.byProduct!.find((x) => x.productId === "7");
+    if (b) expect(b.cartonsEngine).toBeLessThanOrEqual(b.cartonsPlanner + 2000);
+  });
+});

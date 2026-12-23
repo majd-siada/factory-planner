@@ -196,6 +196,14 @@ const cost = (days: { day: PDay; demand: DemandDay[] }[], rule: Rule, s: Static)
   return c;
 };
 
+/** The rule only (no parameter search): the learned default, make to order or the old coverage rule, whichever imitates the planner best on the older weeks (3 % margin). */
+function chooseRule(days: { day: PDay; demand: DemandDay[] }[], s: Static, base: Params): Params {
+  const rule = (p: Params): Rule => (day, st, demand) => build(p, s, { ...day, start: st.start }, st.start - day.orders, demand);
+  const costOf = (p: Params) => cost(days, rule(p), s);
+  const best = [{ ...base, type: "order" as const }, { ...base, type: "coverage" as const }].map((p) => ({ p, c: costOf(p) })).sort((a, b) => a.c - b.c)[0];
+  return best.c < costOf(base) * 0.97 ? best.p : base;
+}
+
 /** Coordinate search per product: build days, Friday target and trigger for make to stock, the trigger for make to order, then the better of the two types.
  *  A change must beat the incumbent (the learned defaults) by at least 3 % of its cost on the older weeks, so noise is not fitted. */
 function calibrate(days: { day: PDay; demand: DemandDay[] }[], s: Static, base: Params): Params {
@@ -273,7 +281,9 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     const s: Static = { batch, reserve: saved?.reserve ?? 0, maxLevel: p75 === null ? null : 2 * p75 };
     const base: Params = { type: (l?.productionType?.value ?? "stock") as ProductionType, buildDays: l?.buildDays?.value ?? DEFAULT_BUILD_DAYS, fridayTarget: l?.fridayTarget?.value ?? DEFAULT_FRIDAY_TARGET, triggerDays: l?.triggerDays?.value ?? DEFAULT_TRIGGER_DAYS, trigger: 0 };
     const runs = trainDays.filter((d) => d.day.plan > 0).length;
-    const tuned = runs >= minRuns ? calibrate(trainDays, s, base) : base;
+    // Few runs: the parameters are not tuned (no evidence), but the RULE is still chosen: a product the planner barely produces must not be built as stock
+    // just because learning had nothing to say (the guard: the default stock rule over-producing is a cost like any other).
+    const tuned = runs >= minRuns ? calibrate(trainDays, s, base) : chooseRule(trainDays, s, base);
     const ruleOf = (p: Params): Rule => (day, st, demand) => build(p, s, { ...day, start: st.start }, st.start - day.orders, demand);
     const legacyRule: Rule = (_day, st, demand) => legacy(s, st.start, demand);
     replay(trainDays, legacyRule, s, before.train);

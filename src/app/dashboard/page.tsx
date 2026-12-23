@@ -6,6 +6,7 @@ import { ProjectionChart } from "./projection-chart";
 import { PageHeader } from "../components/PageHeader";
 import { ScrollRegion } from "../components/ScrollRegion";
 import { Chip } from "../components/Chip";
+import { BacktestCard } from "./backtest-card";
 import { KpiPanel } from "./kpi-panel";
 import { isTrialMode } from "@/lib/mode";
 import { addDays, factoryNow } from "@/lib/dates";
@@ -19,7 +20,7 @@ export default async function DashboardPage() {
   const today = factoryNow().date;
   const kpi = <KpiPanel tr={trialLabels(lang)} lang={lang} trial={isTrialMode()} defaultFrom={addDays(today, -90)} defaultTo={today} />;
   // The trial has no database, so only the key figures (from an uploaded file) are available there.
-  if (isTrialMode()) return (<><PageHeader eyebrow={tr.shellEyebrow} title={tr.dashTitle} subtitle={tr.dashSubtitle} />{kpi}</>);
+  if (isTrialMode()) return (<><PageHeader eyebrow={tr.shellEyebrow} title={tr.dashTitle} subtitle={tr.dashSubtitle} />{kpi}<BacktestCard tr={trialLabels(lang)} /></>);
   const data = await loadDashboard(lang);
   if (!data.ok) {
     return (

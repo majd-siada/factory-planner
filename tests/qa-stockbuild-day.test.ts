@@ -34,3 +34,20 @@ describe("day convention: Plan on Monday reaches Tuesday's saldo, not Monday's",
     expect([x.series.withPlan[0], x.series.withPlan[1], x.series.withPlan[2]]).toEqual([-100, -100, 400]);
   });
 });
+
+// ---- the opening stock of a week (found on the real 2026-2027 file) -------------------------------------------------------------------------
+// The sheet's own Saldo(Monday) follows the CARRY (last week's saldo + its last Plan - Monday's orders) on 97 % of Mondays (2688 of 2763 cells where
+// "Inv. Jeeves" is 0, 246 of 250 where it is > 0); the "Inv. Jeeves" cell is a 0 filler on 92 % of the Mondays that have a value (2763 of 3013). The engine
+// treats ANY non-blank cell, 0 included, as a count and restarts from it, wiping the carried stock.
+import { buildKpiResponse } from "@/lib/plan-engine";
+describe("opening stock of a week: a 0 in the 'Inv. Jeeves' cell must not wipe the stock carried over from last week", () => {
+  const week = (name: string, inv: Cell, orders: number[], plan: number[] = []) => sheet(0, orders, plan).map((s) => ({ ...s, name, rows: s.rows.map((r, i) => (i === 4 ? [r[0], r[1], inv, ...r.slice(3)] : r)) }))[0];
+  it.fails("week 651 ends with 90 in stock; week 652 has Inv. Jeeves = 0 and Monday orders 50 -> no shortage (the sheet's saldo is 90 - 50 = 40)", () => {
+    const sheets = [week("651", 100, [10]), week("652", 0, [50])];
+    expect(buildKpiResponse({ sheets, from: "2026-12-21", to: "2026-12-25", lang: "en" }).shortages.count).toBe(0);
+  });
+  it("a blank cell carries the stock over (already true)", () => {
+    const sheets = [week("651", 100, [10]), week("652", null, [50])];
+    expect(buildKpiResponse({ sheets, from: "2026-12-21", to: "2026-12-25", lang: "en" }).shortages.count).toBe(0);
+  });
+});

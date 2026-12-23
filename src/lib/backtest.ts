@@ -12,7 +12,7 @@ import { own, type Register } from "./products";
 import { saldoSeries } from "./saldo";
 import type { LineId } from "./settings-types";
 import { demandFromHistory, requirementFor } from "./stock-build";
-import { DEFAULT_BUILD_DAYS, DEFAULT_FRIDAY_TARGET, DEFAULT_TRIGGER_DAYS, type BacktestReport, type Metrics, type ProductionType } from "./stock-build-types";
+import { BUILD_DAYS_RANGE, DEFAULT_BUILD_DAYS, DEFAULT_FRIDAY_TARGET, DEFAULT_TRIGGER_DAYS, FRIDAY_TARGET_RANGE, TRIGGER_DAYS_RANGE, type BacktestReport, type Metrics, type ProductionType } from "./stock-build-types";
 
 export interface BacktestOptions {
   /** Most recent weeks kept out of the calibration and used to judge it (default 20). */
@@ -306,8 +306,14 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
   const calibrated: BacktestReport["calibrated"] = [];
   const topErrors: NonNullable<BacktestReport["topErrors"]> = [];
   const byProduct: NonNullable<BacktestReport["byProduct"]> = [];
+  let noLine = 0;
+  let edgeDemoted = 0;
 
   for (const prod of productsOf(parsed, register)) {
+    if (!prod.line) {
+      noLine++; // no line (neither the register nor the name rules): left out and counted, never silently in the numbers
+      continue;
+    }
     const l = learned.get(prod.id);
     const saved = own(register, prod.id);
     const batch = saved?.cartonCount ?? (l?.palletSize.value && l.palletSize.reliable ? l.palletSize.value : 1);
@@ -321,7 +327,13 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     const runs = trainDays.filter((d) => d.day.plan > 0).length;
     // Few runs: the parameters are not tuned (no evidence), but the RULE is still chosen: a product the planner barely produces must not be built as stock
     // just because learning had nothing to say (the guard: the default stock rule over-producing is a cost like any other).
-    const tuned = runs >= minRuns ? calibrate(trainDays, s, base) : chooseRule(trainDays, s, base, saved?.productionType !== undefined);
+    let tuned = runs >= minRuns ? calibrate(trainDays, s, base) : chooseRule(trainDays, s, base, saved?.productionType !== undefined);
+    // A parameter sitting at the EDGE of its range (trigger 5, build days 10, Friday target 1.5) means the data did not decide it (the search ran into the wall, or the
+    // learned default was never tuned): never leave such a value silently: the product falls back to the coverage rule (a typed type is never demoted).
+    if (tuned.type !== "coverage" && saved?.productionType === undefined && (tuned.triggerDays >= TRIGGER_DAYS_RANGE.max || tuned.buildDays >= BUILD_DAYS_RANGE.max || tuned.fridayTarget >= FRIDAY_TARGET_RANGE.max)) {
+      tuned = { ...tuned, type: "coverage" };
+      edgeDemoted++;
+    }
     const ruleOf = (p: Params): Rule => (day, st, demand) => build(p, s, { ...day, start: st.start }, st.start - day.orders, demand);
     const legacyRule: Rule = (_day, st, demand) => legacy(s, st.start, demand);
     replay(trainDays, legacyRule, s, before.train);
@@ -359,6 +371,8 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     calibrated,
     topErrors: topErrors.sort((a, b) => Math.abs(b.engine - b.planner) - Math.abs(a.engine - a.planner)).slice(0, 10),
     byProduct,
+    productsWithoutLine: noLine,
+    edgeDemoted,
     recommendation,
     ...(excludedWeeks.length > 0 ? { excludedWeeks } : {}),
   };

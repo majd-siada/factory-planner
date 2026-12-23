@@ -113,6 +113,10 @@ export interface BacktestReport {
   /** What the hold-out says to use: "calibrated" only when the calibrated stock-build rule beats BOTH the learned defaults and the old coverage rule on the weeks it never saw
    *  (produce agreement, by more than 1 point); else "defaults" (the learned defaults beat the coverage rule) or "coverage" (keep the old rule: building did not help). */
   recommendation: "calibrated" | "defaults" | "coverage";
+  /** Products with no line (neither the register nor the name rules give one): left out of the backtest and counted here; the Register shows them with a "no line" warning. */
+  productsWithoutLine?: number;
+  /** Products whose calibrated trigger / build days / Friday target sat at the edge of its range and were demoted to the coverage rule. */
+  edgeDemoted?: number;
   /** Weeks at the end of the file left out because they are not filled in yet (their Plan is far below the weeks before). */
   excludedWeeks?: string[];
   calibrated: { productId: string; productionType: ProductionType; /** true = keep the old coverage rule for this product (no production type) */ coverage: boolean; buildDays: number; fridayTarget: number; triggerDays: number; minNeed: number }[];

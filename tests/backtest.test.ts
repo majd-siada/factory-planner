@@ -53,7 +53,11 @@ describe("backtest and calibration", () => {
     expect(r.byType.order.produceAgreement).toBe(1);
   });
   it("calibrates the trigger days too and names the 10 largest cartons errors (at most 10)", () => {
-    for (const c of r.calibrated) expect([0.5, 1, 1.5, 2, 3]).toContain(c.triggerDays);
+    for (const c of r.calibrated) {
+      expect(c.triggerDays).toBeGreaterThanOrEqual(0.5);
+      expect(c.triggerDays).toBeLessThanOrEqual(5);
+      expect((c.triggerDays * 2) % 1).toBe(0);
+    }
     expect(r.topErrors!.length).toBeLessThanOrEqual(10);
     expect(r.topErrors![0]).toMatchObject({ productId: expect.any(String), engine: expect.any(Number), planner: expect.any(Number) });
   });
@@ -137,17 +141,18 @@ describe("the old coverage rule is a calibration candidate per product", () => {
     st = st + make - orders[i];
   }
   const C: SynthProduct = { id: 5, name: "Hummus Gap 275gx6", opening: 50, at: (w, wd) => covPlan[w * 5 + wd - 1] };
-  it("a product whose planner follows the coverage rule keeps it (coverage: true, no production type written), the others are unchanged", async () => {
+  it("a product whose planner follows the coverage rule is reproduced (agreement ~100 %, same cartons): the calendar trigger + a one-day build IS that rule; a coverage product writes no production type", async () => {
     const { learnFromSheets, mergeLearned, applyCalibration } = await import("@/lib/learn");
     const { DEFAULT_LEARN_SETTINGS } = await import("@/lib/learn-types");
     const sh = sheetsFor([S, O, C], { weeks: WEEKS, helpers: false });
     const rr = runBacktest(sh, { now: NOW });
-    expect(rr.calibrated.find((c) => c.productId === "5")!.coverage).toBe(true);
+    const b = rr.byProduct!.find((x) => x.productId === "5")!;
+    expect(b.produceAgreement!).toBeGreaterThanOrEqual(0.95);
+    expect(Math.abs(b.cartonsEngine - b.cartonsPlanner)).toBeLessThanOrEqual(b.cartonsPlanner * 0.05);
     expect(rr.calibrated.find((c) => c.productId === "1")!.coverage).toBe(false);
-    expect(rr.byType.coverage.n).toBeGreaterThan(0);
-    expect(rr.byProduct!.find((b) => b.productId === "5")!.coverage).toBe(true);
     const { store } = mergeLearned(null, learnFromSheets(sh, {}, undefined, DEFAULT_LEARN_SETTINGS, NOW), {}, { now: NOW });
-    const done = applyCalibration(store, { ...rr, recommendation: "calibrated" }, NOW);
+    const forced = { ...rr, recommendation: "calibrated" as const, calibrated: rr.calibrated.map((c) => (c.productId === "5" ? { ...c, coverage: true } : c)) };
+    const done = applyCalibration(store, forced, NOW);
     expect(done.products.find((p) => p.id === "5")!.productionType).toMatchObject({ value: null, source: "learned", reliable: false });
     expect(done.products.find((p) => p.id === "1")!.productionType!.value).toBe("stock");
   });

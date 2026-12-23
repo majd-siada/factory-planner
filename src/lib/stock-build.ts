@@ -25,7 +25,7 @@ export interface BuildInput {
   reserve: number;
   batchSize: number;
   capacity: number | null;
-  /** Make to stock: produce only when the saldo is below the demand of the next `triggerDays` order-days (+ safety + reserve); default 1. */
+  /** Make to stock: produce only when the saldo is below the demand of the next `triggerDays` CALENDAR days (+ safety + reserve); default 1. */
   triggerDays?: number;
   /** Safety valve (make to stock): never make more than this many weeks of the expected demand (plus safety, reserve and a backlog); default 3. */
   maxProductionWeeks?: number;
@@ -123,11 +123,12 @@ export function requirementFor(input: BuildInput): BuildResult {
   let triggered: boolean | undefined;
   const triggerDays = type === "stock" ? Math.max(0.5, input.triggerDays ?? DEFAULT_TRIGGER_DAYS) : undefined;
   if (type === "stock" && triggerDays !== undefined) {
+    // CALENDAR days: the planner's rule on the real file is "the stock after today's orders does not cover tomorrow's demand" (the orders beside the next day's Plan),
+    // so a day without orders counts as a day (a weekend does not pull the trigger forward to the next order-day).
     let left = triggerDays;
     let demandSum = 0;
     for (const d of ahead) {
       if (left <= 0) break;
-      if (d.orders <= 0) continue;
       const share = Math.min(1, left);
       demandSum += d.orders * share;
       left -= share;
@@ -177,8 +178,8 @@ export function explainBuild(b: BuildExplanation & { target?: number }, lang: "e
   const days = b.orderDays.length;
   if (b.type === "stock" && b.triggered === false) {
     return sv
-      ? `Bygger lager: lager efter dagens order ${f(b.saldo)} täcker de kommande ${b.triggerDays} orderdagarna (${f(b.triggerDemand ?? 0)}${b.safety + b.reserve > 0 ? ` + säkerhet/reserv ${f(b.safety + b.reserve)}` : ""}): ingen produktion.`
-      : `Build stock: stock after today's orders ${f(b.saldo)} covers the next ${b.triggerDays} order-day(s) (${f(b.triggerDemand ?? 0)}${b.safety + b.reserve > 0 ? ` + safety/reserve ${f(b.safety + b.reserve)}` : ""}): nothing to produce.`;
+      ? `Bygger lager: lager efter dagens order ${f(b.saldo)} täcker de kommande ${b.triggerDays} dagarna (${f(b.triggerDemand ?? 0)}${b.safety + b.reserve > 0 ? ` + säkerhet/reserv ${f(b.safety + b.reserve)}` : ""}): ingen produktion.`
+      : `Build stock: stock after today's orders ${f(b.saldo)} covers the next ${b.triggerDays} day(s) (${f(b.triggerDemand ?? 0)}${b.safety + b.reserve > 0 ? ` + safety/reserve ${f(b.safety + b.reserve)}` : ""}): nothing to produce.`;
   }
   if (b.type === "order") {
     if (days === 0) return sv ? "Tillverkas mot order: ingen bekräftad order, inget att producera." : "Make to order: no confirmed order, nothing to produce.";

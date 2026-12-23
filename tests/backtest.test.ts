@@ -63,3 +63,40 @@ describe("backtest and calibration", () => {
     expect(runBacktest(sheets, { now: NOW })).toEqual(r);
   });
 });
+
+describe("calibration written into the learned store; the report is stored and validated", () => {
+  it("applyCalibration writes learned SUGGESTIONS (never over the user's values) and keeps the numbers; the store round-trips through sanitizeSettings", async () => {
+    const { learnFromSheets, mergeLearned, applyCalibration, setProductionType } = await import("@/lib/learn");
+    const { DEFAULT_LEARN_SETTINGS } = await import("@/lib/learn-types");
+    const { sanitizeSettings } = await import("@/lib/settings-validation");
+    const r = runBacktest(sheets, { now: NOW });
+    let { store } = mergeLearned(null, learnFromSheets(sheets, {}, undefined, DEFAULT_LEARN_SETTINGS, NOW), {}, { now: NOW });
+    store = setProductionType(store, "2", "stock"); // the user's value for product 2
+    const done = applyCalibration(store, r, NOW);
+    expect(done.backtest).toMatchObject({ ranAt: NOW.toISOString(), before: r.before, after: r.after });
+    expect((done.backtest as unknown as Record<string, unknown>).calibrated).toBeUndefined();
+    const p1 = done.products.find((p) => p.id === "1")!;
+    expect(p1.productionType).toMatchObject({ value: "stock", source: "learned" });
+    expect(p1.buildDays).toMatchObject({ source: "learned", value: r.calibrated.find((c) => c.productId === "1")!.buildDays });
+    expect(done.products.find((p) => p.id === "2")!.productionType).toMatchObject({ value: "stock", source: "user" }); // calibration said "order": the user's value wins
+    const back = sanitizeSettings(JSON.parse(JSON.stringify({ learned: done })));
+    expect(back.errors).toEqual([]);
+    expect(back.settings.learned!.backtest).toEqual(done.backtest);
+    // a later learning run keeps the report
+    expect(mergeLearned(done, learnFromSheets(sheets, {}, undefined, DEFAULT_LEARN_SETTINGS, NOW), {}, { now: NOW }).store.backtest).toEqual(done.backtest);
+    // a broken report is refused with a path
+    const bad = JSON.parse(JSON.stringify(done)) as { backtest: { after: { produceAgreement: number } } };
+    bad.backtest.after.produceAgreement = 7;
+    expect(sanitizeSettings({ learned: bad }).errors).toEqual([{ path: "learned.backtest.after.produceAgreement", code: "range" }]);
+  });
+});
+
+describe("weeks not filled in yet are left out of the hold-out", () => {
+  it("a tail of weeks whose Plan is far below the weeks before is excluded and named", () => {
+    const withTail = sheetsFor([{ ...S, at: (w, wd) => (w >= WEEKS - 2 ? { orders: 100, plan: 0 } : S.at(w, wd)) }, O], { weeks: WEEKS, helpers: false });
+    const rr = runBacktest(withTail, { now: NOW });
+    expect(rr.excludedWeeks).toHaveLength(2);
+    expect(rr.holdout.toWeek < rr.excludedWeeks![0]).toBe(true);
+    expect(runBacktest(sheets, { now: NOW }).excludedWeeks).toBeUndefined();
+  });
+});

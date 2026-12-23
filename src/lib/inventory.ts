@@ -210,10 +210,12 @@ export function projectStartStock(position: number, demand: number[], plan: numb
   return out;
 }
 
-/** End-of-day stock for each day. */
-export function projectEndStock(position: number, demand: number[], plan: number[] = []): number[] {
-  const starts = projectStartStock(position, demand, plan);
-  return starts.map((s, i) => s + (plan[i] ?? 0) - demand[i]);
+/** Stock after each day's orders (Saldo), before that day's own production: `plan[i]` reaches day i + 1. */
+export function projectEndStock(position: number, demand: number[], plan: number[] = [], arrivals: number[] = []): number[] {
+  // The workbook's day convention (saldo.ts): the stock after day i's orders; what is made on day i (plan[i]) reaches the NEXT day.
+  // `arrivals[i]` (goods received on day i) are in the warehouse that day.
+  const starts = projectStartStock(position, demand, demand.map((_, i) => (plan[i] ?? 0) + (arrivals[i] ?? 0)));
+  return starts.map((s, i) => s - demand[i] + (arrivals[i] ?? 0));
 }
 
 /** Target on each day: demand of that day and the following (coverage - 1) days + safety. */
@@ -324,7 +326,7 @@ function historyDays(weeks: ProductWeek[]): { end: number; saldo: number; plan: 
   const out: { end: number; saldo: number; plan: number; orders: number }[] = [];
   let carried = 0;
   for (const w of weeks) {
-    const days = DAY_ORDER.flatMap((d) => (w.days[d] ? [{ orders: w.days[d]!.orders, plan: w.days[d]!.plan }] : []));
+    const days = DAY_ORDER.flatMap((d) => (w.days[d] ? [{ orders: w.days[d]!.orders, plan: w.days[d]!.plan, saldo: w.days[d]!.saldo }] : []));
     // the workbook's day convention (saldo.ts): a day's own production reaches the next day; `end` = stock after the day's production
     const series = saldoSeries(days, w.startStockCounted ? w.startStock : carried);
     for (const p of series) out.push({ end: p.end, saldo: p.saldo, plan: p.plan, orders: p.orders });

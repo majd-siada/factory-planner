@@ -50,3 +50,57 @@ describe("the workbook readers follow the convention", () => {
     expect(deriveDefaults(weeks, 1).maxLevel).toBe(950); // end stocks after production [500, 400]: P75 = 475, x 2
   });
 });
+
+describe("opening stock and projection follow the planner's own Saldo", () => {
+  const W: Cell[] = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1", "Ordersum.", "Plan TIS", "K2", "Ordersum.", "Plan ONS", "K3"];
+  const week = (name: string, inv: Cell, mon: [number, number], tue: [number, number] = [0, 0], wed: [number, number] = [0, 0]) => ({
+    name,
+    rows: [W, [1, "Hummus A", inv, 0, mon[0], mon[1], 0, tue[0], tue[1], 0, wed[0], wed[1]]] as Cell[][],
+  });
+  it("a 0 in Inv. Jeeves is a filler, not a count: week 651 ends with 90, week 652 starts with 90 (no false shortage)", () => {
+    const sheets2 = [week("651", 100, [0, 10]), week("652", 0, [0, 50])]; // 651: 100 - 10 = 90 on Monday; 652 Monday orders 50
+    const k = computeKpis(sheets2, { "1": { line: 1 } }, DEFAULT_SETTINGS, { fromDate: "2026-12-21", toDate: "2026-12-21" });
+    expect(k.shortages.count).toBe(0);
+    const inv = computeInventory({ sheets: sheets2, date: "2026-12-21", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 1 }).items[0];
+    expect(inv.onHand).toBe(90);
+  });
+  it("a value above 0 is still a count (it restarts the stock)", () => {
+    const sheets2 = [week("651", 100, [0, 10]), week("652", 25, [0, 50])];
+    const inv = computeInventory({ sheets: sheets2, date: "2026-12-21", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 1 }).items[0];
+    expect(inv.onHand).toBe(25);
+  });
+  it("the projection is the saldo: Monday's Plan 500 does not cover Monday's own orders (-100), it reaches Tuesday", () => {
+    const sheets3 = [week("652", 0, [500, 100], [0, 0], [0, 0])];
+    const item = computeInventory({ sheets: sheets3, date: "2026-12-21", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 3 }).items[0];
+    expect(item.series.withPlan).toEqual([-100, 400, 400]);
+    expect(item.series.stock).toEqual([-100, -100, -100]); // if nothing is made
+  });
+  it("a Tuesday Plan reaches Wednesday", () => {
+    const sheets3 = [week("652", 0, [0, 100], [500, 0], [0, 0])];
+    const item = computeInventory({ sheets: sheets3, date: "2026-12-21", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 3 }).items[0];
+    expect(item.series.withPlan).toEqual([-100, -100, 400]);
+  });
+});
+
+describe("the sheet's own Saldo cells", () => {
+  const HS: Cell[] = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Saldo", "Plan MÅN", "K1", "Ordersum.", "Saldo", "Plan TIS", "K2"];
+  // 25 products: Monday orders 10, Plan 5 (Saldo cell 90 = the stock 100 minus the orders), Tuesday orders 20 (Saldo cell = 90 + 5 - 20 = 75)
+  const rows = (tuesdaySaldo: number, inv: Cell = 0): Cell[][] => [HS, ...Array.from({ length: 25 }, (_, i) => [100 + i, `Hummus ${i}`, inv, 0, 90, 5, 10, 0, tuesdaySaldo, 0, 20] as Cell[])];
+  it("a sheet whose Saldo column follows the day convention is trusted: the Monday cell is the opening stock (Inv. Jeeves 0 is a filler), and the cells are the actual trajectory", async () => {
+    const { parseWeekSheet } = await import("@/lib/planning");
+    const p = parseWeekSheet("652", rows(75)).products[0];
+    expect(p).toMatchObject({ startStock: 100, startStockCounted: true });
+    expect(p.days[1]).toMatchObject({ saldo: 90, orders: 10, plan: 5 });
+    expect(p.days[2]).toMatchObject({ saldo: 75 });
+    const [mon, tue] = saldoSeries([{ orders: 10, plan: 5, saldo: 90 }, { orders: 20, plan: 0, saldo: 75 }], 999);
+    expect([mon.start, mon.saldo, mon.end, tue.start, tue.saldo]).toEqual([100, 90, 95, 95, 75]);
+  });
+  it("a Saldo column that does not follow the convention (or is a zero filler) is ignored: the stock is carried / counted as before", async () => {
+    const { parseWeekSheet } = await import("@/lib/planning");
+    const wrong = parseWeekSheet("652", rows(1234, 40)).products[0];
+    expect(wrong.days[1]!.saldo).toBeUndefined();
+    expect(wrong).toMatchObject({ startStock: 40, startStockCounted: true });
+    const filler = parseWeekSheet("652", rows(0, 0).map((r, i) => (i === 0 ? r : r.map((c, k) => (k === 4 ? 0 : c))))).products[0];
+    expect(filler.days[1]!.saldo).toBeUndefined();
+  });
+});

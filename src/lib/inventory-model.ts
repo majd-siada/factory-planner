@@ -253,8 +253,8 @@ export function computeInventory(input: InventoryInput): InventoryResult {
     const demand = adjusted.days.map((d) => d.orders);
     const horizonDemand = demand.slice(0, horizonDays);
     const base = pos.available;
-    const stock = projectEndStock(base, horizonDemand, receipts);
-    const withPlan = projectEndStock(base, horizonDemand, dates.map((d, i) => planOn(d) + receipts[i]));
+    const stock = projectEndStock(base, horizonDemand, [], receipts);
+    const withPlan = projectEndStock(base, horizonDemand, dates.map((d) => planOn(d)), receipts);
     const targets = targetSeries(demand, coverage, safety).slice(0, horizonDays);
 
     const shortageDate = firstShortageDate(dates, stock);

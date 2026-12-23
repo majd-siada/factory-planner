@@ -92,6 +92,8 @@ export interface BacktestReport {
   byType: { stock: Metrics; order: Metrics };
   byLine: Partial<Record<LineId, Metrics>>;
   /** Calibrated parameters per product (suggestions, never forced over user values). */
+  /** Weeks at the end of the file left out because they are not filled in yet (their Plan is far below the weeks before). */
+  excludedWeeks?: string[];
   calibrated: { productId: string; productionType: ProductionType; buildDays: number; fridayTarget: number; minNeed: number }[];
 }
 

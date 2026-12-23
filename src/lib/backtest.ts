@@ -122,7 +122,7 @@ function productsOf(weeks: { monday: string; products: ProductWeek[] }[], regist
       if (!prod) byId.set(p.id, (prod = { id: p.id, name: p.name, line: null, days: [], orders: new Map() }));
       prod.name = p.name || prod.name;
       const present = DAY_ORDER.filter((d) => p.days[d]);
-      const series = saldoSeries(present.map((d) => ({ orders: p.days[d]!.orders, plan: p.days[d]!.plan })), p.startStockCounted ? p.startStock : (carried.get(p.id) ?? p.startStock));
+      const series = saldoSeries(present.map((d) => ({ orders: p.days[d]!.orders, plan: p.days[d]!.plan, saldo: p.days[d]!.saldo })), p.startStockCounted ? p.startStock : (carried.get(p.id) ?? p.startStock));
       series.forEach((s, k) => {
         const date = addDays(w.monday, (present[k] + 6) % 7);
         prod.days.push({ date, wd: present[k], orders: s.orders, plan: s.plan, start: s.start, saldo: s.saldo, end: s.end });
@@ -224,11 +224,23 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
   const confirmed = opts.confirmedDays ?? 3;
   const minRuns = opts.minRuns ?? 4;
   const all = weekSheetsOf(sheets, now);
-  const parsed = all.map(({ sheet, monday }) => ({ monday, products: parseWeekSheet(sheet.name, sheet.rows).products }));
+  const allParsed = all.map(({ sheet, monday }) => ({ monday, products: parseWeekSheet(sheet.name, sheet.rows).products }));
+  // The last weeks of a file are often not filled in yet (the Plan is still empty): they would count as "the planner did not produce". Dropped from the tail
+  // while a week's total Plan is under half the median of the 8 weeks before it.
+  const planOf = (w: { products: ProductWeek[] }) => w.products.reduce((s, p) => s + Object.values(p.days).reduce((t, d) => t + (d?.plan ?? 0), 0), 0);
+  let keep = allParsed.length;
+  while (keep > 9) {
+    const median = percentile(allParsed.slice(keep - 9, keep - 1).map(planOf), 0.5) ?? 0;
+    if (median > 0 && planOf(allParsed[keep - 1]) < 0.5 * median) keep--;
+    else break;
+  }
+  const parsed = allParsed.slice(0, keep);
+  const excludedWeeks = allParsed.slice(keep).map((w) => weekKeyOf(w.monday));
   const holdout = Math.min(opts.holdoutWeeks ?? 20, Math.max(1, Math.floor(parsed.length / 3)));
   const split = parsed.length - holdout;
   const holdFrom = parsed[split]?.monday ?? "9999-12-31";
   const trainSheets = all.slice(0, split).map((w) => w.sheet);
+  void excludedWeeks;
   // the defaults learned from the OLDER weeks only (no look at the hold-out)
   const learned = new Map(learnFromSheets(trainSheets, register, undefined, DEFAULT_LEARN_SETTINGS, now).products.map((p) => [p.id, p]));
 
@@ -278,5 +290,6 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     byType: { stock: byType.stock.metrics(), order: byType.order.metrics() },
     byLine: Object.fromEntries([...byLine.entries()].sort(([a], [b]) => a - b).map(([line, acc]) => [line, acc.metrics()])),
     calibrated,
+    ...(excludedWeeks.length > 0 ? { excludedWeeks } : {}),
   };
 }

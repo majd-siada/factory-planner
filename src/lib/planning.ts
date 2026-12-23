@@ -54,6 +54,8 @@ export interface ProductRef {
 export interface DayFigures {
   orders: number;
   plan: number; // what the planner wrote in "Plan <DAY>"
+  /** The sheet's own Saldo cell of the day (stock after the day's orders, before its production). Only present when the sheet's Saldo column is TRUSTED (see parseWeekSheet). */
+  saldo?: number;
 }
 
 export interface ProductWeek extends ProductRef {
@@ -229,7 +231,7 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
   // The last block has no closing "Ordersum.", so it runs to the end of the header row, but
   // stops at the first column that is not a customer (weekly total, price or kg columns) or
   // at a gap of two empty header cells.
-  const blocks: { day: number; planCol: number; customerCols: number[] }[] = [];
+  const blocks: { day: number; planCol: number; saldoCol: number; customerCols: number[] }[] = [];
   header.forEach((h, col) => {
     const day = planHeaderDay(h);
     if (day === null) return;
@@ -265,10 +267,14 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
         customerCols.push(i);
       }
     }
-    blocks.push({ day, planCol: col, customerCols });
+    // The block's own "Saldo" column sits just before "Plan <day>" (Ordersum. | Saldo | Inv. | Plan <day>)
+    let saldoCol = -1;
+    for (let k = col - 1; k >= Math.max(0, col - 3) && saldoCol === -1; k--) if (/^saldo$/.test(lower(header[k]))) saldoCol = k;
+    blocks.push({ day, planCol: col, saldoCol, customerCols });
   });
 
   const products: ProductWeek[] = [];
+  const saldoCells: Partial<Record<number, number>>[] = [];
   rows.slice(headerIndex + 1).forEach((row, offset) => {
     const id = norm(row[idCol]);
     const name = norm(row[nameCol]);
@@ -283,13 +289,54 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
       return n;
     };
     const days: ProductWeek["days"] = {};
+    const cells: Partial<Record<number, number>> = {};
     for (const b of blocks) {
       days[b.day] = { plan: read(b.planCol), orders: b.customerCols.reduce((s, c) => s + read(c), 0) };
+      if (b.saldoCol !== -1) {
+        const raw = row[b.saldoCol];
+        const v = typeof raw === "number" ? raw : typeof raw === "string" && /^-?\d+([.,]\d+)?$/.test(raw.trim()) ? Number(raw.trim().replace(",", ".")) : undefined;
+        if (v !== undefined && Number.isFinite(v)) cells[b.day] = v;
+      }
     }
-    const counted = stockCol !== -1 && norm(row[stockCol]) !== "";
-    products.push({ id, name, startStock: stockCol === -1 ? 0 : read(stockCol), startStockCounted: counted, days });
+    saldoCells.push(cells);
+    // A 0 in "Inv. Jeeves" is a filler, not a count: in the real file 92 % of the Monday cells with a value are 0 while the sheet's own Saldo follows the carried stock
+    // (the previous week's last Saldo + its Plan). So only a NON-ZERO value restarts the stock from a count; 0 (like blank) carries the stock over.
+    const startStock = stockCol === -1 ? 0 : read(stockCol);
+    const counted = stockCol !== -1 && norm(row[stockCol]) !== "" && startStock !== 0;
+    products.push({ id, name, startStock, startStockCounted: counted, days });
   });
+  trustSaldoCells(products, saldoCells);
   return { products, problems };
+}
+
+/** The sheet\'s own Saldo cells are used only when they follow the day convention (Saldo(D) = Saldo(D-1) + Plan(D-1) - Orders(D)) on at least 90 % of at least 20
+ *  informative day transitions (all-zero ones prove nothing): then they ARE the planner\'s book stock (opening stock of the week and the actual trajectory). A sheet whose Saldo column is empty, zeros or
+ *  anything else is ignored (the stock is then carried / counted as before). */
+function trustSaldoCells(products: ProductWeek[], cells: Partial<Record<number, number>>[]): void {
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  let total = 0;
+  let consistent = 0;
+  products.forEach((p, i) => {
+    const days = order.filter((d) => p.days[d] !== undefined && cells[i][d] !== undefined);
+    for (let k = 1; k < days.length; k++) {
+      const prev = days[k - 1];
+      const cur = days[k];
+      if (order.indexOf(cur) !== order.indexOf(prev) + 1) continue; // consecutive days only
+      const expected = cells[i][prev]! + p.days[prev]!.plan - p.days[cur]!.orders;
+      if (expected === 0 && cells[i][cur] === 0 && cells[i][prev] === 0) continue; // an all-zero transition proves nothing (a filler column is consistent with itself)
+      total++;
+      if (Math.abs(cells[i][cur]! - expected) <= 0.5) consistent++;
+    }
+  });
+  if (total < 20 || consistent / total < 0.9) return;
+  products.forEach((p, i) => {
+    for (const d of order) if (cells[i][d] !== undefined && p.days[d]) p.days[d]!.saldo = cells[i][d];
+    const first = order.find((d) => p.days[d]?.saldo !== undefined);
+    if (first === 1) {
+      p.startStock = p.days[1]!.saldo! + p.days[1]!.orders; // Monday: the stock the week starts with
+      p.startStockCounted = true;
+    }
+  });
 }
 
 // ---------- the suggestion rule ----------

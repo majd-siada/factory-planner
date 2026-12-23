@@ -27,6 +27,8 @@ export interface BuildInput {
   capacity: number | null;
   /** Make to stock: produce only when the saldo is below the demand of the next `triggerDays` order-days (+ safety + reserve); default 1. */
   triggerDays?: number;
+  /** Safety valve (make to stock): never make more than this many weeks of the expected demand (plus safety, reserve and a backlog); default 3. */
+  maxProductionWeeks?: number;
   /** Produce trigger (calibration): a need below this many cartons is not produced (the planner does not start a run for a small gap). Default 0. */
   minNeed?: number;
 }
@@ -38,6 +40,8 @@ export interface BuildResult extends BuildExplanation {
   production: number;
   pallets: number;
   capped: boolean;
+  /** The safety valve cut the build (see `maxProductionWeeks`). */
+  limited?: boolean;
 }
 
 /** The demand the engine sees on day `date` when only the past is known: today's orders, the next `confirmed` days from the file, the rest the average of the same weekday over the 4 weeks up to that day (estimated). Used by the backtest and the KPI plan match. */
@@ -133,7 +137,12 @@ export function requirementFor(input: BuildInput): BuildResult {
   }
   const needed = type === "order" && orderDays.length === 0 ? 0 : triggered === false ? 0 : Math.max(0, Math.ceil(target - saldo));
   const rounded = needed > 0 && needed < (input.minNeed ?? 0) ? 0 : roundToBatch(needed, batchSize);
-  const production = capByCapacity(rounded, input.capacity, batchSize);
+  // Safety valve: a build never exceeds `maxProductionWeeks` of the expected weekly demand (+ safety, reserve and what is already owed): a product with no history of its own
+  // must not be built to a runaway target.
+  const weekDemand = Math.ceil(ahead.slice(0, 7).reduce((s, d) => s + d.orders, 0));
+  const valve = type === "stock" ? roundToBatch(Math.ceil((input.maxProductionWeeks ?? 3) * weekDemand + safety + reserve + Math.max(0, -saldo)), batchSize) : Infinity;
+  const limited = rounded > valve;
+  const production = capByCapacity(Math.min(rounded, valve), input.capacity, batchSize);
   const sum = (src: "confirmed" | "estimated") => orderDays.filter((d) => d.source === src).reduce((s, d) => s + d.quantity, 0);
   return {
     type,
@@ -152,7 +161,8 @@ export function requirementFor(input: BuildInput): BuildResult {
     target,
     production,
     pallets: batchSize > 0 ? production / batchSize : 0,
-    capped: production < rounded,
+    capped: production < Math.min(rounded, valve),
+    ...(limited ? { limited: true } : {}),
   };
 }
 

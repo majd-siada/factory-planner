@@ -197,7 +197,10 @@ const cost = (days: { day: PDay; demand: DemandDay[] }[], rule: Rule, s: Static)
 };
 
 /** The rule only (no parameter search): the learned default, make to order or the old coverage rule, whichever imitates the planner best on the older weeks (3 % margin). */
-function chooseRule(days: { day: PDay; demand: DemandDay[] }[], s: Static, base: Params): Params {
+function chooseRule(days: { day: PDay; demand: DemandDay[] }[], s: Static, base: Params, typed = false): Params {
+  // A product with no evidence on the older weeks (few days with orders or Plan) falls back to the old coverage rule: no stock is built on nothing (a typed value is never demoted).
+  const evidence = days.filter((d) => d.day.plan > 0 || d.day.orders > 0).length;
+  if (!typed && evidence < 20) return { ...base, type: "coverage" };
   const rule = (p: Params): Rule => (day, st, demand) => build(p, s, { ...day, start: st.start }, st.start - day.orders, demand);
   const costOf = (p: Params) => cost(days, rule(p), s);
   const best = [{ ...base, type: "order" as const }, { ...base, type: "coverage" as const }].map((p) => ({ p, c: costOf(p) })).sort((a, b) => a.c - b.c)[0];
@@ -279,11 +282,11 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     const ends = prod.days.filter((d) => d.date < holdFrom && d.end > 0).map((d) => d.end);
     const p75 = percentile(ends, 0.75);
     const s: Static = { batch, reserve: saved?.reserve ?? 0, maxLevel: p75 === null ? null : 2 * p75 };
-    const base: Params = { type: (l?.productionType?.value ?? "stock") as ProductionType, buildDays: l?.buildDays?.value ?? DEFAULT_BUILD_DAYS, fridayTarget: l?.fridayTarget?.value ?? DEFAULT_FRIDAY_TARGET, triggerDays: l?.triggerDays?.value ?? DEFAULT_TRIGGER_DAYS, trigger: 0 };
+    const base: Params = { type: (saved?.productionType ?? l?.productionType?.value ?? "stock") as ProductionType, buildDays: l?.buildDays?.value ?? DEFAULT_BUILD_DAYS, fridayTarget: l?.fridayTarget?.value ?? DEFAULT_FRIDAY_TARGET, triggerDays: l?.triggerDays?.value ?? DEFAULT_TRIGGER_DAYS, trigger: 0 };
     const runs = trainDays.filter((d) => d.day.plan > 0).length;
     // Few runs: the parameters are not tuned (no evidence), but the RULE is still chosen: a product the planner barely produces must not be built as stock
     // just because learning had nothing to say (the guard: the default stock rule over-producing is a cost like any other).
-    const tuned = runs >= minRuns ? calibrate(trainDays, s, base) : chooseRule(trainDays, s, base);
+    const tuned = runs >= minRuns ? calibrate(trainDays, s, base) : chooseRule(trainDays, s, base, saved?.productionType !== undefined);
     const ruleOf = (p: Params): Rule => (day, st, demand) => build(p, s, { ...day, start: st.start }, st.start - day.orders, demand);
     const legacyRule: Rule = (_day, st, demand) => legacy(s, st.start, demand);
     replay(trainDays, legacyRule, s, before.train);

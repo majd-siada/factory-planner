@@ -188,3 +188,22 @@ describe("the produce trigger: the stock after today's orders must NOT cover the
     expect(buildSettingsFrom({ "1": { productionType: "stock", triggerDays: 2 } }, null)["1"]).toMatchObject({ triggerDays: 2, triggerDaysAssumed: false });
   });
 });
+
+describe("safety valve: a build never exceeds maxProductionWeeks of the expected demand", () => {
+  const stock = { ...base, type: "stock" as const, batchSize: 100 };
+  it("cuts a runaway target (3 weeks of demand + safety + reserve + what is owed by default) and says limited", () => {
+    const demand = dem("2026-12-21", [0, 500, 500, 500, 500, 500, 0, 0, 500]);
+    const r = requirementFor({ ...stock, buildDays: 10, saldo: 0, maxProductionWeeks: 0.5, demand });
+    expect(r).toMatchObject({ limited: true, rounded: 3000 }); // 6 order-days of 500
+    expect(r.production).toBe(1300); // 0.5 x 2,500 per week = 1,250 -> whole pallets 1,300
+    const free = requirementFor({ ...stock, buildDays: 3, saldo: 0, demand });
+    expect(free.limited).toBeUndefined(); // the default 3 weeks never bites a normal build
+    expect(free.production).toBe(1500);
+  });
+  it("what is owed (a negative saldo), safety and reserve are outside the valve", () => {
+    const demand = dem("2026-12-21", [0, 100, 100, 100, 100, 100]);
+    const r = requirementFor({ ...stock, buildDays: 2, saldo: -4000, safety: 50, reserve: 100, maxProductionWeeks: 1, demand });
+    expect(r.limited).toBeUndefined();
+    expect(r.production).toBe(4400); // 2 order-days 200 + safety 50 + reserve 100 + the 4,000 owed, whole pallets; the valve (1 week 500 + 150 + 4,000) does not bite
+  });
+});

@@ -66,13 +66,13 @@ describe("make to stock", () => {
   });
   it("Friday: holds fridayTarget x next week's expected orders (never less than the usual window)", () => {
     const week = [[400, "history"], [500, "history"], [600, "history"], [500, "history"], [500, "history"]] as [number, "history"][]; // Mon..Fri next week = 2500
-    const r = requirementFor({ ...stock, date: "2026-12-25", saldo: 100, demand: dem("2026-12-25", [0, 0, 0, ...week]) });
+    const r = requirementFor({ ...stock, date: "2026-12-25", saldo: 100, triggerDays: 3, demand: dem("2026-12-25", [0, 0, 0, ...week]) });
     expect(r.fridayTarget).toBe(0.9);
     expect(r.target).toBe(Math.ceil(400 * 0.9) + 450 + 540 + 450 + 450); // 0.9 x each of next week's days (ceil per day)
     expect(r.needed).toBe(r.target - 100);
     expect(explainBuild(r, "en")).toContain("Friday: 90% of next week's expected orders");
     // a small Friday target never lowers the usual 3-order-day window
-    const small = requirementFor({ ...stock, date: "2026-12-25", fridayTarget: 0.1, demand: dem("2026-12-25", [0, 0, 0, ...week]) });
+    const small = requirementFor({ ...stock, date: "2026-12-25", fridayTarget: 0.1, triggerDays: 3, demand: dem("2026-12-25", [0, 0, 0, ...week]) });
     expect(small.target).toBe(400 + 500 + 600);
   });
   it("capacity caps in whole pallets and flags it", () => {
@@ -165,8 +165,8 @@ describe("the produce trigger: the stock after today's orders must NOT cover the
   it("not triggered when the saldo covers the next order-day: nothing is produced, however low the build target is above it", () => {
     const r = requirementFor({ ...stock, saldo: 600, demand });
     expect(r).toMatchObject({ triggered: false, triggerDays: 1, triggerDemand: 500, needed: 0, production: 0 });
-    expect(explainBuild(r, "en", 100)).toContain("covers the next 1 order-day(s) (500): nothing to produce");
-    expect(explainBuild(r, "sv", 100)).toContain("täcker de kommande 1 orderdagarna (500): ingen produktion");
+    expect(explainBuild(r, "en", 100)).toContain("covers the next 1 day(s) (500): nothing to produce");
+    expect(explainBuild(r, "sv", 100)).toContain("täcker de kommande 1 dagarna (500): ingen produktion");
   });
   it("triggered below it: HOW MUCH comes from the build target (next buildDays order-days + safety + reserve)", () => {
     const r = requirementFor({ ...stock, saldo: 400, demand });
@@ -205,5 +205,16 @@ describe("safety valve: a build never exceeds maxProductionWeeks of the expected
     const r = requirementFor({ ...stock, buildDays: 2, saldo: -4000, safety: 50, reserve: 100, maxProductionWeeks: 1, demand });
     expect(r.limited).toBeUndefined();
     expect(r.production).toBe(4400); // 2 order-days 200 + safety 50 + reserve 100 + the 4,000 owed, whole pallets; the valve (1 week 500 + 150 + 4,000) does not bite
+  });
+});
+
+describe("the trigger counts calendar days (the planner's own rule)", () => {
+  it("a next day without orders counts as a day: the stock only has to cover THAT day's demand, so a weekend does not pull the trigger forward", () => {
+    const stock = { ...base, type: "stock" as const, batchSize: 100 };
+    // Friday: tomorrow (Saturday) has no orders, Monday 500: calendar trigger covers 0 -> not triggered at saldo 100; one more day (2) would see Sunday 0 too; 3 days see Monday
+    const demand = dem("2026-12-25", [0, 0, 0, 500, 500, 500]);
+    expect(requirementFor({ ...stock, date: "2026-12-25", saldo: 100, demand }).triggered).toBe(false);
+    expect(requirementFor({ ...stock, date: "2026-12-25", saldo: 100, triggerDays: 3, demand }).triggered).toBe(true);
+    expect(requirementFor({ ...stock, date: "2026-12-25", saldo: -1, demand }).triggered).toBe(true); // a shortage always triggers
   });
 });

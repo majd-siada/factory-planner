@@ -18,7 +18,7 @@ export interface BuildStats {
   avgOrdersPerOrderDay: number;
   /** Per run: order-days of the following demand that the stock after production covers (a fraction for the last one). */
   coverDays: number[];
-  /** Per run: order-days of the following demand that the stock after the day's orders, BEFORE its production, still covered (what the planner let run down to). */
+  /** Per run: CALENDAR days of the following demand that the stock after the day's orders, BEFORE its production, still covered (what the planner let run down to). */
   coverBefore: number[];
   /** Per Friday with production: stock after production / next week's orders (Mon-Sun). */
   fridayShares: number[];
@@ -36,6 +36,23 @@ function coverOf(stock: number, after: string, ordersBy: Map<string, number>, ho
       covered += 1;
     } else {
       covered += left / o;
+      break;
+    }
+  }
+  return covered;
+}
+
+/** Like coverOf but in CALENDAR days (a day without orders still counts): how many days the stock lasts. For the produce trigger. */
+function coverOfCalendar(stock: number, after: string, ordersBy: Map<string, number>, horizon = 14): number {
+  let left = Math.max(0, stock);
+  let covered = 0;
+  for (let k = 1; k <= horizon; k++) {
+    const o = ordersBy.get(addDays(after, k)) ?? 0;
+    if (left >= o) {
+      left -= o;
+      covered += 1;
+    } else {
+      covered += o > 0 ? left / o : 0;
       break;
     }
   }
@@ -69,7 +86,7 @@ export function buildStatsOf(weeks: ProductWeek[], mondays: string[]): BuildStat
     orderDayShare: weekdays.length === 0 ? 0 : orderDays.length / weekdays.length,
     avgOrdersPerOrderDay: orderDays.length === 0 ? 0 : orderDays.reduce((s, p) => s + p.orders, 0) / orderDays.length,
     coverDays: runs.map((r) => coverOf(r.end, r.date, ordersBy)),
-    coverBefore: runs.map((r) => coverOf(r.saldo, r.date, ordersBy)),
+    coverBefore: runs.map((r) => coverOfCalendar(r.saldo, r.date, ordersBy)),
     fridayShares,
   };
 }

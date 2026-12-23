@@ -26,6 +26,7 @@ export interface ProductInfo {
   productionType?: ProductionType;
   buildDays?: number;
   fridayTarget?: number;
+  triggerDays?: number;
 }
 export type Register = Record<string, ProductInfo>; // key = article number
 
@@ -147,6 +148,7 @@ export function sanitizeRegister(input: unknown): Register {
       productionType: cell("productionType") as ProductionType | undefined,
       buildDays: cell("buildDays") as number | undefined,
       fridayTarget: cell("fridayTarget") as number | undefined,
+      triggerDays: cell("triggerDays") as number | undefined,
     };
     const clean = Object.fromEntries(Object.entries(info).filter(([, v]) => v !== undefined)) as ProductInfo;
     if (Object.keys(clean).length > 0) out[id] = clean;

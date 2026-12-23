@@ -292,3 +292,16 @@ describe("learning how the planner builds stock", () => {
     expect(sanitizeSettings({ learned: copy }).errors).toEqual([{ path: "learned.products.0.productionType.value", code: "invalid" }]);
   });
 });
+
+describe("learning the produce trigger", () => {
+  it("triggerDays = the smallest number of order-days that 80 % of the runs started below (1 to 5, in halves); the register's value is the user's", () => {
+    const S = { id: 1, name: "Hummus Lager 275gx6", at: (_w: number, wd: number) => ({ orders: 100, plan: wd === 3 || wd === 5 ? 250 : 0 }) };
+    const r = learnFromSheets(sheetsFor([S], { weeks: 104, helpers: false }), {}, undefined, DEFAULT_LEARN_SETTINGS, NOW).products[0];
+    expect(r.triggerDays).toMatchObject({ source: "learned", reliable: true });
+    expect(r.triggerDays!.value).toBeGreaterThanOrEqual(1);
+    expect(r.triggerDays!.value).toBeLessThanOrEqual(5);
+    expect((r.triggerDays!.value! * 2) % 1).toBe(0);
+    const reg = learnFromSheets(sheetsFor([S], { weeks: 104, helpers: false }), { "1": { triggerDays: 2 } }, undefined, DEFAULT_LEARN_SETTINGS, NOW).products[0];
+    expect(reg.triggerDays).toMatchObject({ value: 2, source: "user" });
+  });
+});

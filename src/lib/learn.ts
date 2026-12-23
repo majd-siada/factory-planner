@@ -239,7 +239,7 @@ export function learnFromSheets(
 }
 
 /** buildDays and fridayTarget (and a provisional production type, decided across products by decideTypes). The register's values are the user's. */
-function buildFields(saved: ReturnType<typeof own>, b: BuildStats, weeks: number, ls: LearnSettings): Pick<LearnedProduct, "productionType" | "buildDays" | "fridayTarget"> {
+function buildFields(saved: ReturnType<typeof own>, b: BuildStats, weeks: number, ls: LearnSettings): Pick<LearnedProduct, "productionType" | "buildDays" | "fridayTarget" | "triggerDays"> {
   const enough = b.runs >= ls.minEventsReliable;
   const days: Learned<number> =
     saved?.buildDays !== undefined
@@ -258,7 +258,15 @@ function buildFields(saved: ReturnType<typeof own>, b: BuildStats, weeks: number
     saved?.productionType !== undefined
       ? { value: saved.productionType, source: "user", reliable: true, runs: b.runs, runsAtZeroStock: b.runsAtZeroStock, shareZero: b.runs ? b.runsAtZeroStock / b.runs : 0, basis: "share" }
       : { value: null, source: "learned", reliable: false, ...(b.runs === 0 ? { reason: "no_data" as const } : {}), runs: b.runs, runsAtZeroStock: b.runsAtZeroStock, shareZero: b.runs ? b.runsAtZeroStock / b.runs : 0, basis: "share" };
-  return { productionType: type, buildDays: days, fridayTarget: friday };
+  // the produce trigger: the planner produces when the stock after the day's orders does not cover the next order-day(s): the smallest number of order-days that
+  // 80 % of the runs started below
+  const trig: Learned<number> =
+    saved?.triggerDays !== undefined
+      ? userValue(saved.triggerDays)
+      : b.coverBefore.length === 0
+        ? learnedNumber(null, undefined, false, "no_data")
+        : learnedNumber(Math.min(5, Math.max(1, Math.ceil((percentile(b.coverBefore, 0.8) ?? 0) * 2 + 1e-9) / 2)), spread(b.coverBefore.map((x) => Math.round(x * 10) / 10), weeks, b.runs), enough, enough ? undefined : "too_few_events");
+  return { productionType: type, buildDays: days, fridayTarget: friday, triggerDays: trig };
 }
 
 /** Production type per product: at least 60 % of the runs starting at zero stock = make to order, under 30 % = make to stock; in between by volume and order
@@ -411,7 +419,7 @@ export function mergeLearned(stored: LearnedStore | null | undefined, fresh: Lea
       (merged as unknown as Record<string, Learned<unknown>>)[f] = pick(old?.[f] as Learned<unknown> | undefined, p[f] as Learned<unknown>, typed[f]);
       changeOf(p.id, f, old?.[f] as Learned<unknown> | undefined, merged[f] as Learned<unknown>);
     }
-    for (const f of ["buildDays", "fridayTarget"] as const) {
+    for (const f of ["buildDays", "fridayTarget", "triggerDays"] as const) {
       if (!p[f]) continue;
       merged[f] = pick(old?.[f], p[f]!, typed[f]);
       changeOf(p.id, f, old?.[f], merged[f]!);
@@ -485,8 +493,9 @@ export function setUserValue(store: LearnedStore, key: AcceptKey, value: number)
  *  Values the user typed or accepted (source "user") are never touched; products the calibration did not tune keep what learning found. */
 export function applyCalibration(store: LearnedStore, report: BacktestReport, now: Date = new Date()): LearnedStore {
   const byId = new Map(report.calibrated.map((c) => [c.productId, c]));
-  const { calibrated: _calibrated, ...numbers } = report;
+  const { calibrated: _calibrated, topErrors: _top, ...numbers } = report; // the per-product lists are not stored
   void _calibrated;
+  void _top;
   // the calibration is written only when the hold-out says it generalises; otherwise the learned defaults / the old coverage rule stay (the report says so)
   if (report.recommendation !== "calibrated") return { ...store, backtest: { ...numbers, ranAt: now.toISOString() } };
   return {
@@ -502,6 +511,7 @@ export function applyCalibration(store: LearnedStore, report: BacktestReport, no
         productionType: type && type.source === "user" ? type : { runs: 0, runsAtZeroStock: 0, shareZero: 0, basis: "share" as const, ...type, value: c.productionType, source: "learned" as const, reliable: true, reason: undefined },
         buildDays: learned(p.buildDays, c.buildDays),
         fridayTarget: learned(p.fridayTarget, c.fridayTarget),
+        triggerDays: learned(p.triggerDays, c.triggerDays),
       };
     }),
   };

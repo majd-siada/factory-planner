@@ -149,6 +149,7 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
       }
       if (own(raw, "buildDays") !== undefined) p.buildDays = learned(own(raw, "buildDays"), `${path}.buildDays`, undefined, 10);
       if (own(raw, "fridayTarget") !== undefined) p.fridayTarget = learned(own(raw, "fridayTarget"), `${path}.fridayTarget`, undefined, 1.5);
+      if (own(raw, "triggerDays") !== undefined) p.triggerDays = learned(own(raw, "triggerDays"), `${path}.triggerDays`, undefined, 5);
       products.push(p);
     });
   }
@@ -249,6 +250,7 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
         byLine,
         recommendation: own(btIn, "recommendation") === "calibrated" || own(btIn, "recommendation") === "defaults" ? (own(btIn, "recommendation") as "calibrated" | "defaults") : "coverage",
         ranAt: typeof ranAt === "string" ? ranAt : "",
+        ...(Array.isArray(own(btIn, "excludedWeeks")) ? { excludedWeeks: (own(btIn, "excludedWeeks") as unknown[]).filter((w): w is string => typeof w === "string" && WEEK_KEY.test(w)).slice(0, 20) } : {}),
       };
     }
   }

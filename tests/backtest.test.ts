@@ -52,6 +52,11 @@ describe("backtest and calibration", () => {
     expect(r.byType.stock.n).toBeGreaterThan(0);
     expect(r.byType.order.produceAgreement).toBe(1);
   });
+  it("calibrates the trigger days too and names the 10 largest cartons errors (at most 10)", () => {
+    for (const c of r.calibrated) expect([0.5, 1, 1.5, 2, 3]).toContain(c.triggerDays);
+    expect(r.topErrors!.length).toBeLessThanOrEqual(10);
+    expect(r.topErrors![0]).toMatchObject({ productId: expect.any(String), engine: expect.any(Number), planner: expect.any(Number) });
+  });
   it("breaks the numbers down per line", () => {
     expect(Object.keys(r.byLine)).toEqual(["1"]);
     expect(r.byLine[1]!.n).toBe(r.after.n);
@@ -108,10 +113,10 @@ describe("calibration guard: it must generalise to the weeks it never saw", () =
     const r = runBacktest(sheets, { now: NOW });
     expect(["calibrated", "defaults", "coverage"]).toContain(r.recommendation);
     const { store } = mergeLearned(null, learnFromSheets(sheets, {}, undefined, DEFAULT_LEARN_SETTINGS, NOW), {}, { now: NOW });
-    const kept = applyCalibration(store, { ...r, recommendation: "coverage", calibrated: [{ productId: "1", productionType: "order", buildDays: 9, fridayTarget: 1.4, minNeed: 0 }] }, NOW);
+    const kept = applyCalibration(store, { ...r, recommendation: "coverage", calibrated: [{ productId: "1", productionType: "order", buildDays: 9, fridayTarget: 1.4, triggerDays: 1, minNeed: 0 }] }, NOW);
     expect(kept.products).toEqual(store.products); // nothing written
     expect(kept.backtest).toMatchObject({ recommendation: "coverage" });
-    const used = applyCalibration(store, { ...r, recommendation: "calibrated", calibrated: [{ productId: "1", productionType: "order", buildDays: 9, fridayTarget: 1.4, minNeed: 0 }] }, NOW);
+    const used = applyCalibration(store, { ...r, recommendation: "calibrated", calibrated: [{ productId: "1", productionType: "order", buildDays: 9, fridayTarget: 1.4, triggerDays: 1, minNeed: 0 }] }, NOW);
     expect(used.products.find((p) => p.id === "1")!.buildDays).toMatchObject({ value: 9, source: "learned" });
   });
   it("build days are 1 to 10 in halves (register validation, learned values)", async () => {

@@ -4,6 +4,7 @@ import { computeInventory } from "@/lib/inventory-model";
 import type { Learned, LearnedStore } from "@/lib/learn-types";
 import { buildPlanResponse } from "@/lib/plan-engine";
 import { explainPlanItem, type Cell } from "@/lib/planning";
+import { validateCell } from "@/lib/register-validation";
 import { DEFAULT_SETTINGS } from "@/lib/settings-types";
 import { buildSettingsFrom, explainBuild, requirementFor, resolveBuild } from "@/lib/stock-build";
 import type { DemandDay } from "@/lib/inventory";
@@ -155,5 +156,35 @@ describe("KPI plan match uses the same rule as the plan", () => {
     const kpi = (reg: import("@/lib/products").Register) => computeKpis([{ name: "652", rows }], reg, DEFAULT_SETTINGS, { fromDate: "2026-12-21", toDate: "2026-12-21" }, "en").planMatchPct.overall;
     expect(kpi({ "1": { line: 1, cartonCount: 100, productionType: "order" } })).toBe(100);
     expect(kpi({ "1": { line: 1, cartonCount: 100 } })).toBe(0);
+  });
+});
+
+describe("the produce trigger: the stock after today's orders must NOT cover the next order-day(s)", () => {
+  const stock = { ...base, type: "stock" as const, batchSize: 100 };
+  const demand = dem("2026-12-21", [100, 500, 400, 520, 600]);
+  it("not triggered when the saldo covers the next order-day: nothing is produced, however low the build target is above it", () => {
+    const r = requirementFor({ ...stock, saldo: 600, demand });
+    expect(r).toMatchObject({ triggered: false, triggerDays: 1, triggerDemand: 500, needed: 0, production: 0 });
+    expect(explainBuild(r, "en", 100)).toContain("covers the next 1 order-day(s) (500): nothing to produce");
+    expect(explainBuild(r, "sv", 100)).toContain("täcker de kommande 1 orderdagarna (500): ingen produktion");
+  });
+  it("triggered below it: HOW MUCH comes from the build target (next buildDays order-days + safety + reserve)", () => {
+    const r = requirementFor({ ...stock, saldo: 400, demand });
+    expect(r).toMatchObject({ triggered: true, target: 1420, needed: 1020, production: 1100 });
+  });
+  it("triggerDays 2 needs the stock to cover two order-days (fractions allowed); safety and reserve raise the bar", () => {
+    expect(requirementFor({ ...stock, saldo: 600, triggerDays: 2, demand }).triggered).toBe(true); // 500 + 400 = 900 > 600
+    expect(requirementFor({ ...stock, saldo: 600, triggerDays: 1.5, demand }).triggerDemand).toBe(700); // 500 + half of 400
+    expect(requirementFor({ ...stock, saldo: 600, safety: 60, reserve: 50, demand }).triggered).toBe(true); // 500 + 60 + 50 > 600
+    expect(requirementFor({ ...stock, saldo: 600, safety: 40, reserve: 50, demand }).triggered).toBe(false);
+  });
+  it("make to order has no trigger fields; the plan item carries the trigger in its build", () => {
+    expect(requirementFor({ ...base, type: "order", saldo: 0, demand }).triggered).toBeUndefined();
+    const i = itemOf(plan("stock", { buildDays: 2, triggerDays: 1.5 }))!;
+    expect(i.build).toMatchObject({ triggerDays: 1.5, triggered: true });
+  });
+  it("register triggerDays is validated (0.5 to 5 in halves) and wins over the learned one", () => {
+    for (const [v, ok] of [[0.5, true], [1, true], [2.5, true], [5, true], [0, false], [0.3, false], [6, false]] as const) expect(validateCell("triggerDays", v).ok, String(v)).toBe(ok);
+    expect(buildSettingsFrom({ "1": { productionType: "stock", triggerDays: 2 } }, null)["1"]).toMatchObject({ triggerDays: 2, triggerDaysAssumed: false });
   });
 });

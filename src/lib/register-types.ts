@@ -32,10 +32,12 @@ export interface RegisterRow {
   buildDays?: number;
   /** Make to stock: Friday target, share (0..1.5) of next week's expected orders held after Friday. Empty = learned / default. */
   fridayTarget?: number;
+  /** Make to stock: produce when the stock after the day's orders does not cover the next `triggerDays` order-days (0.5 to 5, halves). Empty = learned / default 1. */
+  triggerDays?: number;
 }
 export type RegisterField = keyof RegisterRow;
 export const REGISTER_FIELDS: readonly RegisterField[] = [
-  "id", "name", "cartonCount", "allergen", "reserve", "group", "flexible", "line", "spec", "brand", "marking", "unit", "kgPerCarton", "productionType", "buildDays", "fridayTarget",
+  "id", "name", "cartonCount", "allergen", "reserve", "group", "flexible", "line", "spec", "brand", "marking", "unit", "kgPerCarton", "productionType", "buildDays", "fridayTarget", "triggerDays",
 ];
 
 /** Codes returned by validateCell (src/lib/register-validation.ts) and by the register API. */

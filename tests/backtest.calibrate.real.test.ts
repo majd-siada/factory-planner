@@ -29,6 +29,9 @@ describe.skipIf(!file)("backtest calibration on the real workbook", () => {
       row("by type: stock", r.byType.stock),
       row("by type: order", r.byType.order),
       ...Object.entries(r.byLine).map(([line, m]) => row(`line ${line}`, m!)),
+      `cartons engine / planner per line (hold-out): ${Object.entries(r.byLine).map(([line, m]) => `${line}: ${m!.cartonsPlanner ? (m!.cartonsEngine / m!.cartonsPlanner).toFixed(2) : "-"}x`).join(", ")}; per type: stock ${r.byType.stock.cartonsPlanner ? (r.byType.stock.cartonsEngine / r.byType.stock.cartonsPlanner).toFixed(2) : "-"}x, order ${r.byType.order.cartonsPlanner ? (r.byType.order.cartonsEngine / r.byType.order.cartonsPlanner).toFixed(2) : "-"}x`,
+      `recommendation: ${r.recommendation}; excluded tail weeks: ${(r.excludedWeeks ?? []).join(",") || "none"}`,
+      ...(r.topErrors ?? []).map((t, i) => `top error #${i + 1}: ${t.productionType} line ${t.line} engine ${t.engine} planner ${t.planner} (${t.planner ? (t.engine / t.planner).toFixed(2) : "-"}x)`), // product ids are left out on purpose
       `types: ${r.calibrated.filter((c) => c.productionType === "stock").length} stock, ${r.calibrated.filter((c) => c.productionType === "order").length} order`,
     ];
     process.stderr.write(`\n${lines.join("\n")}\n`);

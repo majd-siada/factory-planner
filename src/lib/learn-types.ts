@@ -33,7 +33,7 @@ export interface Learned<T> {
 }
 
 /** The product parameters that can be learned (and accepted). */
-export type LearnedProductField = "line" | "palletSize" | "reserve" | "safety" | "maxLevel" | "buildDays" | "fridayTarget" | "productionType";
+export type LearnedProductField = "line" | "palletSize" | "reserve" | "safety" | "maxLevel" | "buildDays" | "fridayTarget" | "triggerDays" | "productionType";
 /** The line capacity parameters that can be learned (and accepted). */
 export type LearnedLineField = "palletsPerShift" | "shiftsDefault";
 
@@ -65,6 +65,8 @@ export interface LearnedProduct {
   productionType?: LearnedProductionType;
   buildDays?: Learned<number>;
   fridayTarget?: Learned<number>;
+  /** Make to stock: produce when the stock after the day's orders does not cover the next `triggerDays` order-days (0.5 to 5). */
+  triggerDays?: Learned<number>;
 }
 
 export interface LearnedLine {

@@ -222,7 +222,7 @@ export function computeKpis(
       // a product with a production type is judged by the stock-build rule (the same one the plan uses)
       const orders = ordersById.get(d.id) ?? ordersById.set(d.id, new Map((byId.get(d.id) ?? []).map((x) => [x.date, x.orders]))).get(d.id)!;
       const p = resolveBuild(setting);
-      suggestion = requirementFor({ date: d.date, type: setting.type, saldo: d.start - d.orders, demand: demandFromHistory(orders, d.date, d.orders), buildDays: p.buildDays, fridayTarget: p.fridayTarget, safety: 0, reserve: own(register, d.id)?.reserve ?? 0, batchSize: size, capacity: null }).production;
+      suggestion = requirementFor({ date: d.date, type: setting.type, saldo: d.start - d.orders, demand: demandFromHistory(orders, d.date, d.orders), buildDays: p.buildDays, fridayTarget: p.fridayTarget, triggerDays: p.triggerDays, safety: 0, reserve: own(register, d.id)?.reserve ?? 0, batchSize: size, capacity: null }).production;
     } else suggestion = requirement({ onHand: d.start, forecast, batchSize: size }).production;
     if (suggestion === 0 && d.plan === 0) continue;
     const ok = Math.abs(suggestion - d.plan) <= size ? 1 : 0;

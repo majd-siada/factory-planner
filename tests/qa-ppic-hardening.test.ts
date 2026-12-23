@@ -18,21 +18,21 @@ const settings = (patch: (s: AppSettings) => void = () => {}): AppSettings => { 
 const q = (fromDate: string, toDate: string) => ({ fromDate, toDate });
 
 describe("KPI: a standing backlog is counted once (the deficit that GREW)", () => {
-  it("Mon orders 10 Plan 0, Tue orders 10 Plan 10: Tue's own Plan reaches Wednesday, so both days are short (2 shortages, 20 cartons)", () => {
+  it("Mon orders 10 Plan 0, Tue orders 10 Plan 10: 1 shortage, 10 cartons, not 2 and 20", () => {
     const w = sheet("652", [[1, "Hummus A 275gx6", 0, [10, 10, 0, 0, 0, 0, 0], [0, 10, 0, 0, 0, 0, 0]]]);
     const k = computeKpis([w], {}, settings(), q("2026-12-21", "2026-12-22"));
-    expect(k.shortages.count).toBe(2);
-    expect(k.notProducedCartons.total).toBe(20);
+    expect(k.shortages.count).toBe(1);
+    expect(k.notProducedCartons.total).toBe(10);
   });
   it("a backlog that keeps growing is counted at its growth: orders 10, 10, 10 with no Plan = 3 shortages, 30 cartons", () => {
     const w = sheet("652", [[1, "Hummus A 275gx6", 0, [10, 10, 10, 0, 0, 0, 0]]]);
     const k = computeKpis([w], {}, settings(), q("2026-12-21", "2026-12-23"));
     expect([k.shortages.count, k.notProducedCartons.total]).toEqual([3, 30]);
   });
-  it("a day's own Plan does not clear that day: Plan 60 on day 4 reaches day 5, day 4's orders 40 are short (3 shortages, 60 cartons)", () => {
+  it("a backlog that is paid off is not a new shortage: Plan 30 on day 3 clears it", () => {
     const w = sheet("652", [[1, "Hummus A 275gx6", 0, [10, 10, 0, 40, 0, 0, 0], [0, 0, 0, 60, 0, 0, 0]]]);
     const k = computeKpis([w], {}, settings(), q("2026-12-21", "2026-12-24"));
-    expect([k.shortages.count, k.notProducedCartons.total]).toEqual([3, 60]);
+    expect([k.shortages.count, k.notProducedCartons.total]).toEqual([2, 20]);
   });
   it("the count never exceeds the cartons ordered in the range, and totals match the per-line and per-week splits", () => {
     let seed = 3; const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;

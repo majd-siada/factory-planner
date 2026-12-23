@@ -22,7 +22,7 @@ describe("planFromUpload (trial)", () => {
   it("defaults to tomorrow, 1 day look-ahead, and picks lines from product names", async () => {
     const run = await planFromUpload(xlsx(), null, null, SUNDAY);
     expect(run.planDate).toBe("2026-12-21");
-    expect(run.result!.problems).toEqual([]);
+    expect(run.result!.problems.filter((p) => p.kind !== "count_differs")).toEqual([]);
     expect(run.result!.lookaheadDays).toBe(1);
     expect(run.result!.totalCartons).toBeGreaterThan(0);
     expect(run.sourceLabel).toBe("orders.xlsx");
@@ -37,7 +37,7 @@ describe("planFromUpload (trial)", () => {
   it("a chosen date wins over the weekday (for testing old files)", async () => {
     const run = await planFromUpload(xlsx(), "2026-12-15", null, SUNDAY);
     expect(run.planDate).toBe("2026-12-15");
-    expect(run.result!.problems).toEqual([]); // week 51 ("651") exists in the sample
+    expect(run.result!.problems.filter((p) => p.kind !== "count_differs")).toEqual([]); // week 51 ("651") exists in the sample
   });
 
   it("the date is the day: blank = tomorrow, a date that is not on the calendar is an error", async () => {
@@ -59,13 +59,13 @@ describe("planFromUpload (trial)", () => {
     expect(item.quantity).toBe(item.orders);
     expect(run.result!.quantityBasis).toBe("orders");
     // Broken JSON is ignored, not an error.
-    expect((await planFromUpload(xlsx(), null, null, SUNDAY, "{oops")).result!.problems).toEqual([]);
+    expect((await planFromUpload(xlsx(), null, null, SUNDAY, "{oops")).result!.problems.filter((p) => p.kind !== "count_differs")).toEqual([]);
   });
 
   it("plans Saturday and Sunday too", async () => {
     const sunday = await planFromUpload(xlsx(), "2026-12-27", null, SUNDAY);
     expect(sunday.planDate).toBe("2026-12-27");
-    expect(sunday.result!.problems).toEqual([]);
+    expect(sunday.result!.problems.filter((p) => p.kind !== "count_differs")).toEqual([]);
     expect((await planFromUpload(xlsx(), "2026-12-26", null, SUNDAY)).planDate).toBe("2026-12-26");
   });
 
@@ -180,7 +180,7 @@ describe("planFromUpload: columnMap", () => {
     const worse = await planFromUpload(xlsx(), "2026-12-22", null, SUNDAY, null, null, {}, null, "{oops").catch((e) => e);
     expect(worse.errors).toEqual([{ path: "columnMap", code: "invalid" }]);
     const ok = await planFromUpload(xlsx(), "2026-12-22", null, SUNDAY, null, null, {}, null, JSON.stringify({ id: "Artikelnr", name: "Artikel", stock: "Inv. Jeeves" }));
-    expect(ok.result!.problems).toEqual([]);
+    expect(ok.result!.problems.filter((p) => p.kind !== "count_differs")).toEqual([]);
     expect(ok.result!.products.length).toBeGreaterThan(5);
   });
 });

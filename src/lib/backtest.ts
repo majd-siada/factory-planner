@@ -44,7 +44,7 @@ interface Prod {
 }
 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
-const BUILD_GRID = [1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6];
+const BUILD_GRID = [1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6]; // build days: 1 to 10 in halves; the grid covers the useful part
 const FRIDAY_GRID = [0.5, 0.7, 0.9, 1.1, 1.3];
 const TRIGGER_GRID = [0, 0.5, 1]; // x one pallet (x 1 carton without a pallet size)
 
@@ -76,11 +76,11 @@ class Acc {
     this.cartonsE += e;
     this.cartonsP += p;
   }
-  addStock(orders: number, saldoE: number, saldoP: number, endE: number, endP: number, max: number | null) {
+  addStock(orders: number, endE: number, endP: number, max: number | null) {
     if (orders > 0) {
-      this.orderDays++;
-      if (saldoE < 0) this.shortE++;
-      if (saldoP < 0) this.shortP++;
+      this.orderDays++; // a shortage is a negative END of day: the orders beside a day's Plan are covered by that Plan (saldo.ts)
+      if (endE < 0) this.shortE++;
+      if (endP < 0) this.shortP++;
     }
     if (max !== null) {
       this.excessBase++;
@@ -122,7 +122,7 @@ function productsOf(weeks: { monday: string; products: ProductWeek[] }[], regist
       if (!prod) byId.set(p.id, (prod = { id: p.id, name: p.name, line: null, days: [], orders: new Map() }));
       prod.name = p.name || prod.name;
       const present = DAY_ORDER.filter((d) => p.days[d]);
-      const series = saldoSeries(present.map((d) => ({ orders: p.days[d]!.orders, plan: p.days[d]!.plan })), p.startStockCounted ? p.startStock : (carried.get(p.id) ?? p.startStock));
+      const series = saldoSeries(present.map((d) => ({ orders: p.days[d]!.orders, plan: p.days[d]!.plan, cell: p.days[d]!.saldoCell })), carried.get(p.id) ?? p.startStock);
       series.forEach((s, k) => {
         const date = addDays(w.monday, (present[k] + 6) % 7);
         prod.days.push({ date, wd: present[k], orders: s.orders, plan: s.plan, start: s.start, saldo: s.saldo, end: s.end });
@@ -176,7 +176,7 @@ function replay(days: { day: PDay; demand: DemandDay[] }[], rule: Rule, s: Stati
     // the engine's own stock trajectory (production available from the next day)
     const eSim = rule(day, { start: sim }, demand);
     const saldoSim = sim - day.orders;
-    acc.addStock(day.orders, saldoSim, day.saldo, saldoSim + eSim, day.end, s.maxLevel);
+    acc.addStock(day.orders, saldoSim + eSim, day.end, s.maxLevel);
     sim = saldoSim + eSim;
   }
 }
@@ -224,11 +224,23 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
   const confirmed = opts.confirmedDays ?? 3;
   const minRuns = opts.minRuns ?? 4;
   const all = weekSheetsOf(sheets, now);
-  const parsed = all.map(({ sheet, monday }) => ({ monday, products: parseWeekSheet(sheet.name, sheet.rows).products }));
+  const allParsed = all.map(({ sheet, monday }) => ({ monday, products: parseWeekSheet(sheet.name, sheet.rows).products }));
+  // The last weeks of a file are often not filled in yet (the Plan is still empty): they would count as "the planner did not produce". Dropped from the tail
+  // while a week's total Plan is under half the median of the 8 weeks before it.
+  const planOf = (w: { products: ProductWeek[] }) => w.products.reduce((s, p) => s + Object.values(p.days).reduce((t, d) => t + (d?.plan ?? 0), 0), 0);
+  let keep = allParsed.length;
+  while (keep > 9) {
+    const median = percentile(allParsed.slice(keep - 9, keep - 1).map(planOf), 0.5) ?? 0;
+    if (median > 0 && planOf(allParsed[keep - 1]) < 0.5 * median) keep--;
+    else break;
+  }
+  const parsed = allParsed.slice(0, keep);
+  const excludedWeeks = allParsed.slice(keep).map((w) => weekKeyOf(w.monday));
   const holdout = Math.min(opts.holdoutWeeks ?? 20, Math.max(1, Math.floor(parsed.length / 3)));
   const split = parsed.length - holdout;
   const holdFrom = parsed[split]?.monday ?? "9999-12-31";
   const trainSheets = all.slice(0, split).map((w) => w.sheet);
+  void excludedWeeks;
   // the defaults learned from the OLDER weeks only (no look at the hold-out)
   const learned = new Map(learnFromSheets(trainSheets, register, undefined, DEFAULT_LEARN_SETTINGS, now).products.map((p) => [p.id, p]));
 
@@ -265,6 +277,9 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     if (prod.line) replay(holdDays, ruleOf(tuned), s, byLine.get(prod.line) ?? byLine.set(prod.line, new Acc()).get(prod.line)!);
     calibrated.push({ productId: prod.id, productionType: tuned.type, buildDays: tuned.buildDays, fridayTarget: tuned.fridayTarget, minNeed: tuned.trigger * Math.max(1, batch) });
   }
+  const score = (m: Metrics) => m.produceAgreement ?? -1;
+  const [mBefore, mAfter, mDefaults] = [before.hold.metrics(), after.hold.metrics(), defaults.hold.metrics()];
+  const recommendation: BacktestReport["recommendation"] = score(mAfter) > Math.max(score(mBefore), score(mDefaults)) + 0.01 ? "calibrated" : score(mDefaults) > score(mBefore) + 0.01 ? "defaults" : "coverage";
   const week = (i: number) => (parsed[i] ? weekKeyOf(parsed[i].monday) : "");
   return {
     train: { fromWeek: week(0), toWeek: week(split - 1) },
@@ -278,5 +293,7 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     byType: { stock: byType.stock.metrics(), order: byType.order.metrics() },
     byLine: Object.fromEntries([...byLine.entries()].sort(([a], [b]) => a - b).map(([line, acc]) => [line, acc.metrics()])),
     calibrated,
+    recommendation,
+    ...(excludedWeeks.length > 0 ? { excludedWeeks } : {}),
   };
 }

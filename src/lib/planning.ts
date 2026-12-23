@@ -42,6 +42,8 @@ export type Problem =
   /** Headers after a stop-word header (e.g. "Order", "Pris") that look like customers but were not read. */
   /** The same article number is on two rows of the sheet: only the first is planned. */
   | { kind: "duplicate_product"; sheet: string; product: string }
+  /** "Inv. Jeeves" holds a count that differs from the stock carried over from the previous week: warning only, the carried stock is used. */
+  | { kind: "count_differs"; sheet: string; row: number; product: string; count: number; carried: number }
   /** A manual column mapping (columnMap) names a column this sheet does not have: warning only, the plan is still made. */
   | { kind: "column_map_unmatched"; sheet: string; field: ColumnMapField; value: string }
   | { kind: "columns_dropped"; sheet: string; after: string; columns: string[] };
@@ -54,12 +56,16 @@ export interface ProductRef {
 export interface DayFigures {
   orders: number;
   plan: number; // what the planner wrote in "Plan <DAY>"
+  /** The sheet's own Saldo cell of the day = the stock at the START of the day. Only present when the sheet's Saldo column is TRUSTED (see parseWeekSheet). */
+  saldoCell?: number;
 }
 
 export interface ProductWeek extends ProductRef {
   startStock: number;
   /** true if "Inv. Jeeves" holds a count for this product; false = blank, so stock carries over from the previous week. */
   startStockCounted: boolean;
+  /** The sheet row of the product (as shown in Excel). */
+  row?: number;
   days: Partial<Record<number, DayFigures>>; // key = weekday, 0 = Sunday ... 6 = Saturday
 }
 
@@ -188,7 +194,17 @@ const NON_CUSTOMER_HEADER = /^(antal|order|order\s*total(t)?\.?|total(t)?\s*orde
 /** Where the trailing block of price / sum / weight columns starts (right of the weekly "Order" total). Customers never come after it. */
 const TRAILING_BLOCK_START = /^(utpris|ny\s*pris|pris|summa|sum|kg|anm\w*)\b/i;
 
-export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: ColumnMap): { products: ProductWeek[]; problems: Problem[] } {
+/** The columns of one day block of a week sheet (for diagnostics and tests; the parser reads the same). */
+export interface DayBlock {
+  day: number;
+  planCol: number;
+  /** The "Ordersum." column of the day (just before "Saldo" / "Plan <day>"), -1 when there is none. */
+  ordersumCol: number;
+  saldoCol: number;
+  customerCols: number[];
+}
+
+export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: ColumnMap): { products: ProductWeek[]; problems: Problem[]; blocks?: DayBlock[]; headerIndex?: number } {
   const problems: Problem[] = [];
   let headerIndex = rows.findIndex((r) => r.some((c) => lower(c) === "artikelnr"));
   // Without an "Artikelnr" header the manual mapping can still find the header row: the row with a day header or a mapped header text.
@@ -229,7 +245,7 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
   // The last block has no closing "Ordersum.", so it runs to the end of the header row, but
   // stops at the first column that is not a customer (weekly total, price or kg columns) or
   // at a gap of two empty header cells.
-  const blocks: { day: number; planCol: number; customerCols: number[] }[] = [];
+  const blocks: DayBlock[] = [];
   header.forEach((h, col) => {
     const day = planHeaderDay(h);
     if (day === null) return;
@@ -265,10 +281,16 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
         customerCols.push(i);
       }
     }
-    blocks.push({ day, planCol: col, customerCols });
+    // The block's own "Saldo" column sits just before "Plan <day>" (Ordersum. | Saldo | Inv. | Plan <day>)
+    let saldoCol = -1;
+    for (let k = col - 1; k >= Math.max(0, col - 3) && saldoCol === -1; k--) if (/^saldo$/.test(lower(header[k]))) saldoCol = k;
+    let ordersumCol = -1;
+    for (let k = col - 1; k >= Math.max(0, col - 4) && ordersumCol === -1; k--) if (lower(header[k]).startsWith("ordersum")) ordersumCol = k;
+    blocks.push({ day, planCol: col, ordersumCol, saldoCol, customerCols });
   });
 
   const products: ProductWeek[] = [];
+  const saldoCells: Partial<Record<number, number>>[] = [];
   rows.slice(headerIndex + 1).forEach((row, offset) => {
     const id = norm(row[idCol]);
     const name = norm(row[nameCol]);
@@ -283,16 +305,50 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
       return n;
     };
     const days: ProductWeek["days"] = {};
+    const cells: Partial<Record<number, number>> = {};
     for (const b of blocks) {
       days[b.day] = { plan: read(b.planCol), orders: b.customerCols.reduce((s, c) => s + read(c), 0) };
+      if (b.saldoCol !== -1) {
+        const raw = row[b.saldoCol];
+        const v = typeof raw === "number" ? raw : typeof raw === "string" && /^-?\d+([.,]\d+)?$/.test(raw.trim()) ? Number(raw.trim().replace(",", ".")) : undefined;
+        if (v !== undefined && Number.isFinite(v)) cells[b.day] = v;
+      }
     }
+    saldoCells.push(cells);
     // A 0 in "Inv. Jeeves" is a filler, not a count: in the real file 92 % of the Monday cells with a value are 0 while the sheet's own Saldo follows the carried stock
     // (the previous week's last Saldo + its Plan). So only a NON-ZERO value restarts the stock from a count; 0 (like blank) carries the stock over.
     const startStock = stockCol === -1 ? 0 : read(stockCol);
     const counted = stockCol !== -1 && norm(row[stockCol]) !== "" && startStock !== 0;
-    products.push({ id, name, startStock, startStockCounted: counted, days });
+    products.push({ id, name, startStock, startStockCounted: counted, row: rowNumber, days });
   });
-  return { products, problems };
+  trustSaldoCells(products, saldoCells);
+  return { products, problems, blocks, headerIndex };
+}
+
+/** The sheet's own Saldo cells (the stock at the START of each day) are used only when they follow the sheet's own formula: cell(D) = cell(D-1) + Plan(D-1) - orders(D-1)
+ *  (the orders listed beside Plan D-1 are what its Saldo formula subtracts) on at least 90 % of at least 20 informative day transitions (all-zero ones prove nothing).
+ *  Then they ARE the planner's book stock and anchor each day. An empty, zero-filler or inconsistent Saldo column is ignored (the stock is carried as before).
+ *  Monday's cell is not used as the week's opening (its header is "Saldo Fredag"): the opening is the carry. */
+function trustSaldoCells(products: ProductWeek[], cells: Partial<Record<number, number>>[]): void {
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  let total = 0;
+  let consistent = 0;
+  products.forEach((p, i) => {
+    const days = order.filter((d) => p.days[d] !== undefined && cells[i][d] !== undefined);
+    for (let k = 1; k < days.length; k++) {
+      const prev = days[k - 1];
+      const cur = days[k];
+      if (order.indexOf(cur) !== order.indexOf(prev) + 1) continue; // consecutive days only
+      const expected = cells[i][prev]! + p.days[prev]!.plan - p.days[prev]!.orders;
+      if (expected === 0 && cells[i][cur] === 0 && cells[i][prev] === 0) continue; // an all-zero transition proves nothing (a filler column is consistent with itself)
+      total++;
+      if (Math.abs(cells[i][cur]! - expected) <= 0.5) consistent++;
+    }
+  });
+  if (total < 20 || consistent / total < 0.9) return;
+  products.forEach((p, i) => {
+    for (const d of order) if (cells[i][d] !== undefined && p.days[d] && d !== 1) p.days[d]!.saldoCell = cells[i][d];
+  });
 }
 
 // ---------- the suggestion rule ----------
@@ -308,7 +364,8 @@ export function weekEndStock(p: ProductWeek): number {
 
 /** Start stock of a week: the "Inv. Jeeves" count if there is one, otherwise carried over from the previous week. */
 export function startStockOf(p: ProductWeek, previous?: ProductWeek): number {
-  if (p.startStockCounted || !previous) return p.startStock;
+  // The stock is CARRIED from the previous week whenever there is one; "Inv. Jeeves" opens only the first week (nothing to carry from).
+  if (!previous) return p.startStock;
   return weekEndStock(previous);
 }
 
@@ -397,6 +454,8 @@ export function planForDateDetailed(
     lang: "en",
   });
   const byId = new Map(calc.items.map((i) => [i.id, i]));
+  // A count in "Inv. Jeeves" that differs from the stock carried over from last week is a warning (never blocking): the carried stock is used.
+  for (const i of calc.items) if (i.countCheck && problems.length < 500) problems.push({ kind: "count_differs", sheet: sheet.name, row: i.countCheck.row, product: i.name, count: i.countCheck.count, carried: i.countCheck.carried });
 
   const lines = LINES.map((line) => ({ line, items: [] as PlanItem[] }));
   const adjustmentsApplied: { adjustmentId: string; productId: string; label: string }[] = [];

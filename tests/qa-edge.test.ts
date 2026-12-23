@@ -126,9 +126,9 @@ describe("engine: week boundary, weekend, delays", () => {
     const r = computeInventory({ ...base, date: "2026-12-28", sheets });
     expect(r.items[0].onHand).toBe(100 - 70);
   });
-  it("a count on next week's sheet resets the carried stock", () => {
+  it("a count on next week's sheet does NOT reset the carried stock (the carry wins; a count_differs warning is made)", () => {
     const sheets = [mk("652", [10, 10, 10, 10, 10, 10, 10], 100), mk("653", [0, 0, 0, 0, 0, 0, 0], 500)];
-    expect(computeInventory({ ...base, date: "2026-12-28", sheets }).items[0].onHand).toBe(500);
+    expect(computeInventory({ ...base, date: "2026-12-28", sheets }).items[0].onHand).toBe(30); // 100 - 70, not the 500 counted
   });
   it("Saturday orders are demand: on Friday with coverage 2 they are in the forecast", () => {
     const sheets = [mk("652", [0, 0, 0, 0, 5, 40, 0], 0)];

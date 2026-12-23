@@ -32,8 +32,8 @@ interface Day {
   orders: number;
   end: number;
   /** Position in the product's same-weekday list (chronological): the forecast looks back from here. */
-  /** Stock after the day's orders, before its own production (Saldo(D)). */
-  saldo: number;
+  /** The sheet's own Saldo cell of the day (the stock at the start of the day), when the column is trusted. */
+  saldoCell?: number;
   nth?: number;
   wd?: number;
 }
@@ -67,15 +67,15 @@ export function computeKpis(
     for (const p of parse(sheet.name, sheet.rows)) {
       if (seen.has(p.id)) continue; // first row of a duplicate article number
       seen.add(p.id);
-      let stock = p.startStockCounted ? p.startStock : (carried.get(p.id) ?? p.startStock);
+      let stock = carried.get(p.id) ?? p.startStock; // carried from the previous week; the count only opens the first week
       const line = (own(register, p.id)?.line ?? suggestLine(p.name) ?? null) as LineId | null;
       WEEK_ORDER.forEach((wd, k) => {
         const d = p.days[wd];
         if (!d) return;
-        const [pt] = saldoSeries([{ orders: d.orders, plan: d.plan }], stock); // the workbook's day convention, in one place
+        const [pt] = saldoSeries([{ orders: d.orders, plan: d.plan, cell: d.saldoCell }], stock); // the workbook's day convention, in one place
         const start = pt.start;
         stock = pt.end;
-        const day: Day = { date: addDays(m, k), id: p.id, name: p.name, line, start, saldo: pt.saldo, plan: d.plan, orders: d.orders, end: pt.end };
+        const day: Day = { date: addDays(m, k), id: p.id, name: p.name, line, start, plan: d.plan, orders: d.orders, end: pt.end };
         days.push(day);
         (byId.get(p.id) ?? byId.set(p.id, []).get(p.id)!).push(day);
         const key = `${p.id}|${wd}`;
@@ -99,8 +99,8 @@ export function computeKpis(
   const notProduced: KpiResult["notProducedCartons"] = { total: 0, byLine: {}, byWeek: {}, explanation: "" };
   for (const d of inRange) {
     // Unmet = how much the deficit GREW that day (capped at the day's orders): a standing backlog is not counted again each day.
-    // A day's own production is available only from the next day, so it cannot cover that day's orders: the shortage is judged on the saldo (after orders, before production).
-    const unmet = unmetOrders({ start: d.start, saldo: d.saldo, orders: d.orders });
+    // The orders listed beside a day's Plan are covered by that Plan: a shortage is a negative END of day (the sheet's Saldo of the next day).
+    const unmet = unmetOrders({ start: d.start, end: d.end, orders: d.orders });
     if (unmet <= 0) continue;
     shortages.count += 1;
     add(shortages.byLine, lineKey(d.line), 1);
@@ -222,7 +222,7 @@ export function computeKpis(
       // a product with a production type is judged by the stock-build rule (the same one the plan uses)
       const orders = ordersById.get(d.id) ?? ordersById.set(d.id, new Map((byId.get(d.id) ?? []).map((x) => [x.date, x.orders]))).get(d.id)!;
       const p = resolveBuild(setting);
-      suggestion = requirementFor({ date: d.date, type: setting.type, saldo: d.saldo, demand: demandFromHistory(orders, d.date, d.orders), buildDays: p.buildDays, fridayTarget: p.fridayTarget, safety: 0, reserve: own(register, d.id)?.reserve ?? 0, batchSize: size, capacity: null }).production;
+      suggestion = requirementFor({ date: d.date, type: setting.type, saldo: d.start - d.orders, demand: demandFromHistory(orders, d.date, d.orders), buildDays: p.buildDays, fridayTarget: p.fridayTarget, safety: 0, reserve: own(register, d.id)?.reserve ?? 0, batchSize: size, capacity: null }).production;
     } else suggestion = requirement({ onHand: d.start, forecast, batchSize: size }).production;
     if (suggestion === 0 && d.plan === 0) continue;
     const ok = Math.abs(suggestion - d.plan) <= size ? 1 : 0;

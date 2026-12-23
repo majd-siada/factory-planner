@@ -25,7 +25,8 @@ export interface BuildParams {
   /** Friday: share of next week's expected orders held after Friday's production (0..1.5, about 0.9). */
   fridayTarget: Learned<number>;
 }
-export const BUILD_DAYS_RANGE = { min: 0, max: 10 } as const;
+/** Build days: 1 to 10, in steps of 0.5. */
+export const BUILD_DAYS_RANGE = { min: 1, max: 10, step: 0.5 } as const;
 export const FRIDAY_TARGET_RANGE = { min: 0, max: 1.5 } as const;
 export const DEFAULT_BUILD_DAYS = 2;
 export const DEFAULT_FRIDAY_TARGET = 0.9;
@@ -92,6 +93,11 @@ export interface BacktestReport {
   byType: { stock: Metrics; order: Metrics };
   byLine: Partial<Record<LineId, Metrics>>;
   /** Calibrated parameters per product (suggestions, never forced over user values). */
+  /** What the hold-out says to use: "calibrated" only when the calibrated stock-build rule beats BOTH the learned defaults and the old coverage rule on the weeks it never saw
+   *  (produce agreement, by more than 1 point); else "defaults" (the learned defaults beat the coverage rule) or "coverage" (keep the old rule: building did not help). */
+  recommendation: "calibrated" | "defaults" | "coverage";
+  /** Weeks at the end of the file left out because they are not filled in yet (their Plan is far below the weeks before). */
+  excludedWeeks?: string[];
   calibrated: { productId: string; productionType: ProductionType; buildDays: number; fridayTarget: number; minNeed: number }[];
 }
 

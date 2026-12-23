@@ -255,6 +255,7 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
   const byLine = new Map<LineId, Acc>();
   const calibrated: BacktestReport["calibrated"] = [];
   const topErrors: NonNullable<BacktestReport["topErrors"]> = [];
+  const byProduct: NonNullable<BacktestReport["byProduct"]> = [];
 
   for (const prod of productsOf(parsed, register)) {
     const l = learned.get(prod.id);
@@ -283,6 +284,7 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     const single = new Acc();
     replay(holdDays, ruleOf(tuned), s, single);
     const om = single.metrics();
+    byProduct.push({ productId: prod.id, productionType: tuned.type, line: prod.line, n: om.n, produceAgreement: om.produceAgreement, cartonsEngine: om.cartonsEngine, cartonsPlanner: om.cartonsPlanner, buildDays: tuned.buildDays, fridayTarget: tuned.fridayTarget, triggerDays: tuned.triggerDays });
     topErrors.push({ productId: prod.id, productionType: tuned.type, line: prod.line, engine: om.cartonsEngine, planner: om.cartonsPlanner });
     calibrated.push({ productId: prod.id, productionType: tuned.type, buildDays: tuned.buildDays, fridayTarget: tuned.fridayTarget, triggerDays: tuned.triggerDays, minNeed: tuned.trigger * Math.max(1, batch) });
   }
@@ -303,6 +305,7 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     byLine: Object.fromEntries([...byLine.entries()].sort(([a], [b]) => a - b).map(([line, acc]) => [line, acc.metrics()])),
     calibrated,
     topErrors: topErrors.sort((a, b) => Math.abs(b.engine - b.planner) - Math.abs(a.engine - a.planner)).slice(0, 10),
+    byProduct,
     recommendation,
     ...(excludedWeeks.length > 0 ? { excludedWeeks } : {}),
   };

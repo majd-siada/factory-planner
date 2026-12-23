@@ -269,24 +269,34 @@ function buildFields(saved: ReturnType<typeof own>, b: BuildStats, weeks: number
   return { productionType: type, buildDays: days, fridayTarget: friday, triggerDays: trig };
 }
 
-/** Production type per product: at least 60 % of the runs starting at zero stock = make to order, under 30 % = make to stock; in between by volume and order
- *  frequency (frequent orders and an above-median volume = stock). Reliable from `minEventsReliable` runs. */
+/** Production type per product. The planner runs a product when its saldo has fallen to about zero for MOST products (just-in-time stock products too), so zero-start
+ *  alone does not mean make to order. Rules: at most 3 runs = no type; the stock AFTER a run covering 1.5 order-days or more = stock; at least 60 % of the runs starting
+ *  at zero stock AND under 1.5 order-days of cover after = order; under 30 % at zero stock = stock; in between by order frequency and volume (frequent orders and an
+ *  above-median volume = stock). Reliable from MIN_TYPE_RUNS (8) runs. */
+export const MIN_TYPE_RUNS = 8;
 function decideTypes(products: LearnedProduct[], builds: BuildStats[], ls: LearnSettings): void {
   const medianVolume = medianOfNumbers(builds.filter((b) => b.runs > 0).map((b) => b.avgOrdersPerOrderDay)) ?? 0;
+  const needed = Math.max(ls.minEventsReliable, MIN_TYPE_RUNS);
   products.forEach((p, k) => {
     const t = p.productionType;
     const b = builds[k];
     if (!t || t.source === "user" || t.runs === 0) return;
-    const enough = t.runs >= ls.minEventsReliable;
+    const cover = medianOfNumbers(b.coverDays) ?? 0;
+    if (t.runs <= 3) {
+      p.productionType = { ...t, value: null, reliable: false, reason: "too_few_events", coverAfter: Math.round(cover * 10) / 10 };
+      return;
+    }
     let value: "stock" | "order";
-    let basis: "share" | "volume" = "share";
-    if (t.shareZero >= 0.6) value = "order";
+    let basis: "share" | "volume" | "cover" = "share";
+    if (cover >= 1.5) (value = "stock"), (basis = "cover");
+    else if (t.shareZero >= 0.6) value = "order"; // (cover under 1.5 order-days: a run that makes about what the next order needs)
     else if (t.shareZero < 0.3) value = "stock";
     else {
       basis = "volume";
       value = b.orderDayShare >= 0.6 && b.avgOrdersPerOrderDay >= medianVolume ? "stock" : "order";
     }
-    p.productionType = { ...t, value, basis, reliable: enough, ...(enough ? {} : { reason: "too_few_events" as const }), evidence: { weeks: p.weeksWithProduction, events: t.runs } };
+    const enough = t.runs >= needed;
+    p.productionType = { ...t, value, basis, coverAfter: Math.round(cover * 10) / 10, reliable: enough, ...(enough ? {} : { reason: "too_few_events" as const }), evidence: { weeks: p.weeksWithProduction, events: t.runs } };
   });
 }
 
@@ -493,9 +503,10 @@ export function setUserValue(store: LearnedStore, key: AcceptKey, value: number)
  *  Values the user typed or accepted (source "user") are never touched; products the calibration did not tune keep what learning found. */
 export function applyCalibration(store: LearnedStore, report: BacktestReport, now: Date = new Date()): LearnedStore {
   const byId = new Map(report.calibrated.map((c) => [c.productId, c]));
-  const { calibrated: _calibrated, topErrors: _top, ...numbers } = report; // the per-product lists are not stored
+  const { calibrated: _calibrated, topErrors: _top, byProduct: _by, ...numbers } = report; // the per-product lists are not stored
   void _calibrated;
   void _top;
+  void _by;
   // the calibration is written only when the hold-out says it generalises; otherwise the learned defaults / the old coverage rule stay (the report says so)
   if (report.recommendation !== "calibrated") return { ...store, backtest: { ...numbers, ranAt: now.toISOString() } };
   return {

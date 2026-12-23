@@ -79,12 +79,13 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
     const reason = own(raw, "reason");
     if (reason !== undefined && !REASONS.includes(reason as LearnReason)) err(`${path}.reason`, "invalid");
     const basis = own(raw, "basis");
-    if (basis !== "share" && basis !== "volume") err(`${path}.basis`, "invalid");
+    if (basis !== "share" && basis !== "volume" && basis !== "cover") err(`${path}.basis`, "invalid");
+    const cover = own(raw, "coverAfter") === undefined ? undefined : num(own(raw, "coverAfter"), `${path}.coverAfter`, 1000);
     const runs = num(own(raw, "runs"), `${path}.runs`, 100_000) ?? 0;
     const zero = num(own(raw, "runsAtZeroStock"), `${path}.runsAtZeroStock`, 100_000) ?? 0;
     const share = num(own(raw, "shareZero"), `${path}.shareZero`, 1) ?? 0;
     const evidence = evidenceOf(raw, path);
-    return { value: value as "stock" | "order" | null, source, ...(evidence ? { evidence } : {}), reliable: own(raw, "reliable") as boolean, ...(reason ? { reason: reason as LearnReason } : {}), runs, runsAtZeroStock: zero, shareZero: share, basis: basis === "volume" ? "volume" : "share" };
+    return { value: value as "stock" | "order" | null, source, ...(evidence ? { evidence } : {}), reliable: own(raw, "reliable") as boolean, ...(reason ? { reason: reason as LearnReason } : {}), runs, runsAtZeroStock: zero, shareZero: share, basis: basis === "volume" || basis === "cover" ? basis : "share", ...(cover !== undefined ? { coverAfter: cover } : {}) };
   };
 
   const settingsIn = own(input, "settings");

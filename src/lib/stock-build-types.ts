@@ -14,8 +14,10 @@ export type LearnedProductionType = Learned<ProductionType> & {
   runsAtZeroStock: number;
   /** runsAtZeroStock / runs (0..1). >= 0.6 = order, < 0.3 = stock, between: suggested by volume and order frequency. */
   shareZero: number;
-  /** How the value was decided. */
-  basis: "share" | "volume";
+  /** How the value was decided: the cover after the run, the share of runs at zero stock, or (in between) volume and order frequency. */
+  basis: "share" | "volume" | "cover";
+  /** Median order-days of demand the stock covers after a run (the planner's buffer). */
+  coverAfter?: number;
 };
 
 /** The stock-building parameters of a product (editable, "assumed, confirm" until set). */
@@ -100,6 +102,8 @@ export interface BacktestReport {
   byType: { stock: Metrics; order: Metrics };
   byLine: Partial<Record<LineId, Metrics>>;
   /** Calibrated parameters per product (suggestions, never forced over user values). */
+  /** Hold-out numbers per product (calibrated rule): the 10 largest errors are `topErrors`; the whole list is for diagnostics and is not stored with the settings. */
+  byProduct?: { productId: string; productionType: ProductionType; line: LineId | null; n: number; produceAgreement: number | null; cartonsEngine: number; cartonsPlanner: number; buildDays: number; fridayTarget: number; triggerDays: number }[];
   /** The 10 products with the largest absolute difference between the engine's and the planner's cartons on the hold-out weeks (calibrated rule). */
   topErrors?: { productId: string; productionType: ProductionType; line: LineId | null; engine: number; planner: number }[];
   /** What the hold-out says to use: "calibrated" only when the calibrated stock-build rule beats BOTH the learned defaults and the old coverage rule on the weeks it never saw

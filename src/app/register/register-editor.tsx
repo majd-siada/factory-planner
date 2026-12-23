@@ -8,11 +8,14 @@ import type { TrialLabels } from "@/lib/i18n";
 import { validateCell } from "@/lib/register-validation";
 import type { RegisterError, RegisterField, RegisterRow } from "@/lib/register-types";
 import { InfoNote } from "../components/InfoNote";
+import { SegmentedSwitch } from "../components/SegmentedSwitch";
+import { useSettings } from "../settings-store";
+import type { ProductionType } from "@/lib/stock-build-types";
 import { DataGrid, type GridColumn, type GridRow } from "./data-grid";
 
 // Order of the columns: the six the planner asked for first, then the rest.
-const COLUMN_ORDER: RegisterField[] = ["name", "id", "cartonCount", "allergen", "reserve", "group", "line", "spec", "brand", "marking", "unit", "kgPerCarton", "flexible"];
-const NUMERIC: RegisterField[] = ["cartonCount", "reserve", "kgPerCarton"];
+const COLUMN_ORDER: RegisterField[] = ["name", "id", "cartonCount", "allergen", "reserve", "group", "line", "productionType", "buildDays", "fridayTarget", "spec", "brand", "marking", "unit", "kgPerCarton", "flexible"];
+const NUMERIC: RegisterField[] = ["cartonCount", "reserve", "kgPerCarton", "buildDays", "fridayTarget"];
 
 export type Persist = (id: string, field: RegisterField, value: unknown) => Promise<RegisterError[] | null>;
 
@@ -20,6 +23,27 @@ export type PersistAdd = (row: RegisterRow, all: RegisterRow[]) => Promise<Regis
 
 export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initialRows: RegisterRow[]; tr: TrialLabels; persist: Persist; persistAdd?: PersistAdd }) {
   const [rows, setRows] = useState<RegisterRow[]>(initialRows);
+  const [settings] = useSettings();
+  const [typeFilter, setTypeFilter] = useState<"all" | ProductionType | "none">("all");
+  const typeLabel = (t: ProductionType) => (t === "stock" ? tr.sbTypeStock : tr.sbTypeOrder);
+  const learnedOf = useMemo(() => new Map((settings.learned?.products ?? []).map((p) => [p.id, p])), [settings.learned]);
+  /** The text typed in a cell -> the value the register stores (type label -> code, Friday % -> share, build days whole 1-10). */
+  const check = (field: RegisterField, raw: string): { ok: true; value: unknown } | { ok: false; code: string } => {
+    const text = raw.trim();
+    if (field === "productionType") {
+      const hit = (["stock", "order"] as const).find((t) => text.toLowerCase() === typeLabel(t).toLowerCase() || text === t);
+      return validateCell(field, text === "" ? "" : hit ?? "?");
+    }
+    if (field === "buildDays" && text !== "") { const n = Number(text.replace(",", ".")); if (!Number.isInteger(n) || n < 1 || n > 10) return { ok: false, code: "sbBuildDays" }; }
+    if (field === "fridayTarget" && text !== "") {
+      const n = Number(text.replace(",", "."));
+      if (!Number.isFinite(n) || n < 0 || n > 150) return { ok: false, code: "sbFriday" };
+      return validateCell(field, String(n / 100));
+    }
+    return validateCell(field, raw);
+  };
+  /** A stored value as shown in the cell. */
+  const shown = (r: RegisterRow, f: RegisterField) => (f === "productionType" ? (r.productionType ? typeLabel(r.productionType) : undefined) : f === "fridayTarget" ? (r.fridayTarget !== undefined ? Math.round(r.fridayTarget * 100) : undefined) : r[f]);
   const [drafts, setDrafts] = useState<Record<string, string | boolean>>({}); // text being edited, `${id}:${field}`
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "failed">("idle");
@@ -40,7 +64,7 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
     setRows(next); setNewName(""); setNewId(""); setAddError(null); setStatus("saved");
   }
 
-  const message = (code: string, field?: string) => (field === "kgPerCarton" && (code === "negative" || code === "invalid") ? tr.valErrors.range : tr.valErrors[code] ?? tr.valErrors.invalid);
+  const message = (code: string, field?: string) => (code === "sbBuildDays" ? tr.sbErrBuildDays : code === "sbFriday" ? tr.sbErrFriday : field === "kgPerCarton" && (code === "negative" || code === "invalid") ? tr.valErrors.range : tr.valErrors[code] ?? tr.valErrors.invalid);
   const groupNames = useMemo(() => [...new Set(rows.map((r) => r.group).filter((g): g is string => !!g))], [rows]);
 
   const columns: GridColumn[] = COLUMN_ORDER.map((f) => ({
@@ -50,20 +74,32 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
     width: f === "name" ? "18em" : f === "id" ? "8em" : undefined,
     readOnly: f === "id", // the article number is the row key and cannot be changed
     align: f === "reserve" || f === "cartonCount" ? "num" : undefined,
-    list: f === "group" ? groupNames : f === "line" ? ["1", "2", "3", "4", "5"] : f === "unit" ? ["dfp", "kg"] : f === "marking" ? ["Konventionell", "EKO"] : undefined,
+    list: f === "productionType" ? [tr.sbTypeStock, tr.sbTypeOrder] : f === "group" ? groupNames : f === "line" ? ["1", "2", "3", "4", "5"] : f === "unit" ? ["dfp", "kg"] : f === "marking" ? ["Konventionell", "EKO"] : undefined,
   }));
 
-  const gridRows: GridRow[] = rows.map((r) => ({
-    id: r.id,
-    rowLabel: r.name || r.id,
-    values: Object.fromEntries(COLUMN_ORDER.map((f) => [f, drafts[`${r.id}:${f}`] ?? r[f]])),
-  }));
+  // Effective type: the user's value, else the learned suggestion (assumed).
+  const effectiveType = (r: RegisterRow): ProductionType | undefined => r.productionType ?? learnedOf.get(r.id)?.productionType?.value ?? undefined;
+  const visible = rows.filter((r) => typeFilter === "all" || (typeFilter === "none" ? !effectiveType(r) : effectiveType(r) === typeFilter));
+  const gridRows: GridRow[] = visible.map((r) => {
+    const l = learnedOf.get(r.id);
+    const lt = l?.productionType?.value;
+    return {
+      id: r.id,
+      rowLabel: r.name || r.id,
+      values: Object.fromEntries(COLUMN_ORDER.map((f) => [f, drafts[`${r.id}:${f}`] ?? shown(r, f)])),
+      placeholders: {
+        ...(lt ? { productionType: typeLabel(lt) } : {}),
+        ...(l?.buildDays?.value != null ? { buildDays: String(l.buildDays.value) } : {}),
+        ...(l?.fridayTarget?.value != null ? { fridayTarget: String(Math.round(l.fridayTarget.value * 100)) } : {}),
+      },
+    };
+  });
 
   function onChange(id: string, key: string, value: string | boolean) {
     const field = key as RegisterField;
     setDrafts((d) => ({ ...d, [`${id}:${field}`]: value }));
     if (typeof value === "string") {
-      const v = validateCell(field, value);
+      const v = check(field, value);
       setErrors((e) => {
         const next = { ...e };
         if (v.ok) delete next[`${id}:${field}`]; else next[`${id}:${field}`] = message(v.code, field);
@@ -79,7 +115,7 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
     if (draft === undefined) return; // nothing changed
     let value: unknown = draft;
     if (typeof draft === "string") {
-      const v = validateCell(field, draft);
+      const v = check(field, draft);
       if (!v.ok) return; // stays highlighted; nothing is sent
       value = v.value;
     }
@@ -109,6 +145,13 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
 
   return (
     <>
+      {rows.length > 0 && (
+        <div className="lh-toolbar">
+          <SegmentedSwitch name="reg-type" label={tr.sbFilterType} value={typeFilter} onChange={(v) => setTypeFilter(v as typeof typeFilter)}
+            options={[{ id: "all", label: tr.sbAll }, { id: "stock", label: tr.sbTypeStock }, { id: "order", label: tr.sbTypeOrder }, { id: "none", label: tr.sbTypeNone }]} />
+          <span className="muted small">{tr.sbFilterType}</span>
+        </div>
+      )}
       {rows.length === 0 ? <p>{tr.regEmpty}</p> : (
         <DataGrid
           idPrefix="reg"
@@ -130,6 +173,7 @@ export function RegisterEditor({ initialRows, tr, persist, persistAdd }: { initi
           {addError && <span id="add-err" className="cell-msg" role="alert">{addError}</span>}
         </form>
       )}
+      <InfoNote>{tr.sbAssumedHint}</InfoNote>
       <InfoNote>{tr.regIntro}</InfoNote>
       <InfoNote>{tr.regCartonNote}</InfoNote>
       <InfoNote>{tr.regGroupHelp}</InfoNote>

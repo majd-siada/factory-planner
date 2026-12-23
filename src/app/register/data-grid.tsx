@@ -21,6 +21,7 @@ export interface GridRow {
   id: string;
   rowLabel: string; // accessible name of the row, e.g. the product name
   values: Record<string, string | number | boolean | undefined>;
+  placeholders?: Record<string, string>; // the learned suggestion shown in an empty cell (assumed, confirm)
 }
 
 export function DataGrid({ columns, rows, errors, onChange, onCommit, caption, suffix, footer, idPrefix }: {
@@ -86,6 +87,7 @@ export function DataGrid({ columns, rows, errors, onChange, onCommit, caption, s
                       data-c={c}
                       data-col={col.key}
                       aria-label={label}
+                      placeholder={row.placeholders?.[col.key]}
                       readOnly={col.readOnly}
                       aria-invalid={err ? true : undefined}
                       aria-describedby={err ? errId : undefined}

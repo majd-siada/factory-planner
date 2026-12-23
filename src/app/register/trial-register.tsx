@@ -36,8 +36,23 @@ function readSeen(): RegisterRow[] {
   } catch { return []; }
 }
 
+const CHANGED = "planner:register-changed";
+/** Set one value in this browser's register (e.g. accepting a learned production type) and tell the open register to reload. */
+export function setRegisterValue(base: RegisterRow, field: "productionType", value: "stock" | "order") {
+  const saved = readTrialRegister();
+  const next = saved.some((r) => r.id === base.id) ? saved.map((r) => (r.id === base.id ? { ...r, [field]: value } : r)) : [...saved, { ...base, [field]: value } as RegisterRow];
+  writeTrialRegister(next);
+  window.dispatchEvent(new Event(CHANGED));
+}
+
 export function TrialRegister({ tr }: { tr: TrialLabels }) {
   const [rows, setRows] = useState<RegisterRow[] | null>(null);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const again = () => setVersion((v) => v + 1);
+    window.addEventListener(CHANGED, again);
+    return () => window.removeEventListener(CHANGED, again);
+  }, []);
   useEffect(() => {
     const saved = readTrialRegister();
     const have = new Set(saved.map((r) => r.id));
@@ -51,7 +66,7 @@ export function TrialRegister({ tr }: { tr: TrialLabels }) {
       ...(p.kgPerCarton ? { kgPerCarton: p.kgPerCarton } : {}),
     }));
     setRows([...saved, ...seen, ...fromHistory]);
-  }, []);
+  }, [version]);
   if (rows === null) return null;
 
   const persist: Persist = async (id, field, value) => {
@@ -68,5 +83,5 @@ export function TrialRegister({ tr }: { tr: TrialLabels }) {
     writeTrialRegister(all);
     return null;
   };
-  return <RegisterEditor initialRows={rows} tr={tr} persist={persist} persistAdd={persistAdd} />;
+  return <RegisterEditor key={version} initialRows={rows} tr={tr} persist={persist} persistAdd={persistAdd} />;
 }

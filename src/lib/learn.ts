@@ -515,6 +515,8 @@ export function applyCalibration(store: LearnedStore, report: BacktestReport, no
     products: store.products.map((p) => {
       const c = byId.get(p.id);
       if (!c) return p;
+      // the calibration kept the old coverage rule for this product: no production type (an unset learned type); a typed (user) value is never touched
+      if (c.coverage) return p.productionType?.source === "user" ? p : { ...p, productionType: { runs: 0, runsAtZeroStock: 0, shareZero: 0, basis: "share" as const, ...p.productionType, value: null, source: "learned" as const, reliable: false, reason: "no_pattern" as const } };
       const learned = <T,>(old: Learned<T> | undefined, value: T): Learned<T> => (old && old.source === "user" ? old : { ...(old ?? { reliable: true }), value, source: "learned", reliable: true, reason: undefined });
       const type = p.productionType;
       return {

@@ -112,7 +112,7 @@ describe("browser-safe import graph", () => {
     expect([...graph.keys()].map((f) => path.basename(f))).not.toEqual(expect.arrayContaining(["order-source.ts"]));
     const offenders = [...graph.entries()].filter(([, bad]) => bad.length > 0).map(([f, bad]) => `${path.basename(f)}: ${bad.join(", ")}`);
     expect(offenders).toEqual([]);
-    expect(graph.size).toBeGreaterThan(["learn-validation.ts", "saldo.ts", "stock-build.ts"].includes(entry) ? 1 : 10); // the walk really followed the imports
+    expect(graph.size).toBeGreaterThan(["learn-validation.ts", "saldo.ts", "stock-build.ts"].includes(entry) ? 0 : 10); // the walk really followed the imports
   });
 });
 

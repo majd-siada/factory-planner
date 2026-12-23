@@ -44,7 +44,7 @@ interface Prod {
 }
 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
-const BUILD_GRID = [1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6];
+const BUILD_GRID = [1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6]; // build days: 1 to 10 in halves; the grid covers the useful part
 const FRIDAY_GRID = [0.5, 0.7, 0.9, 1.1, 1.3];
 const TRIGGER_GRID = [0, 0.5, 1]; // x one pallet (x 1 carton without a pallet size)
 
@@ -277,6 +277,9 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     if (prod.line) replay(holdDays, ruleOf(tuned), s, byLine.get(prod.line) ?? byLine.set(prod.line, new Acc()).get(prod.line)!);
     calibrated.push({ productId: prod.id, productionType: tuned.type, buildDays: tuned.buildDays, fridayTarget: tuned.fridayTarget, minNeed: tuned.trigger * Math.max(1, batch) });
   }
+  const score = (m: Metrics) => m.produceAgreement ?? -1;
+  const [mBefore, mAfter, mDefaults] = [before.hold.metrics(), after.hold.metrics(), defaults.hold.metrics()];
+  const recommendation: BacktestReport["recommendation"] = score(mAfter) > Math.max(score(mBefore), score(mDefaults)) + 0.01 ? "calibrated" : score(mDefaults) > score(mBefore) + 0.01 ? "defaults" : "coverage";
   const week = (i: number) => (parsed[i] ? weekKeyOf(parsed[i].monday) : "");
   return {
     train: { fromWeek: week(0), toWeek: week(split - 1) },
@@ -290,6 +293,7 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     byType: { stock: byType.stock.metrics(), order: byType.order.metrics() },
     byLine: Object.fromEntries([...byLine.entries()].sort(([a], [b]) => a - b).map(([line, acc]) => [line, acc.metrics()])),
     calibrated,
+    recommendation,
     ...(excludedWeeks.length > 0 ? { excludedWeeks } : {}),
   };
 }

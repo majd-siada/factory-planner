@@ -247,6 +247,7 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
         trainDefaults: metrics(own(btIn, "trainDefaults"), "backtest.trainDefaults"),
         byType: isObj(byType) ? { stock: metrics(own(byType, "stock"), "backtest.byType.stock"), order: metrics(own(byType, "order"), "backtest.byType.order") } : (err("backtest.byType", "invalid"), { stock: emptyMetrics(), order: emptyMetrics() }),
         byLine,
+        recommendation: own(btIn, "recommendation") === "calibrated" || own(btIn, "recommendation") === "defaults" ? (own(btIn, "recommendation") as "calibrated" | "defaults") : "coverage",
         ranAt: typeof ranAt === "string" ? ranAt : "",
       };
     }

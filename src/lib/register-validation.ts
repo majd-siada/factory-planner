@@ -92,7 +92,7 @@ export function validateCell(field: RegisterField, raw: unknown): CellResult {
       const n = toNumber(raw);
       if (n === null) return fail("not_number");
       if (n <= 0) return fail("not_positive");
-      return n <= 10 ? ok(n) : fail("invalid");
+      return n >= 1 && n <= 10 && Number.isInteger(n * 2) ? ok(n) : fail("invalid"); // 1 to 10 in steps of 0.5
     }
     case "fridayTarget": {
       // share of next week's expected orders held after Friday: 0..1.5

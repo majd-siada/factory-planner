@@ -194,7 +194,17 @@ const NON_CUSTOMER_HEADER = /^(antal|order|order\s*total(t)?\.?|total(t)?\s*orde
 /** Where the trailing block of price / sum / weight columns starts (right of the weekly "Order" total). Customers never come after it. */
 const TRAILING_BLOCK_START = /^(utpris|ny\s*pris|pris|summa|sum|kg|anm\w*)\b/i;
 
-export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: ColumnMap): { products: ProductWeek[]; problems: Problem[] } {
+/** The columns of one day block of a week sheet (for diagnostics and tests; the parser reads the same). */
+export interface DayBlock {
+  day: number;
+  planCol: number;
+  /** The "Ordersum." column of the day (just before "Saldo" / "Plan <day>"), -1 when there is none. */
+  ordersumCol: number;
+  saldoCol: number;
+  customerCols: number[];
+}
+
+export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: ColumnMap): { products: ProductWeek[]; problems: Problem[]; blocks?: DayBlock[]; headerIndex?: number } {
   const problems: Problem[] = [];
   let headerIndex = rows.findIndex((r) => r.some((c) => lower(c) === "artikelnr"));
   // Without an "Artikelnr" header the manual mapping can still find the header row: the row with a day header or a mapped header text.
@@ -235,7 +245,7 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
   // The last block has no closing "Ordersum.", so it runs to the end of the header row, but
   // stops at the first column that is not a customer (weekly total, price or kg columns) or
   // at a gap of two empty header cells.
-  const blocks: { day: number; planCol: number; saldoCol: number; customerCols: number[] }[] = [];
+  const blocks: DayBlock[] = [];
   header.forEach((h, col) => {
     const day = planHeaderDay(h);
     if (day === null) return;
@@ -274,7 +284,9 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
     // The block's own "Saldo" column sits just before "Plan <day>" (Ordersum. | Saldo | Inv. | Plan <day>)
     let saldoCol = -1;
     for (let k = col - 1; k >= Math.max(0, col - 3) && saldoCol === -1; k--) if (/^saldo$/.test(lower(header[k]))) saldoCol = k;
-    blocks.push({ day, planCol: col, saldoCol, customerCols });
+    let ordersumCol = -1;
+    for (let k = col - 1; k >= Math.max(0, col - 4) && ordersumCol === -1; k--) if (lower(header[k]).startsWith("ordersum")) ordersumCol = k;
+    blocks.push({ day, planCol: col, ordersumCol, saldoCol, customerCols });
   });
 
   const products: ProductWeek[] = [];
@@ -310,7 +322,7 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
     products.push({ id, name, startStock, startStockCounted: counted, row: rowNumber, days });
   });
   trustSaldoCells(products, saldoCells);
-  return { products, problems };
+  return { products, problems, blocks, headerIndex };
 }
 
 /** The sheet\'s own Saldo cells are used only when they follow the day convention (Saldo(D) = Saldo(D-1) + Plan(D-1) - Orders(D)) on at least 90 % of at least 20

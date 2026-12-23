@@ -100,3 +100,22 @@ describe("weeks not filled in yet are left out of the hold-out", () => {
     expect(runBacktest(sheets, { now: NOW }).excludedWeeks).toBeUndefined();
   });
 });
+
+describe("calibration guard: it must generalise to the weeks it never saw", () => {
+  it("the report recommends calibrated / defaults / coverage by the hold-out; applyCalibration writes values only for 'calibrated'", async () => {
+    const { learnFromSheets, mergeLearned, applyCalibration } = await import("@/lib/learn");
+    const { DEFAULT_LEARN_SETTINGS } = await import("@/lib/learn-types");
+    const r = runBacktest(sheets, { now: NOW });
+    expect(["calibrated", "defaults", "coverage"]).toContain(r.recommendation);
+    const { store } = mergeLearned(null, learnFromSheets(sheets, {}, undefined, DEFAULT_LEARN_SETTINGS, NOW), {}, { now: NOW });
+    const kept = applyCalibration(store, { ...r, recommendation: "coverage", calibrated: [{ productId: "1", productionType: "order", buildDays: 9, fridayTarget: 1.4, minNeed: 0 }] }, NOW);
+    expect(kept.products).toEqual(store.products); // nothing written
+    expect(kept.backtest).toMatchObject({ recommendation: "coverage" });
+    const used = applyCalibration(store, { ...r, recommendation: "calibrated", calibrated: [{ productId: "1", productionType: "order", buildDays: 9, fridayTarget: 1.4, minNeed: 0 }] }, NOW);
+    expect(used.products.find((p) => p.id === "1")!.buildDays).toMatchObject({ value: 9, source: "learned" });
+  });
+  it("build days are 1 to 10 in halves (register validation, learned values)", async () => {
+    const { validateCell } = await import("@/lib/register-validation");
+    for (const [v, ok] of [[1, true], [2.5, true], [10, true], [0.5, false], [2.3, false], [11, false], [0, false]] as const) expect(validateCell("buildDays", v).ok, String(v)).toBe(ok);
+  });
+});

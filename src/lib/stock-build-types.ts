@@ -57,14 +57,18 @@ export interface BuildExplanation {
 
 /** Metrics of a replay (see backtest.ts). Shares are 0..1; null = nothing to judge. */
 export interface Metrics {
-  /** Share of product-days where "produce / do not produce" agrees with the planner's Plan. */
+  /** Share of product-days (with any orders, Plan or engine production) where "produce / do not produce" agrees with the planner's Plan. */
   produceAgreement: number | null;
-  /** Share of days where both produce and the quantities are within one pallet. */
+  /** Of the days the PLANNER produced: the share where the engine's quantity is within one pallet of the planner's (an engine 0 is a miss). */
   withinOnePallet: number | null;
+  /** Of the days the planner produced: within 20 % of the planner's quantity. */
   within20pct: number | null;
-  /** Shortage / excess product-days per product-day (saldo below zero / above the max level). */
+  /** Engine: share of order-days whose orders were short (saldo below zero) / of days above the max level, when the engine's own production is applied day by day. */
   shortageRate: number | null;
   excessRate: number | null;
+  /** The same two rates for the planner's actual production, for comparison. */
+  plannerShortageRate: number | null;
+  plannerExcessRate: number | null;
   cartonsEngine: number;
   cartonsPlanner: number;
   /** Product-days compared. */
@@ -76,14 +80,19 @@ export interface BacktestReport {
   train: { fromWeek: string; toWeek: string };
   holdout: { fromWeek: string; toWeek: string };
   /** The default parameters / the calibrated ones, both on the HOLD-OUT weeks (and `trainBefore` / `trainAfter` on the older weeks). */
+  /** before = the existing coverage rule, after = the stock-build rule with the calibrated parameters; hold-out weeks. */
   before: Metrics;
   after: Metrics;
+  /** The same on the older (training) weeks the parameters were calibrated on. */
   trainBefore: Metrics;
   trainAfter: Metrics;
+  /** The stock-build rule with the learned defaults, not calibrated (hold-out / train): what calibration adds. */
+  defaults: Metrics;
+  trainDefaults: Metrics;
   byType: { stock: Metrics; order: Metrics };
   byLine: Partial<Record<LineId, Metrics>>;
   /** Calibrated parameters per product (suggestions, never forced over user values). */
-  calibrated: { productId: string; productionType: ProductionType; buildDays: number; fridayTarget: number }[];
+  calibrated: { productId: string; productionType: ProductionType; buildDays: number; fridayTarget: number; minNeed: number }[];
 }
 
 /** Next week's outlook: expected demand and the stock the plan would build. */

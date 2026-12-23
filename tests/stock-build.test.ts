@@ -147,3 +147,13 @@ describe("precedence: user > accepted > learned (reliable) > default", () => {
     expect(i.build).toMatchObject({ type: "order" });
   });
 });
+
+describe("KPI plan match uses the same rule as the plan", () => {
+  it("a make-to-order product is judged by the order rule: Monday's Plan 300 for Wednesday's confirmed order 300 matches; without a type (coverage rule) it does not", async () => {
+    const { computeKpis } = await import("@/lib/kpi");
+    const rows: Cell[][] = [H, [1, "Hummus A 275gx6", 0, 0, 300, 0, 0, 0, 0, 0, 0, 300]];
+    const kpi = (reg: Record<string, unknown>) => computeKpis([{ name: "652", rows }], reg, DEFAULT_SETTINGS, { fromDate: "2026-12-21", toDate: "2026-12-21" }, "en").planMatchPct.overall;
+    expect(kpi({ "1": { line: 1, cartonCount: 100, productionType: "order" } })).toBe(100);
+    expect(kpi({ "1": { line: 1, cartonCount: 100 } })).toBe(0);
+  });
+});

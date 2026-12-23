@@ -105,7 +105,7 @@ describe("browser-safe import graph", () => {
     walk(path.join(root, entry));
     return seen;
   };
-  it.each(["plan-engine.ts", "pdf.ts", "learn.ts", "learn-validation.ts", "stock-build.ts", "outlook.ts", "learn-build.ts", "saldo.ts"])("%s reaches no node:*, fs, database, scheduler or next/* module", (entry) => {
+  it.each(["plan-engine.ts", "pdf.ts", "learn.ts", "learn-validation.ts", "stock-build.ts", "outlook.ts", "learn-build.ts", "saldo.ts", "backtest.ts", "outlook-sim.ts"])("%s reaches no node:*, fs, database, scheduler or next/* module", (entry) => {
     const graph = reachable(entry);
     expect([...graph.keys()].map((f) => path.basename(f))).not.toEqual(expect.arrayContaining(["db.ts"]));
     expect([...graph.keys()].map((f) => path.basename(f))).not.toEqual(expect.arrayContaining(["scheduler.ts"]));

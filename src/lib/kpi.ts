@@ -1,6 +1,7 @@
 // PPIC KPIs from the order workbook alone (all week sheets, no database). The workbook's Plan cells ARE the production
 // (what was produced); a shortage = orders not covered by stock + Plan (a negative Saldo); cartons not produced = that unmet
 // quantity. Pure; every metric carries a plain-language explanation (sv/en).
+import { buildSettingsFrom, demandFromHistory, requirementFor, resolveBuild } from "./stock-build";
 import { saldoSeries, unmetOrders } from "./saldo";
 import { finalFor } from "./final-quantities";
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
@@ -209,11 +210,20 @@ export function computeKpis(
 
   // ---- plan match: engine suggestion within ONE PALLET of the planner's Plan ----
   const orderOn = new Map(days.map((d) => [`${d.id}|${d.date}`, d.orders]));
+  const buildSettings = buildSettingsFrom(register, settings.learned);
+  const ordersById = new Map<string, Map<string, number>>();
   const match = { n: {} as ByKey, t: {} as ByKey, nL: {} as ByKey, tL: {} as ByKey, nAll: 0, tAll: 0 };
   for (const d of inRange) {
     const size = sizeOf(d.id);
     const forecast = d.orders + (orderOn.get(`${d.id}|${addDays(d.date, 1)}`) ?? 0); // coverage 2 days: today and tomorrow
-    const suggestion = requirement({ onHand: d.start, forecast, batchSize: size }).production;
+    const setting = buildSettings[d.id];
+    let suggestion: number;
+    if (setting?.type) {
+      // a product with a production type is judged by the stock-build rule (the same one the plan uses)
+      const orders = ordersById.get(d.id) ?? ordersById.set(d.id, new Map((byId.get(d.id) ?? []).map((x) => [x.date, x.orders]))).get(d.id)!;
+      const p = resolveBuild(setting);
+      suggestion = requirementFor({ date: d.date, type: setting.type, saldo: d.saldo, demand: demandFromHistory(orders, d.date, d.orders), buildDays: p.buildDays, fridayTarget: p.fridayTarget, safety: 0, reserve: own(register, d.id)?.reserve ?? 0, batchSize: size, capacity: null }).production;
+    } else suggestion = requirement({ onHand: d.start, forecast, batchSize: size }).production;
     if (suggestion === 0 && d.plan === 0) continue;
     const ok = Math.abs(suggestion - d.plan) <= size ? 1 : 0;
     add(match.n, weekKey(d.date), ok);

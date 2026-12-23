@@ -34,14 +34,29 @@ export function isValidDate(date: unknown): date is string {
 
 /** 0 = Sunday, 1 = Monday ... 6 = Saturday */
 export function weekdayOf(date: string): number {
-  return toUtc(date).getUTCDay();
+  const hit = weekdayCache.get(date);
+  if (hit !== undefined) return hit;
+  const wd = toUtc(date).getUTCDay();
+  if (weekdayCache.size > 50_000) weekdayCache.clear();
+  weekdayCache.set(date, wd);
+  return wd;
 }
 
 export function addDays(date: string, days: number): string {
+  const key = `${date}|${days}`;
+  const hit = addCache.get(key);
+  if (hit !== undefined) return hit;
   const d = toUtc(date);
   d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
+  const out = d.toISOString().slice(0, 10);
+  if (addCache.size > 200_000) addCache.clear();
+  addCache.set(key, out);
+  return out;
 }
+
+// The backtest and the learning ask for the same few thousand dates millions of times: small bounded caches.
+const weekdayCache = new Map<string, number>();
+const addCache = new Map<string, string>();
 
 /**
  * The factory's working days (0 = Sunday ... 6 = Saturday).

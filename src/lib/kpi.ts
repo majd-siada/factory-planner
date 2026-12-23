@@ -1,6 +1,7 @@
 // PPIC KPIs from the order workbook alone (all week sheets, no database). The workbook's Plan cells ARE the production
 // (what was produced); a shortage = orders not covered by stock + Plan (a negative Saldo); cartons not produced = that unmet
 // quantity. Pure; every metric carries a plain-language explanation (sv/en).
+import { saldoSeries, unmetOrders } from "./saldo";
 import { finalFor } from "./final-quantities";
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import { percentile, requirement } from "./inventory";
@@ -30,6 +31,8 @@ interface Day {
   orders: number;
   end: number;
   /** Position in the product's same-weekday list (chronological): the forecast looks back from here. */
+  /** Stock after the day's orders, before its own production (Saldo(D)). */
+  saldo: number;
   nth?: number;
   wd?: number;
 }
@@ -68,9 +71,10 @@ export function computeKpis(
       WEEK_ORDER.forEach((wd, k) => {
         const d = p.days[wd];
         if (!d) return;
-        const start = stock;
-        stock = start + d.plan - d.orders;
-        const day: Day = { date: addDays(m, k), id: p.id, name: p.name, line, start, plan: d.plan, orders: d.orders, end: stock };
+        const [pt] = saldoSeries([{ orders: d.orders, plan: d.plan }], stock); // the workbook's day convention, in one place
+        const start = pt.start;
+        stock = pt.end;
+        const day: Day = { date: addDays(m, k), id: p.id, name: p.name, line, start, saldo: pt.saldo, plan: d.plan, orders: d.orders, end: pt.end };
         days.push(day);
         (byId.get(p.id) ?? byId.set(p.id, []).get(p.id)!).push(day);
         const key = `${p.id}|${wd}`;
@@ -94,7 +98,8 @@ export function computeKpis(
   const notProduced: KpiResult["notProducedCartons"] = { total: 0, byLine: {}, byWeek: {}, explanation: "" };
   for (const d of inRange) {
     // Unmet = how much the deficit GREW that day (capped at the day's orders): a standing backlog is not counted again each day.
-    const unmet = Math.min(d.orders, Math.max(0, -d.end) - Math.max(0, -d.start));
+    // A day's own production is available only from the next day, so it cannot cover that day's orders: the shortage is judged on the saldo (after orders, before production).
+    const unmet = unmetOrders({ start: d.start, saldo: d.saldo, orders: d.orders });
     if (unmet <= 0) continue;
     shortages.count += 1;
     add(shortages.byLine, lineKey(d.line), 1);

@@ -11,6 +11,7 @@
 //     customer columns hold ordered cartons. The block ends at the next "Ordersum.".
 // Column positions change from week to week, so everything is found by header text.
 
+import type { BuildExplanation } from "./stock-build-types";
 import { explainFinal } from "./final-quantities";
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
@@ -113,6 +114,8 @@ export interface PlanItem {
   difference?: number;
   /** finalQuantity / palletSize (fractional pallets; the final quantity need not be a whole pallet). */
   finalPallets?: number;
+  /** Stock building (make to stock / make to order): how the quantity was found. Optional: old runs load. */
+  build?: BuildExplanation;
   /** true = the planner explicitly added this product from the fill suggestions (a shiftMoves entry for it): one whole pallet. */
   addedFromSuggestion?: boolean;
   /** Set to "orders" when `quantity` is the day's orders (setting) instead of the calculated production. */

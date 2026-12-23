@@ -22,8 +22,8 @@ const q = (fromDate: string, toDate: string, line?: 1 | 2 | 3 | 4 | 5) => ({ fro
 
 // Week 651 = Mon 2026-12-14 .. Sun 12-20.  Week 652 = Mon 12-21 .. Sun 12-27.
 // A (hummus, line 1): counted 100.  Mon 60, Tue 60, Wed 60, then nothing; no Plan at all in week 651.
-//   end of day: Mon 40, Tue -20 (unmet 20), Wed -80 (unmet 60), Thu..Sun -80 (no orders: nothing unmet)
-// B (falafel, line 2): counted 0.  Mon orders 50 Plan 50 -> 0; Tue orders 20 Plan 0 -> -20 (unmet 20).
+//   saldo: Mon 40, Tue -20 (unmet 20), Wed -80 (unmet 60), Thu..Sun -80 (no orders: nothing unmet)
+// B (falafel, line 2): counted 0.  Mon orders 50, its own Plan 50 reaches TUESDAY (day convention) -> Mon saldo -50 (unmet 50); Tue orders 20 -> -20 (unmet 20).
 // Week 652: A has a blank count, so it CARRIES -80; Mon orders 10, Plan 100 -> 10.
 const W651 = sheet("651", [[1, "Hummus A 275gx6", 100, [60, 60, 60, 0, 0, 0, 0]], [2, "Falafel B 2kgx2", 0, [50, 20, 0, 0, 0, 0, 0], [50, 0, 0, 0, 0, 0, 0]]]);
 const W652 = sheet("652", [[1, "Hummus A 275gx6", null, [10, 0, 0, 0, 0, 0, 0], [100, 0, 0, 0, 0, 0, 0]], [2, "Falafel B 2kgx2", null, [0, 0, 0, 0, 0, 0, 0]]]);
@@ -32,9 +32,10 @@ const register: Register = { "1": { cartonCount: 100 }, "2": { cartonCount: 100 
 describe("shortages and cartons not produced (a negative Saldo)", () => {
   const k = computeKpis([W651, W652], register, settings(), q("2026-12-14", "2026-12-20"));
   it("counts product-days with unmet orders and lists them", () => {
-    expect(k.shortages.count).toBe(3);
+    expect(k.shortages.count).toBe(4);
     const key = (r: { date: string; productId: string }) => `${r.date}|${r.productId}`;
     expect([...k.shortages.rows].sort((a, b) => key(a).localeCompare(key(b)))).toEqual([
+      { date: "2026-12-14", productId: "2", line: 2, unmet: 50 },
       { date: "2026-12-15", productId: "1", line: 1, unmet: 20 },
       { date: "2026-12-15", productId: "2", line: 2, unmet: 20 },
       { date: "2026-12-16", productId: "1", line: 1, unmet: 60 },
@@ -44,16 +45,16 @@ describe("shortages and cartons not produced (a negative Saldo)", () => {
     expect(k.shortages.rows.some((r) => r.date >= "2026-12-17")).toBe(false);
   });
   it("cartons not produced = the unmet quantities, split by line and week", () => {
-    expect(k.notProducedCartons.total).toBe(100);
-    expect(k.notProducedCartons.byLine).toEqual({ "1": 80, "2": 20 });
-    expect(k.notProducedCartons.byWeek).toEqual({ "2026-W51": 100 });
-    expect(k.shortages.byLine).toEqual({ "1": 2, "2": 1 });
-    expect(k.shortages.byWeek).toEqual({ "2026-W51": 3 });
+    expect(k.notProducedCartons.total).toBe(150);
+    expect(k.notProducedCartons.byLine).toEqual({ "1": 80, "2": 70 });
+    expect(k.notProducedCartons.byWeek).toEqual({ "2026-W51": 150 });
+    expect(k.shortages.byLine).toEqual({ "1": 2, "2": 2 });
+    expect(k.shortages.byWeek).toEqual({ "2026-W51": 4 });
   });
   it("the line filter keeps only that line's numbers", () => {
     const l2 = computeKpis([W651, W652], register, settings(), q("2026-12-14", "2026-12-20", 2));
-    expect(l2.shortages.count).toBe(1);
-    expect(l2.notProducedCartons.total).toBe(20);
+    expect(l2.shortages.count).toBe(2);
+    expect(l2.notProducedCartons.total).toBe(70);
     expect(computeKpis([W651, W652], register, settings(), q("2026-12-14", "2026-12-20", 3)).shortages.count).toBe(0);
   });
   it("a one-day range works and a range outside the data is all zeros, not an error", () => {
@@ -68,9 +69,9 @@ describe("shortages and cartons not produced (a negative Saldo)", () => {
 });
 
 describe("the stock carries across the week boundary (blank count)", () => {
-  it("week 652 starts from week 651's end stock: -80 + Plan 100 - 10 = 10, no new shortage on Monday", () => {
+  it("week 652 starts from week 651's end stock -80: Monday's orders 10 are short (its own Plan 100 reaches Tuesday)", () => {
     const k = computeKpis([W651, W652], register, settings(), q("2026-12-21", "2026-12-27"));
-    expect(k.shortages.count).toBe(0);
+    expect(k.shortages.count).toBe(1);
     expect(k.plannedVsRequired.byWeek).toEqual({ "2026-W52": { planned: 100, required: 10 } });
   });
   it("a missing previous week does not crash and starts from the sheet's own count", () => {
@@ -165,8 +166,8 @@ describe("robustness", () => {
     const en = computeKpis([W651, W652], register, settings(), q("2026-12-14", "2026-12-20"), "en"), sv = computeKpis([W651, W652], register, settings(), q("2026-12-14", "2026-12-20"), "sv");
     const pick = (k: typeof en) => [k.shortages.explanation, k.excessDays.explanation, k.notProducedCartons.explanation, k.plannedVsRequired.explanation, k.utilisation.explanation, k.forecastAccuracy.explanation, k.planMatchPct.explanation];
     for (const [i, e] of pick(en).entries()) { expect(e.length, `en ${i}`).toBeGreaterThan(10); expect(pick(sv)[i], `sv ${i}`).not.toBe(e); expect(e).not.toMatch(/undefined|NaN|\[object/); expect(pick(sv)[i]).not.toMatch(/undefined|NaN|\[object/); }
-    expect(sv.shortages.explanation).toContain("3");
-    expect(en.notProducedCartons.explanation).toContain("100");
+    expect(sv.shortages.explanation).toContain("4");
+    expect(en.notProducedCartons.explanation).toContain("150");
     // the numbers are the same in both languages
     expect({ ...sv, shortages: { ...sv.shortages, explanation: "" } }.shortages.count).toBe(en.shortages.count);
   });
@@ -178,11 +179,11 @@ describe("robustness", () => {
 });
 
 describe("review findings, probed", () => {
-  it("fixed: a standing backlog is not counted again on a day whose own orders the Plan covered", () => {
-    // Day 1: stock 0, orders 10, Plan 0 -> end -10 (10 unmet). Day 2: orders 10, Plan 10 -> end stays -10, but day 2 itself was covered.
+  it("a day's own Plan does not cover that day's orders (it reaches the next day): both days are short", () => {
+    // Day 1: stock 0, orders 10, Plan 0 -> saldo -10 (10 unmet). Day 2: orders 10, its Plan 10 reaches day 3 -> saldo -20 (10 more unmet).
     const w = sheet("652", [[1, "Hummus A 275gx6", 0, [10, 10, 0, 0, 0, 0, 0], [0, 10, 0, 0, 0, 0, 0]]]);
     const k = computeKpis([w], register, settings(), q("2026-12-21", "2026-12-22"));
-    expect(k.notProducedCartons.total).toBe(10);
-    expect(k.shortages.count).toBe(1);
+    expect(k.notProducedCartons.total).toBe(20);
+    expect(k.shortages.count).toBe(2);
   });
 });

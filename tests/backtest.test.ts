@@ -163,3 +163,13 @@ describe("a product with too few runs to tune", () => {
     if (b) expect(b.cartonsEngine).toBeLessThanOrEqual(b.cartonsPlanner + 2000);
   });
 });
+
+describe("no evidence, no stock building", () => {
+  it("a product with almost no history on the older weeks falls back to the coverage rule (a typed value is never demoted)", () => {
+    const N: SynthProduct = { id: 8, name: "Hummus Ny 275gx6", opening: 0, at: (w, wd) => (w >= WEEKS - 18 ? { orders: 100, plan: wd === 3 ? 300 : 0 } : {}) };
+    const rr = runBacktest(sheetsFor([S, O, N], { weeks: WEEKS, helpers: false }), { now: NOW });
+    expect(rr.calibrated.find((c) => c.productId === "8")!.coverage).toBe(true);
+    const typed = runBacktest(sheetsFor([S, O, N], { weeks: WEEKS, helpers: false }), { now: NOW, register: { "8": { productionType: "stock" } } });
+    expect(typed.calibrated.find((c) => c.productId === "8")!.coverage).toBe(false);
+  });
+});

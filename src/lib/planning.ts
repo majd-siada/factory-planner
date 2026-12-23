@@ -42,6 +42,8 @@ export type Problem =
   /** Headers after a stop-word header (e.g. "Order", "Pris") that look like customers but were not read. */
   /** The same article number is on two rows of the sheet: only the first is planned. */
   | { kind: "duplicate_product"; sheet: string; product: string }
+  /** "Inv. Jeeves" holds a count that differs from the stock carried over from the previous week: warning only, the carried stock is used. */
+  | { kind: "count_differs"; sheet: string; row: number; product: string; count: number; carried: number }
   /** A manual column mapping (columnMap) names a column this sheet does not have: warning only, the plan is still made. */
   | { kind: "column_map_unmatched"; sheet: string; field: ColumnMapField; value: string }
   | { kind: "columns_dropped"; sheet: string; after: string; columns: string[] };
@@ -62,6 +64,8 @@ export interface ProductWeek extends ProductRef {
   startStock: number;
   /** true if "Inv. Jeeves" holds a count for this product; false = blank, so stock carries over from the previous week. */
   startStockCounted: boolean;
+  /** The sheet row of the product (as shown in Excel). */
+  row?: number;
   days: Partial<Record<number, DayFigures>>; // key = weekday, 0 = Sunday ... 6 = Saturday
 }
 
@@ -303,7 +307,7 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
     // (the previous week's last Saldo + its Plan). So only a NON-ZERO value restarts the stock from a count; 0 (like blank) carries the stock over.
     const startStock = stockCol === -1 ? 0 : read(stockCol);
     const counted = stockCol !== -1 && norm(row[stockCol]) !== "" && startStock !== 0;
-    products.push({ id, name, startStock, startStockCounted: counted, days });
+    products.push({ id, name, startStock, startStockCounted: counted, row: rowNumber, days });
   });
   trustSaldoCells(products, saldoCells);
   return { products, problems };
@@ -352,7 +356,8 @@ export function weekEndStock(p: ProductWeek): number {
 
 /** Start stock of a week: the "Inv. Jeeves" count if there is one, otherwise carried over from the previous week. */
 export function startStockOf(p: ProductWeek, previous?: ProductWeek): number {
-  if (p.startStockCounted || !previous) return p.startStock;
+  // The stock is CARRIED from the previous week whenever there is one; "Inv. Jeeves" opens only the first week (nothing to carry from).
+  if (!previous) return p.startStock;
   return weekEndStock(previous);
 }
 
@@ -441,6 +446,8 @@ export function planForDateDetailed(
     lang: "en",
   });
   const byId = new Map(calc.items.map((i) => [i.id, i]));
+  // A count in "Inv. Jeeves" that differs from the stock carried over from last week is a warning (never blocking): the carried stock is used.
+  for (const i of calc.items) if (i.countCheck && problems.length < 500) problems.push({ kind: "count_differs", sheet: sheet.name, row: i.countCheck.row, product: i.name, count: i.countCheck.count, carried: i.countCheck.carried });
 
   const lines = LINES.map((line) => ({ line, items: [] as PlanItem[] }));
   const adjustmentsApplied: { adjustmentId: string; productId: string; label: string }[] = [];

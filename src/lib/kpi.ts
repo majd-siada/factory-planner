@@ -67,7 +67,7 @@ export function computeKpis(
     for (const p of parse(sheet.name, sheet.rows)) {
       if (seen.has(p.id)) continue; // first row of a duplicate article number
       seen.add(p.id);
-      let stock = p.startStockCounted ? p.startStock : (carried.get(p.id) ?? p.startStock);
+      let stock = carried.get(p.id) ?? p.startStock; // carried from the previous week; the count only opens the first week
       const line = (own(register, p.id)?.line ?? suggestLine(p.name) ?? null) as LineId | null;
       WEEK_ORDER.forEach((wd, k) => {
         const d = p.days[wd];

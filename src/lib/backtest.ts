@@ -122,7 +122,7 @@ function productsOf(weeks: { monday: string; products: ProductWeek[] }[], regist
       if (!prod) byId.set(p.id, (prod = { id: p.id, name: p.name, line: null, days: [], orders: new Map() }));
       prod.name = p.name || prod.name;
       const present = DAY_ORDER.filter((d) => p.days[d]);
-      const series = saldoSeries(present.map((d) => ({ orders: p.days[d]!.orders, plan: p.days[d]!.plan, saldo: p.days[d]!.saldo })), p.startStockCounted ? p.startStock : (carried.get(p.id) ?? p.startStock));
+      const series = saldoSeries(present.map((d) => ({ orders: p.days[d]!.orders, plan: p.days[d]!.plan, saldo: p.days[d]!.saldo })), carried.get(p.id) ?? p.startStock);
       series.forEach((s, k) => {
         const date = addDays(w.monday, (present[k] + 6) % 7);
         prod.days.push({ date, wd: present[k], orders: s.orders, plan: s.plan, start: s.start, saldo: s.saldo, end: s.end });

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { computeInventory } from "@/lib/inventory-model";
 import { deriveDefaults } from "@/lib/inventory";
 import { computeKpis } from "@/lib/kpi";
+import { buildPlanResponse } from "@/lib/plan-engine";
 import type { Cell } from "@/lib/planning";
 import { saldoSeries, unmetOrders } from "@/lib/saldo";
 import { DEFAULT_SETTINGS } from "@/lib/settings-types";
@@ -64,10 +65,28 @@ describe("opening stock and projection follow the planner's own Saldo", () => {
     const inv = computeInventory({ sheets: sheets2, date: "2026-12-21", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 1 }).items[0];
     expect(inv.onHand).toBe(90);
   });
-  it("a value above 0 is still a count (it restarts the stock)", () => {
+  it("a count that differs from the carried stock never overrides it: the carry is used and a count_differs warning is made", () => {
     const sheets2 = [week("651", 100, [0, 10]), week("652", 25, [0, 50])];
     const inv = computeInventory({ sheets: sheets2, date: "2026-12-21", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 1 }).items[0];
-    expect(inv.onHand).toBe(25);
+    expect(inv.onHand).toBe(90);
+    expect(inv.countCheck).toEqual({ count: 25, carried: 90, row: 2 });
+    const plan = buildPlanResponse({ sheets: sheets2, date: "2026-12-21", lang: "sv" });
+    expect(plan.problemsDetail).toContainEqual({ kind: "count_differs", sheet: "652", row: 2, product: "Hummus A", count: 25, carried: 90 });
+    expect(plan.problems.join(" ")).toContain("har inventering 25 men lager från förra veckan är 90");
+    expect(buildPlanResponse({ sheets: sheets2, date: "2026-12-21", lang: "en" }).problems.join(" ")).toContain("a count of 25 but the stock carried from last week is 90");
+  });
+  it("the first sheet in the file uses the count; a 0 filler is ignored silently; a product missing in the previous week starts from its count", () => {
+    const first = [week("652", 40, [0, 10])];
+    expect(computeInventory({ sheets: first, date: "2026-12-21", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 1 }).items[0].onHand).toBe(40);
+    const filler = buildPlanResponse({ sheets: [week("651", 100, [0, 10]), week("652", 0, [0, 50])], date: "2026-12-21", lang: "en" });
+    expect(filler.problemsDetail.filter((p) => p.kind === "count_differs")).toEqual([]);
+    const other: { name: string; rows: Cell[][] } = { name: "651", rows: [W, [9, "Other", 100, 0, 0, 10, 0, 0, 0, 0, 0, 0]] };
+    expect(computeInventory({ sheets: [other, week("652", 30, [0, 5])], date: "2026-12-21", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 1 }).items[0].onHand).toBe(30);
+  });
+  it("the carry crosses week 53 and 653 -> 701", () => {
+    const wk = (name: string, inv: Cell, orders: number) => week(name, inv, [0, orders]);
+    const items = computeInventory({ sheets: [wk("652", 100, 10), wk("653", 7, 20), wk("701", 0, 5)], date: "2027-01-04", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 1 }).items[0];
+    expect(items.onHand).toBe(100 - 10 - 20); // 701 starts from 653's end, not from the count 7 of 653
   });
   it("the projection is the saldo: Monday's Plan 500 does not cover Monday's own orders (-100), it reaches Tuesday", () => {
     const sheets3 = [week("652", 0, [500, 100], [0, 0], [0, 0])];

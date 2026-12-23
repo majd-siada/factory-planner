@@ -2,6 +2,7 @@
 // Pure type module, browser-safe. A learned value is a SUGGESTION (`source: "learned"`, shown as "assumed, confirm"); a value the user typed or
 // accepted has `source: "user"` and is NEVER overwritten by a later learning run.
 import type { Problem } from "./planning";
+import type { LearnedProductionType } from "./stock-build-types";
 import type { LineId } from "./settings-types";
 
 export type LearnSource = "user" | "learned";
@@ -32,7 +33,7 @@ export interface Learned<T> {
 }
 
 /** The product parameters that can be learned (and accepted). */
-export type LearnedProductField = "line" | "palletSize" | "reserve" | "safety" | "maxLevel";
+export type LearnedProductField = "line" | "palletSize" | "reserve" | "safety" | "maxLevel" | "buildDays" | "fridayTarget";
 /** The line capacity parameters that can be learned (and accepted). */
 export type LearnedLineField = "palletsPerShift" | "shiftsDefault";
 
@@ -60,6 +61,10 @@ export interface LearnedProduct {
   productionWeekdays: number[];
   /** Weeks in the window with any production of this product. */
   weeksWithProduction: number;
+  /** Stock building (optional: stores made before it load): make to stock / make to order, build days, Friday target. */
+  productionType?: LearnedProductionType;
+  buildDays?: Learned<number>;
+  fridayTarget?: Learned<number>;
 }
 
 export interface LearnedLine {

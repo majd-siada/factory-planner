@@ -223,9 +223,10 @@ describe("parseWeekSheet: last block (Saturday / Sunday)", () => {
     expect(products[0].days).toEqual({ 6: { plan: 0, orders: 5 }, 0: { plan: 0, orders: 15 } });
   });
 
-  it("tells a blank Inv. Jeeves apart from a counted 0", () => {
+  it("a blank AND a 0 in Inv. Jeeves are 'not counted' (0 is a filler in the real file: the stock carries over); a value above 0 is a count", () => {
     expect(parseWeekSheet("x", weekW(null, 1, 0, 0)).products[0]).toMatchObject({ startStock: 0, startStockCounted: false });
-    expect(parseWeekSheet("x", weekW(0, 1, 0, 0)).products[0]).toMatchObject({ startStock: 0, startStockCounted: true });
+    expect(parseWeekSheet("x", weekW(0, 1, 0, 0)).products[0]).toMatchObject({ startStock: 0, startStockCounted: false });
+    expect(parseWeekSheet("x", weekW(40, 1, 0, 0)).products[0]).toMatchObject({ startStock: 40, startStockCounted: true });
   });
 });
 

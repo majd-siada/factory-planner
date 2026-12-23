@@ -22,7 +22,7 @@ import {
   type UserValues,
 } from "./learn-types";
 import { buildStatsOf, medianOfNumbers, roundHalf, type BuildStats } from "./learn-build";
-import { DEFAULT_BUILD_DAYS, DEFAULT_FRIDAY_TARGET, type LearnedProductionType } from "./stock-build-types";
+import { type BacktestReport, type LearnedProductionType } from "./stock-build-types";
 import { isWeekSheet, parseWeekSheet, suggestLine, type Cell, type DayFigures, type Problem, type ProductWeek } from "./planning";
 import { kgFromSpec, own, resolveInfo, specFromName, type Register } from "./products";
 import { LINE_IDS, type AppSettings, type LineId } from "./settings-types";
@@ -456,6 +456,7 @@ export function mergeLearned(stored: LearnedStore | null | undefined, fresh: Lea
     products,
     lines,
     seasonality: fresh.seasonality,
+    ...(stored?.backtest ? { backtest: stored.backtest } : {}),
     weeksRead: fresh.weeksRead,
     firstWeek: fresh.firstWeek,
     lastWeek: fresh.lastWeek,
@@ -478,6 +479,30 @@ export function setUserValue(store: LearnedStore, key: AcceptKey, value: number)
   const set = <T extends number>(l: Learned<T>): Learned<T> => ({ value: value as T, source: "user", reliable: true, ...(l.evidence ? { evidence: l.evidence } : {}) });
   if (key.kind === "product") return { ...store, products: store.products.map((p) => (p.id === key.id ? { ...p, [key.field]: set(p[key.field] as Learned<number>) } : p)) };
   return { ...store, lines: store.lines.map((l) => (l.line === key.line ? { ...l, [key.field]: set(l[key.field] as Learned<number>) } : l)) };
+}
+
+/** Writes a backtest's calibration into the store as learned SUGGESTIONS (type, build days, Friday target per product) and keeps the report's numbers.
+ *  Values the user typed or accepted (source "user") are never touched; products the calibration did not tune keep what learning found. */
+export function applyCalibration(store: LearnedStore, report: BacktestReport, now: Date = new Date()): LearnedStore {
+  const byId = new Map(report.calibrated.map((c) => [c.productId, c]));
+  const { calibrated: _calibrated, ...numbers } = report;
+  void _calibrated;
+  return {
+    ...store,
+    backtest: { ...numbers, ranAt: now.toISOString() },
+    products: store.products.map((p) => {
+      const c = byId.get(p.id);
+      if (!c) return p;
+      const learned = <T,>(old: Learned<T> | undefined, value: T): Learned<T> => (old && old.source === "user" ? old : { ...(old ?? { reliable: true }), value, source: "learned", reliable: true, reason: undefined });
+      const type = p.productionType;
+      return {
+        ...p,
+        productionType: type && type.source === "user" ? type : { runs: 0, runsAtZeroStock: 0, shareZero: 0, basis: "share" as const, ...type, value: c.productionType, source: "learned" as const, reliable: true, reason: undefined },
+        buildDays: learned(p.buildDays, c.buildDays),
+        fridayTarget: learned(p.fridayTarget, c.fridayTarget),
+      };
+    }),
+  };
 }
 
 /** The user sets a product's production type (it then wins over the learned one and is never overwritten). */

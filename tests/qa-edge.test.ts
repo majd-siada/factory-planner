@@ -68,11 +68,11 @@ describe("parser: Saturday/Sunday and trailing columns", () => {
       expect(parseWeekSheet("652", sheet.rows).products[0].days[6]?.orders, name).toBe(10);
     }
   });
-  it("blank Inv. Jeeves is 'not counted', typed 0 is a count", () => {
+  it("blank and typed 0 Inv. Jeeves are 'not counted' (0 is a filler: the stock carries over)", () => {
     const a = parseWeekSheet("652", weekSheet("652", [{ ...prod[0], inv: null }]).rows).products[0];
     const b = parseWeekSheet("652", weekSheet("652", [{ ...prod[0], inv: 0 }]).rows).products[0];
     expect(a.startStockCounted).toBe(false);
-    expect(b.startStockCounted).toBe(true);
+    expect(b.startStockCounted).toBe(false);
   });
 });
 

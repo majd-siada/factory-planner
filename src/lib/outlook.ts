@@ -1,10 +1,10 @@
 // "Next week outlook" (pure, browser-safe): per line and product the expected demand of next week (confirmed orders + the 4-week same-weekday average
 // + manual adjustments) and the stock the plan would build, with the expected end-of-day stock per day. The weekly total is the figure to trust.
 import { sanitizeColumnMap } from "./column-map";
-import { addDays, isoWeek, weekdayOf } from "./dates";
+import { addDays, factoryNow, isoWeek, isValidDate, weekdayOf } from "./dates";
 import { learnedInputs } from "./learn";
 import { cartonCountsOf, computeInventory, paramsFromRegister } from "./inventory-model";
-import { cleanRegister, cleanSettings, SettingsInvalidError, type Sheet } from "./plan-engine";
+import { attempt, cleanRegister, cleanSettings, RequestError, SettingsInvalidError, type EngineResult, type Sheet } from "./plan-engine";
 import { LINE_IDS, type LineId } from "./settings-types";
 import { resolveInfo } from "./products";
 import { buildSettingsFrom } from "./stock-build";
@@ -14,8 +14,8 @@ export interface OutlookInput {
   sheets: Sheet[];
   settings?: unknown;
   register?: unknown;
-  /** The plan date (today / the day being planned): next week is the week after the one that holds it. */
-  date: string;
+  /** The plan date (the day being planned; default today): next week is the week after the one that holds it. */
+  date?: string;
   lang?: "en" | "sv";
   columnMap?: unknown;
 }
@@ -26,12 +26,14 @@ const NOTE = {
 };
 
 export function buildOutlook(input: OutlookInput): OutlookResponse {
-  const lang = input.lang ?? "en";
+  const lang = input.lang ?? "sv";
+  if (input.date !== undefined && !isValidDate(input.date)) throw new RequestError("invalid_date");
+  const today = input.date ?? factoryNow().date;
   const register = cleanRegister(input.register);
   const settings = cleanSettings(input.settings);
   const columns = sanitizeColumnMap(input.columnMap ?? undefined);
   if (columns.errors.length > 0) throw new SettingsInvalidError(columns.errors);
-  const thisMonday = addDays(input.date, -((weekdayOf(input.date) + 6) % 7));
+  const thisMonday = addDays(today, -((weekdayOf(today) + 6) % 7));
   const monday = addDays(thisMonday, 7);
   const week = { isoWeek: isoWeek(monday), monday };
   const { learnedParams, lineOf } = learnedInputs(settings.learned, register);
@@ -39,7 +41,7 @@ export function buildOutlook(input: OutlookInput): OutlookResponse {
   const lineFor = (id: string, name: string): LineId | null => (resolveInfo(register, id, name).line ?? null) as LineId | null;
   const inv = computeInventory({
     sheets: input.sheets,
-    date: input.date,
+    date: today,
     movements: [],
     params: paramsFromRegister(register),
     defaultCoverageDays: 1,
@@ -84,3 +86,6 @@ export function buildOutlook(input: OutlookInput): OutlookResponse {
   for (const l of lines.values()) l.products.sort((a, b) => b.weekDemand - a.weekDemand || (a.id < b.id ? -1 : 1));
   return { week, lines: [...lines.values()].filter((l) => l.products.length > 0), note: NOTE[lang], adjustmentsApplied: [...applied] };
 }
+
+/** buildOutlook without exceptions: { ok, value } or the HTTP-style refusal (same as tryPlanResponse). */
+export const tryOutlookResponse = (input: OutlookInput): EngineResult<OutlookResponse> => attempt(() => buildOutlook(input));

@@ -1,0 +1,282 @@
+// Backtest and calibration (pure, browser-safe): replay the history day by day with the workbook's day convention (saldo.ts) and compare what the engine
+// would produce with what the planner's Plan says. Two rules are compared: the existing coverage rule ("before") and the stock-build rule ("after").
+// The parameters of the stock-build rule (production type, build days, Friday target, produce trigger) are calibrated per product on the OLDER weeks and
+// judged on the most recent weeks the calibration never saw: both numbers are reported, so overfitting shows.
+import { addDays, weekdayOf } from "./dates";
+import type { DemandDay } from "./inventory";
+import { percentile, requirement } from "./inventory";
+import { DEFAULT_LEARN_SETTINGS } from "./learn-types";
+import { learnFromSheets, weekKeyOf, weekSheetsOf } from "./learn";
+import { parseWeekSheet, suggestLine, DEFAULT_LOOKAHEAD_DAYS, type Cell, type ProductWeek } from "./planning";
+import { own, type Register } from "./products";
+import { saldoSeries } from "./saldo";
+import type { LineId } from "./settings-types";
+import { demandFromHistory, requirementFor } from "./stock-build";
+import { DEFAULT_BUILD_DAYS, DEFAULT_FRIDAY_TARGET, type BacktestReport, type Metrics, type ProductionType } from "./stock-build-types";
+
+export interface BacktestOptions {
+  /** Most recent weeks kept out of the calibration and used to judge it (default 20). */
+  holdoutWeeks?: number;
+  /** Orders of the next days known on the day (confirmed): D+1 .. D+confirmedDays; further days use the same-weekday 4-week average (default 3). */
+  confirmedDays?: number;
+  register?: Register;
+  now?: Date;
+  /** Calibrate only products with at least this many production runs in the older weeks (default 4); the others keep the learned defaults. */
+  minRuns?: number;
+}
+
+interface PDay {
+  date: string;
+  wd: number;
+  orders: number;
+  plan: number;
+  /** Stock at the start of the day / after its orders / after its production, on the workbook's own trajectory. */
+  start: number;
+  saldo: number;
+  end: number;
+}
+interface Prod {
+  id: string;
+  name: string;
+  line: LineId | null;
+  days: PDay[];
+  orders: Map<string, number>;
+}
+
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const BUILD_GRID = [1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6];
+const FRIDAY_GRID = [0.5, 0.7, 0.9, 1.1, 1.3];
+const TRIGGER_GRID = [0, 0.5, 1]; // x one pallet (x 1 carton without a pallet size)
+
+// ---------- metrics ----------
+
+class Acc {
+  n = 0;
+  agree = 0;
+  plannerRuns = 0;
+  onePallet = 0;
+  pct20 = 0;
+  cartonsE = 0;
+  cartonsP = 0;
+  orderDays = 0;
+  shortE = 0;
+  shortP = 0;
+  excessBase = 0;
+  excessE = 0;
+  excessP = 0;
+  add(e: number, p: number, orders: number, batch: number) {
+    if (e <= 0 && p <= 0 && orders <= 0) return; // nothing happens that day
+    this.n++;
+    if (e > 0 === p > 0) this.agree++;
+    if (p > 0) {
+      this.plannerRuns++;
+      if (e > 0 && Math.abs(e - p) <= Math.max(1, batch)) this.onePallet++;
+      if (e > 0 && Math.abs(e - p) <= 0.2 * p) this.pct20++;
+    }
+    this.cartonsE += e;
+    this.cartonsP += p;
+  }
+  addStock(orders: number, saldoE: number, saldoP: number, endE: number, endP: number, max: number | null) {
+    if (orders > 0) {
+      this.orderDays++;
+      if (saldoE < 0) this.shortE++;
+      if (saldoP < 0) this.shortP++;
+    }
+    if (max !== null) {
+      this.excessBase++;
+      if (endE > max) this.excessE++;
+      if (endP > max) this.excessP++;
+    }
+  }
+  merge(o: Acc) {
+    for (const k of Object.keys(this) as (keyof Acc)[]) if (typeof this[k] === "number") (this as unknown as Record<string, number>)[k] += o[k] as number;
+  }
+  metrics(): Metrics {
+    const r = (a: number, b: number) => (b === 0 ? null : Math.round((a / b) * 1000) / 1000);
+    return {
+      produceAgreement: r(this.agree, this.n),
+      withinOnePallet: r(this.onePallet, this.plannerRuns),
+      within20pct: r(this.pct20, this.plannerRuns),
+      shortageRate: r(this.shortE, this.orderDays),
+      excessRate: r(this.excessE, this.excessBase),
+      plannerShortageRate: r(this.shortP, this.orderDays),
+      plannerExcessRate: r(this.excessP, this.excessBase),
+      cartonsEngine: Math.round(this.cartonsE),
+      cartonsPlanner: Math.round(this.cartonsP),
+      n: this.n,
+    };
+  }
+}
+
+// ---------- the history of one product ----------
+
+function productsOf(weeks: { monday: string; products: ProductWeek[] }[], register: Register): Prod[] {
+  const byId = new Map<string, Prod>();
+  const carried = new Map<string, number>();
+  for (const w of weeks) {
+    const seen = new Set<string>();
+    for (const p of w.products) {
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      let prod = byId.get(p.id);
+      if (!prod) byId.set(p.id, (prod = { id: p.id, name: p.name, line: null, days: [], orders: new Map() }));
+      prod.name = p.name || prod.name;
+      const present = DAY_ORDER.filter((d) => p.days[d]);
+      const series = saldoSeries(present.map((d) => ({ orders: p.days[d]!.orders, plan: p.days[d]!.plan })), p.startStockCounted ? p.startStock : (carried.get(p.id) ?? p.startStock));
+      series.forEach((s, k) => {
+        const date = addDays(w.monday, (present[k] + 6) % 7);
+        prod.days.push({ date, wd: present[k], orders: s.orders, plan: s.plan, start: s.start, saldo: s.saldo, end: s.end });
+        prod.orders.set(date, s.orders);
+      });
+      if (series.length > 0) carried.set(p.id, series[series.length - 1].end);
+    }
+  }
+  for (const prod of byId.values()) {
+    const saved = own(register, prod.id);
+    prod.line = (saved?.line ?? suggestLine(prod.name) ?? null) as LineId | null;
+  }
+  return [...byId.values()];
+}
+
+const demandOn = (prod: Prod, day: PDay, confirmed: number): DemandDay[] => demandFromHistory(prod.orders, day.date, day.orders, confirmed);
+
+// ---------- the rules ----------
+
+interface Params {
+  type: ProductionType;
+  buildDays: number;
+  fridayTarget: number;
+  /** x one pallet */
+  trigger: number;
+}
+interface Static {
+  batch: number;
+  reserve: number;
+  maxLevel: number | null;
+}
+
+const build = (p: Params, s: Static, day: PDay, saldo: number, demand: DemandDay[]) =>
+  requirementFor({ date: day.date, type: p.type, saldo, demand, buildDays: p.buildDays, fridayTarget: p.fridayTarget, safety: 0, reserve: s.reserve, batchSize: s.batch, capacity: null, minNeed: p.trigger * Math.max(1, s.batch) }).production;
+
+const legacy = (s: Static, start: number, demand: DemandDay[]) => {
+  const coverage = DEFAULT_LOOKAHEAD_DAYS + 1;
+  const forecast = Math.ceil(demand.slice(0, coverage).reduce((t, d) => t + d.orders, 0));
+  return requirement({ onHand: start, reserve: s.reserve, forecast, safety: 0, batchSize: s.batch }).production;
+};
+
+type Rule = (day: PDay, state: { start: number }, demand: DemandDay[]) => number;
+
+/** Replays a rule over the days: `actual` = on the workbook's own stock trajectory (compares the day's decision); the engine's own stock is simulated separately for the shortage / excess rates. */
+function replay(days: { day: PDay; demand: DemandDay[] }[], rule: Rule, s: Static, acc: Acc): void {
+  let sim = days.length > 0 ? days[0].day.start : 0;
+  for (const { day, demand } of days) {
+    // the decision on the workbook's own stock (for the agreement with the planner's Plan)
+    const e = rule(day, { start: day.start }, demand);
+    acc.add(e, day.plan, day.orders, s.batch);
+    // the engine's own stock trajectory (production available from the next day)
+    const eSim = rule(day, { start: sim }, demand);
+    const saldoSim = sim - day.orders;
+    acc.addStock(day.orders, saldoSim, day.saldo, saldoSim + eSim, day.end, s.maxLevel);
+    sim = saldoSim + eSim;
+  }
+}
+
+const cost = (days: { day: PDay; demand: DemandDay[] }[], rule: Rule, s: Static) => {
+  const scale = Math.max(1, s.batch, days.reduce((t, d) => t + d.day.plan, 0) / Math.max(1, days.filter((d) => d.day.plan > 0).length));
+  let c = 0;
+  for (const { day, demand } of days) {
+    const e = rule(day, { start: day.start }, demand);
+    if (e <= 0 && day.plan <= 0) continue;
+    c += (e > 0 !== day.plan > 0 ? 1 : 0) + Math.abs(e - day.plan) / scale;
+  }
+  return c;
+};
+
+/** Coordinate search per product: build days, Friday target and trigger for make to stock, the trigger for make to order, then the better of the two types.
+ *  A change must beat the incumbent (the learned defaults) by at least 3 % of its cost on the older weeks, so noise is not fitted. */
+function calibrate(days: { day: PDay; demand: DemandDay[] }[], s: Static, base: Params): Params {
+  const rule = (p: Params): Rule => (day, st, demand) => build(p, s, { ...day, start: st.start }, st.start - day.orders, demand);
+  const costOf = (p: Params) => cost(days, rule(p), s);
+  const improve = (incumbent: Params, cands: Params[]): Params => {
+    const inc = costOf(incumbent);
+    const top = cands.map((p) => ({ p, c: costOf(p) })).sort((a, b) => a.c - b.c)[0];
+    return top && top.c < inc * 0.97 ? top.p : incumbent;
+  };
+  const tune = (start: Params): Params => {
+    let p = improve(start, BUILD_GRID.map((buildDays) => ({ ...start, buildDays })));
+    if (start.type === "stock") {
+      p = improve(p, FRIDAY_GRID.map((fridayTarget) => ({ ...p, fridayTarget })));
+    }
+    return improve(p, TRIGGER_GRID.map((trigger) => ({ ...p, trigger })));
+  };
+  const asStock = tune({ ...base, type: "stock" });
+  const asOrder = improve({ ...base, type: "order" }, TRIGGER_GRID.map((trigger) => ({ ...base, type: "order" as const, trigger })));
+  const incumbent = base.type === "order" ? asOrder : asStock;
+  const other = base.type === "order" ? asStock : asOrder;
+  return costOf(other) < costOf(incumbent) * 0.97 ? other : incumbent;
+}
+
+// ---------- the report ----------
+
+export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: BacktestOptions = {}): BacktestReport {
+  const register = opts.register ?? {};
+  const now = opts.now ?? new Date();
+  const confirmed = opts.confirmedDays ?? 3;
+  const minRuns = opts.minRuns ?? 4;
+  const all = weekSheetsOf(sheets, now);
+  const parsed = all.map(({ sheet, monday }) => ({ monday, products: parseWeekSheet(sheet.name, sheet.rows).products }));
+  const holdout = Math.min(opts.holdoutWeeks ?? 20, Math.max(1, Math.floor(parsed.length / 3)));
+  const split = parsed.length - holdout;
+  const holdFrom = parsed[split]?.monday ?? "9999-12-31";
+  const trainSheets = all.slice(0, split).map((w) => w.sheet);
+  // the defaults learned from the OLDER weeks only (no look at the hold-out)
+  const learned = new Map(learnFromSheets(trainSheets, register, undefined, DEFAULT_LEARN_SETTINGS, now).products.map((p) => [p.id, p]));
+
+  const before = { train: new Acc(), hold: new Acc() };
+  const after = { train: new Acc(), hold: new Acc() };
+  const defaults = { train: new Acc(), hold: new Acc() };
+  const byType = { stock: new Acc(), order: new Acc() };
+  const byLine = new Map<LineId, Acc>();
+  const calibrated: BacktestReport["calibrated"] = [];
+
+  for (const prod of productsOf(parsed, register)) {
+    const l = learned.get(prod.id);
+    const saved = own(register, prod.id);
+    const batch = saved?.cartonCount ?? (l?.palletSize.value && l.palletSize.reliable ? l.palletSize.value : 1);
+    const trainDays = prod.days.filter((d) => d.date < holdFrom && d.wd >= 1 && d.wd <= 5).map((day) => ({ day, demand: demandOn(prod, day, confirmed) }));
+    const holdDays = prod.days.filter((d) => d.date >= holdFrom && d.wd >= 1 && d.wd <= 5).map((day) => ({ day, demand: demandOn(prod, day, confirmed) }));
+    if (holdDays.length === 0) continue;
+    const ends = prod.days.filter((d) => d.date < holdFrom && d.end > 0).map((d) => d.end);
+    const p75 = percentile(ends, 0.75);
+    const s: Static = { batch, reserve: saved?.reserve ?? 0, maxLevel: p75 === null ? null : 2 * p75 };
+    const base: Params = { type: l?.productionType?.value ?? "stock", buildDays: l?.buildDays?.value ?? DEFAULT_BUILD_DAYS, fridayTarget: l?.fridayTarget?.value ?? DEFAULT_FRIDAY_TARGET, trigger: 0 };
+    const runs = trainDays.filter((d) => d.day.plan > 0).length;
+    const tuned = runs >= minRuns ? calibrate(trainDays, s, base) : base;
+    const ruleOf = (p: Params): Rule => (day, st, demand) => build(p, s, { ...day, start: st.start }, st.start - day.orders, demand);
+    const legacyRule: Rule = (_day, st, demand) => legacy(s, st.start, demand);
+    replay(trainDays, legacyRule, s, before.train);
+    replay(holdDays, legacyRule, s, before.hold);
+    replay(trainDays, ruleOf(tuned), s, after.train);
+    replay(holdDays, ruleOf(tuned), s, after.hold);
+    replay(trainDays, ruleOf(base), s, defaults.train);
+    replay(holdDays, ruleOf(base), s, defaults.hold);
+    const typeAcc = byType[tuned.type];
+    replay(holdDays, ruleOf(tuned), s, typeAcc);
+    if (prod.line) replay(holdDays, ruleOf(tuned), s, byLine.get(prod.line) ?? byLine.set(prod.line, new Acc()).get(prod.line)!);
+    calibrated.push({ productId: prod.id, productionType: tuned.type, buildDays: tuned.buildDays, fridayTarget: tuned.fridayTarget, minNeed: tuned.trigger * Math.max(1, batch) });
+  }
+  const week = (i: number) => (parsed[i] ? weekKeyOf(parsed[i].monday) : "");
+  return {
+    train: { fromWeek: week(0), toWeek: week(split - 1) },
+    holdout: { fromWeek: week(split), toWeek: week(parsed.length - 1) },
+    before: before.hold.metrics(),
+    after: after.hold.metrics(),
+    trainBefore: before.train.metrics(),
+    trainAfter: after.train.metrics(),
+    defaults: defaults.hold.metrics(),
+    trainDefaults: defaults.train.metrics(),
+    byType: { stock: byType.stock.metrics(), order: byType.order.metrics() },
+    byLine: Object.fromEntries([...byLine.entries()].sort(([a], [b]) => a - b).map(([line, acc]) => [line, acc.metrics()])),
+    calibrated,
+  };
+}

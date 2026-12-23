@@ -1,6 +1,6 @@
 // Validation of AppSettings.learned (the stored learning result in the browser's settings / JSON import): shape, types and bounds.
 // Pure and browser-safe. Anything invalid is reported with a path and a code; nothing is trusted.
-import type { LearnedProductionType } from "./stock-build-types";
+import type { LearnedProductionType, Metrics } from "./stock-build-types";
 import { DEFAULT_LEARN_SETTINGS, MAX_LEARNED_PRODUCTS, type Learned, type LearnedLine, type LearnedProduct, type LearnedStore, type LearnEvidence, type LearnReason } from "./learn-types";
 import { LINE_IDS, type LineId, type SettingsError, type SettingsErrorCode } from "./settings-types";
 
@@ -8,6 +8,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const own = (o: Record<string, unknown>, k: string) => (Object.hasOwn(o, k) ? o[k] : undefined);
 const WEEK_KEY = /^(\d{4}-W\d{2})?$/;
 const ID = /^[\w.-]{1,30}$/;
+const emptyMetrics = (): Metrics => ({ produceAgreement: null, withinOnePallet: null, within20pct: null, shortageRate: null, excessRate: null, plannerShortageRate: null, plannerExcessRate: null, cartonsEngine: 0, cartonsPlanner: 0, n: 0 });
 const REASONS: LearnReason[] = ["too_few_events", "too_few_weeks", "no_data", "no_pattern", "inactive"];
 const MAX_VALUE = 1_000_000_000;
 
@@ -212,6 +213,44 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
   const learnedAt = own(input, "learnedAt");
   if (typeof learnedAt !== "string" || Number.isNaN(Date.parse(learnedAt))) err("learnedAt", "invalid");
   if (own(input, "version") !== 1) err("version", "invalid");
+  // the last backtest (optional)
+  let backtest: LearnedStore["backtest"];
+  const btIn = own(input, "backtest");
+  if (btIn !== undefined && btIn !== null) {
+    if (!isObj(btIn)) err("backtest", "invalid");
+    else {
+      const metrics = (raw: unknown, path: string): Metrics => {
+        const m: Record<string, number | null> = {};
+        if (!isObj(raw)) return err(path, "invalid"), emptyMetrics();
+        for (const k of ["produceAgreement", "withinOnePallet", "within20pct", "shortageRate", "excessRate", "plannerShortageRate", "plannerExcessRate"]) {
+          const v = own(raw, k);
+          m[k] = v === null || v === undefined ? null : (num(v, `${path}.${k}`, 1) ?? null);
+        }
+        return { ...(m as unknown as Metrics), cartonsEngine: num(own(raw, "cartonsEngine"), `${path}.cartonsEngine`) ?? 0, cartonsPlanner: num(own(raw, "cartonsPlanner"), `${path}.cartonsPlanner`) ?? 0, n: num(own(raw, "n"), `${path}.n`) ?? 0 };
+      };
+      const range = (raw: unknown, path: string) => (isObj(raw) ? { fromWeek: week(own(raw, "fromWeek"), `${path}.fromWeek`), toWeek: week(own(raw, "toWeek"), `${path}.toWeek`) } : (err(path, "invalid"), { fromWeek: "", toWeek: "" }));
+      const byType = own(btIn, "byType");
+      const byLineIn = own(btIn, "byLine");
+      const byLine: Partial<Record<LineId, Metrics>> = {};
+      if (isObj(byLineIn)) for (const k of Object.keys(byLineIn)) (LINE_IDS.includes(Number(k) as LineId) ? (byLine[Number(k) as LineId] = metrics(byLineIn[k], `backtest.byLine.${k}`)) : err(`backtest.byLine.${k}`, "invalid"));
+      else if (byLineIn !== undefined) err("backtest.byLine", "invalid");
+      const ranAt = own(btIn, "ranAt");
+      if (typeof ranAt !== "string" || Number.isNaN(Date.parse(ranAt))) err("backtest.ranAt", "invalid");
+      backtest = {
+        train: range(own(btIn, "train"), "backtest.train"),
+        holdout: range(own(btIn, "holdout"), "backtest.holdout"),
+        before: metrics(own(btIn, "before"), "backtest.before"),
+        after: metrics(own(btIn, "after"), "backtest.after"),
+        trainBefore: metrics(own(btIn, "trainBefore"), "backtest.trainBefore"),
+        trainAfter: metrics(own(btIn, "trainAfter"), "backtest.trainAfter"),
+        defaults: metrics(own(btIn, "defaults"), "backtest.defaults"),
+        trainDefaults: metrics(own(btIn, "trainDefaults"), "backtest.trainDefaults"),
+        byType: isObj(byType) ? { stock: metrics(own(byType, "stock"), "backtest.byType.stock"), order: metrics(own(byType, "order"), "backtest.byType.order") } : (err("backtest.byType", "invalid"), { stock: emptyMetrics(), order: emptyMetrics() }),
+        byLine,
+        ranAt: typeof ranAt === "string" ? ranAt : "",
+      };
+    }
+  }
   const result: LearnedStore = {
     version: 1,
     learnedAt: typeof learnedAt === "string" ? learnedAt : "",
@@ -222,6 +261,7 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
     weeksRead: num(own(input, "weeksRead"), "weeksRead", 1000) ?? 0,
     firstWeek: week(own(input, "firstWeek"), "firstWeek"),
     lastWeek: week(own(input, "lastWeek"), "lastWeek"),
+    ...(backtest ? { backtest } : {}),
   };
   return { learned: errors.length === 0 ? result : undefined, errors };
 }

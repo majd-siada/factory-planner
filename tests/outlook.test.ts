@@ -50,3 +50,15 @@ describe("next week outlook", () => {
     expect(p.days.filter((d) => d.date > "2026-12-29").every((d) => d.production === 0)).toBe(true);
   });
 });
+
+describe("tryOutlookResponse", () => {
+  it("returns { ok, value } or the refusals like the other engine calls; date defaults to today", async () => {
+    const { tryOutlookResponse } = await import("@/lib/outlook");
+    const ok = tryOutlookResponse({ sheets, date: "2026-12-21", register, settings: DEFAULT_SETTINGS, lang: "en" });
+    expect(ok.ok).toBe(true);
+    expect(tryOutlookResponse({ sheets, date: "nope", lang: "en" })).toEqual({ ok: false, status: 400, error: "invalid_date" });
+    const bad = tryOutlookResponse({ sheets, date: "2026-12-21", settings: { finalQuantities: [{ date: "2026-12-21", productId: "1", quantity: -1 }] } });
+    expect(bad).toMatchObject({ ok: false, status: 422 });
+    expect(tryOutlookResponse({ sheets }).ok).toBe(true); // today
+  });
+});

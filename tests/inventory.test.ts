@@ -85,7 +85,7 @@ describe("projection", () => {
   it("start and end of day stock, with and without planned production", () => {
     expect(projectStartStock(100, demand)).toEqual([100, 60, 20, -20]);
     expect(projectEndStock(100, demand)).toEqual([60, 20, -20, -60]);
-    expect(projectEndStock(100, demand, [0, 100, 0, 0])).toEqual([60, 120, 80, 40]);
+    expect(projectEndStock(100, demand, [0, 100, 0, 0])).toEqual([60, 20, 80, 40]); // the 100 made on day 2 reaches day 3: day 2 ends at 20 (the day convention), day 3 at 80
   });
   it("finds the first shortage and excess", () => {
     expect(firstShortageDate(dates, projectEndStock(100, demand))).toBe("2026-12-23");

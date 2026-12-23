@@ -25,6 +25,8 @@ export interface BuildInput {
   reserve: number;
   batchSize: number;
   capacity: number | null;
+  /** Produce trigger (calibration): a need below this many cartons is not produced (the planner does not start a run for a small gap). Default 0. */
+  minNeed?: number;
 }
 
 export interface BuildResult extends BuildExplanation {
@@ -34,6 +36,28 @@ export interface BuildResult extends BuildExplanation {
   production: number;
   pallets: number;
   capped: boolean;
+}
+
+/** The demand the engine sees on day `date` when only the past is known: today's orders, the next `confirmed` days from the file, the rest the average of the same weekday over the 4 weeks up to that day (estimated). Used by the backtest and the KPI plan match. */
+export function demandFromHistory(orders: Map<string, number>, date: string, todayOrders: number, confirmed = 3, length = BUILD_LOOKAHEAD_DAYS + 2): DemandDay[] {
+  const out: DemandDay[] = [{ date, orders: todayOrders, source: "confirmed" }];
+  for (let i = 1; i < length; i++) {
+    const d = addDays(date, i);
+    const known = orders.get(d);
+    if (i <= confirmed && known !== undefined) {
+      out.push({ date: d, orders: known, source: "confirmed" });
+      continue;
+    }
+    const k0 = Math.max(1, Math.ceil(i / 7));
+    let sum = 0;
+    let count = 0;
+    for (let j = 0; j < 4; j++) {
+      const v = orders.get(addDays(d, -7 * (k0 + j)));
+      if (v !== undefined) (sum += v), count++;
+    }
+    out.push({ date: d, orders: count === 0 ? 0 : sum / count, source: "history" });
+  }
+  return out;
 }
 
 const source = (d: DemandDay): "confirmed" | "estimated" => (d.source === "confirmed" ? "confirmed" : "estimated");
@@ -89,7 +113,7 @@ export function requirementFor(input: BuildInput): BuildResult {
 
   // Make to order with no confirmed order ahead: nothing is suggested (a negative saldo from today's orders is not a reason to build)
   const needed = type === "order" && orderDays.length === 0 ? 0 : Math.max(0, Math.ceil(target - saldo));
-  const rounded = roundToBatch(needed, batchSize);
+  const rounded = needed > 0 && needed < (input.minNeed ?? 0) ? 0 : roundToBatch(needed, batchSize);
   const production = capByCapacity(rounded, input.capacity, batchSize);
   const sum = (src: "confirmed" | "estimated") => orderDays.filter((d) => d.source === src).reduce((s, d) => s + d.quantity, 0);
   return {

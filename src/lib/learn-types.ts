@@ -2,7 +2,7 @@
 // Pure type module, browser-safe. A learned value is a SUGGESTION (`source: "learned"`, shown as "assumed, confirm"); a value the user typed or
 // accepted has `source: "user"` and is NEVER overwritten by a later learning run.
 import type { Problem } from "./planning";
-import type { LearnedProductionType } from "./stock-build-types";
+import type { BacktestReport, LearnedProductionType } from "./stock-build-types";
 import type { LineId } from "./settings-types";
 
 export type LearnSource = "user" | "learned";
@@ -140,7 +140,12 @@ export interface LearnedStore {
   weeksRead: number;
   firstWeek: string;
   lastWeek: string;
+  /** The last backtest (older weeks calibrated, the most recent weeks judged; see backtest.ts), without the per-product list. Optional: stores made before it load. */
+  backtest?: StoredBacktest;
 }
+
+/** A backtest report as it is kept with the settings: the numbers, not the per-product calibration (that is written into the learned values by `applyCalibration`). */
+export type StoredBacktest = Omit<BacktestReport, "calibrated"> & { ranAt: string };
 
 /** Values the user typed in the register / capacity table (they win over anything learned; `mergeLearned` marks them `source: "user"`). */
 export interface UserValues {

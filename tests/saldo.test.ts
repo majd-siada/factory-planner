@@ -50,3 +50,34 @@ describe("the workbook readers follow the convention", () => {
     expect(deriveDefaults(weeks, 1).maxLevel).toBe(950); // end stocks after production [500, 400]: P75 = 475, x 2
   });
 });
+
+describe("opening stock and projection follow the planner's own Saldo", () => {
+  const W: Cell[] = ["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1", "Ordersum.", "Plan TIS", "K2", "Ordersum.", "Plan ONS", "K3"];
+  const week = (name: string, inv: Cell, mon: [number, number], tue: [number, number] = [0, 0], wed: [number, number] = [0, 0]) => ({
+    name,
+    rows: [W, [1, "Hummus A", inv, 0, mon[0], mon[1], 0, tue[0], tue[1], 0, wed[0], wed[1]]] as Cell[][],
+  });
+  it("a 0 in Inv. Jeeves is a filler, not a count: week 651 ends with 90, week 652 starts with 90 (no false shortage)", () => {
+    const sheets2 = [week("651", 100, [0, 10]), week("652", 0, [0, 50])]; // 651: 100 - 10 = 90 on Monday; 652 Monday orders 50
+    const k = computeKpis(sheets2, { "1": { line: 1 } }, DEFAULT_SETTINGS, { fromDate: "2026-12-21", toDate: "2026-12-21" });
+    expect(k.shortages.count).toBe(0);
+    const inv = computeInventory({ sheets: sheets2, date: "2026-12-21", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 1 }).items[0];
+    expect(inv.onHand).toBe(90);
+  });
+  it("a value above 0 is still a count (it restarts the stock)", () => {
+    const sheets2 = [week("651", 100, [0, 10]), week("652", 25, [0, 50])];
+    const inv = computeInventory({ sheets: sheets2, date: "2026-12-21", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 1 }).items[0];
+    expect(inv.onHand).toBe(25);
+  });
+  it("the projection is the saldo: Monday's Plan 500 does not cover Monday's own orders (-100), it reaches Tuesday", () => {
+    const sheets3 = [week("652", 0, [500, 100], [0, 0], [0, 0])];
+    const item = computeInventory({ sheets: sheets3, date: "2026-12-21", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 3 }).items[0];
+    expect(item.series.withPlan).toEqual([-100, 400, 400]);
+    expect(item.series.stock).toEqual([-100, -100, -100]); // if nothing is made
+  });
+  it("a Tuesday Plan reaches Wednesday", () => {
+    const sheets3 = [week("652", 0, [0, 100], [500, 0], [0, 0])];
+    const item = computeInventory({ sheets: sheets3, date: "2026-12-21", movements: [], params: {}, defaultCoverageDays: 1, horizonDays: 3 }).items[0];
+    expect(item.series.withPlan).toEqual([-100, -100, 400]);
+  });
+});

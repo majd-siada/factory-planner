@@ -286,8 +286,11 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
     for (const b of blocks) {
       days[b.day] = { plan: read(b.planCol), orders: b.customerCols.reduce((s, c) => s + read(c), 0) };
     }
-    const counted = stockCol !== -1 && norm(row[stockCol]) !== "";
-    products.push({ id, name, startStock: stockCol === -1 ? 0 : read(stockCol), startStockCounted: counted, days });
+    // A 0 in "Inv. Jeeves" is a filler, not a count: in the real file 92 % of the Monday cells with a value are 0 while the sheet's own Saldo follows the carried stock
+    // (the previous week's last Saldo + its Plan). So only a NON-ZERO value restarts the stock from a count; 0 (like blank) carries the stock over.
+    const startStock = stockCol === -1 ? 0 : read(stockCol);
+    const counted = stockCol !== -1 && norm(row[stockCol]) !== "" && startStock !== 0;
+    products.push({ id, name, startStock, startStockCounted: counted, days });
   });
   return { products, problems };
 }

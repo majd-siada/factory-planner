@@ -270,7 +270,7 @@ export interface ParamValue {
   /** true = not set by anyone, the value is a data-derived default: show "assumed, confirm". */
   assumed: boolean;
   /** Where the value comes from: an explicit setting, the register (cartons per pallet), or a data-derived default. */
-  source?: "setting" | "register" | "default";
+  source?: "setting" | "register" | "learned" | "default";
 }
 export type ResolvedParams = Record<ParamKey, ParamValue>;
 
@@ -344,6 +344,11 @@ function historyDays(weeks: ProductWeek[]): { end: number; plan: number; orders:
  *  - leadTime 0, capacity unset, coverage = `coverageDays`
  */
 export function deriveDefaults(history: ProductWeek[], coverageDays: number): ProductParams {
+  return deriveStats(history, coverageDays).params;
+}
+
+/** deriveDefaults plus the observations behind each value (how many production quantities, stock/orders ratios and stock days it saw). */
+export function deriveStats(history: ProductWeek[], coverageDays: number): { params: ProductParams; made: number[]; ratios: number[]; positiveEnds: number[] } {
   const days = historyDays(history);
   const made = days.map((d) => d.plan).filter((q) => q > 0 && Number.isInteger(q));
   const batch = made.length >= 3 ? palletSize(made) : 1;
@@ -357,14 +362,19 @@ export function deriveDefaults(history: ProductWeek[], coverageDays: number): Pr
   const positive = days.map((d) => d.end).filter((s) => s > 0);
   const p75 = percentile(positive, 0.75);
   return {
-    safety,
-    minLevel: safety,
-    maxLevel: p75 === null ? null : Math.ceil(2 * p75),
-    batchSize: batch > 1 ? batch : 1,
-    leadTimeDays: 0,
-    capacity: null,
-    coverageDays,
-    reserve: 0,
+    params: {
+      safety,
+      minLevel: safety,
+      maxLevel: p75 === null ? null : Math.ceil(2 * p75),
+      batchSize: batch > 1 ? batch : 1,
+      leadTimeDays: 0,
+      capacity: null,
+      coverageDays,
+      reserve: 0,
+    },
+    made,
+    ratios,
+    positiveEnds: positive,
   };
 }
 

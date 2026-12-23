@@ -105,14 +105,14 @@ describe("browser-safe import graph", () => {
     walk(path.join(root, entry));
     return seen;
   };
-  it.each(["plan-engine.ts", "pdf.ts"])("%s reaches no node:*, fs, database, scheduler or next/* module", (entry) => {
+  it.each(["plan-engine.ts", "pdf.ts", "learn.ts", "learn-validation.ts"])("%s reaches no node:*, fs, database, scheduler or next/* module", (entry) => {
     const graph = reachable(entry);
     expect([...graph.keys()].map((f) => path.basename(f))).not.toEqual(expect.arrayContaining(["db.ts"]));
     expect([...graph.keys()].map((f) => path.basename(f))).not.toEqual(expect.arrayContaining(["scheduler.ts"]));
     expect([...graph.keys()].map((f) => path.basename(f))).not.toEqual(expect.arrayContaining(["order-source.ts"]));
     const offenders = [...graph.entries()].filter(([, bad]) => bad.length > 0).map(([f, bad]) => `${path.basename(f)}: ${bad.join(", ")}`);
     expect(offenders).toEqual([]);
-    expect(graph.size).toBeGreaterThan(10); // the walk really followed the imports
+    expect(graph.size).toBeGreaterThan(entry === "learn-validation.ts" ? 1 : 10); // the walk really followed the imports
   });
 });
 
@@ -129,7 +129,7 @@ describe("result-style wrappers (no exceptions)", () => {
 });
 
 describe("trailing block headers", () => {
-  it.each(["Order", "Order total", "Order totalt", "Total order", "Totalt", "Ordersumma"])("'%s' after the customers is not a dropped customer column", (h) => {
+  it.each(["Antal", "antal", "Order", "Order total", "Order totalt", "Total order", "Totalt", "Ordersumma"])("'%s' after the customers is not a dropped customer column", (h) => {
     const rows = [["Artikelnr", "Artikel", "Inv. Jeeves", "Ordersum.", "Plan MÅN", "K1", "Order", h, "Pris", "Summa"], [1, "Hummus A", 0, 0, 0, 5, 5, 5, 12, 60]] as Cell[][];
     const out = buildPlanResponse({ sheets: [{ name: "652", rows }], date: "2026-12-21", lang: "en" });
     expect(out.problemsDetail.filter((p) => p.kind === "columns_dropped")).toEqual([]);

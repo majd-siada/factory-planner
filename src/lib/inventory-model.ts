@@ -15,6 +15,9 @@ import { findWeekSheet, parseWeekSheet, startStockOf, type Cell, type ProductWee
 
 export type ItemStatus = "ok" | "reorder" | "shortage" | "excess";
 
+/** Parameters learned from the history (assumed, confirm) by article number; accepted ones have assumed false. Precedence per parameter: explicit setting > register (cartons per pallet) > accepted > learned > data-derived default. */
+export type LearnedParams = Record<string, Partial<Record<"batchSize" | "safety" | "maxLevel", { value: number; assumed: boolean }>>>;
+
 export interface InventoryItem {
   id: string;
   name: string;
@@ -83,6 +86,8 @@ export interface InventoryInput {
   adjustments?: Adjustment[];
   /** The register's cartons per pallet by article number. Production is rounded UP to whole pallets of this size. */
   cartonCounts?: Record<string, number>;
+  /** Learned / accepted values from the history (see LearnedParams). */
+  learnedParams?: LearnedParams;
   historyWeeks?: number;
   /** Past weeks averaged to estimate days that are not filled in yet. */
   averageWeeks?: number;
@@ -195,6 +200,14 @@ export function computeInventory(input: InventoryInput): InventoryResult {
     // cartonCount the data-derived batch size stays (flagged assumed).
     const pallet = input.cartonCounts?.[id];
     if (saved.batchSize === null && pallet !== undefined && Number.isInteger(pallet) && pallet > 0) params.batchSize = { value: pallet, assumed: false, source: "register" };
+    // Learned from the history: below an explicit setting and the register, above the data-derived default (flagged assumed unless accepted).
+    const learnedFor = input.learnedParams?.[id];
+    if (learnedFor) {
+      for (const [k, l] of Object.entries(learnedFor) as ["batchSize" | "safety" | "maxLevel", { value: number; assumed: boolean }][]) {
+        const registerPallet = k === "batchSize" && params.batchSize.source === "register";
+        if (saved[k] === null && !registerPallet) params[k] = { value: l.value, assumed: l.assumed, source: l.assumed ? "learned" : "setting" };
+      }
+    }
     const coverage = Math.max(1, params.coverageDays.value ?? input.defaultCoverageDays);
     const safety = params.safety.value ?? 0;
     const batchSize = params.batchSize.value ?? 1;

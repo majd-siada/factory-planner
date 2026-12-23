@@ -97,3 +97,11 @@ export function defaultPlanDate(today: string): string {
 export function todayStockholm(now: Date = new Date()): string {
   return factoryNow(now).date;
 }
+
+/** The Monday of ISO week `week` of ISO year `year` ("2026", 53 -> "2026-12-28"); null when that year has no such week (52-week years have no week 53). */
+export function mondayOfIsoWeek(year: number, week: number): string | null {
+  if (!Number.isInteger(year) || !Number.isInteger(week) || week < 1 || week > 53) return null;
+  const jan4 = `${String(year).padStart(4, "0")}-01-04`; // always in ISO week 1
+  const monday = addDays(jan4, -((weekdayOf(jan4) + 6) % 7) + 7 * (week - 1));
+  return isoWeekYear(monday) === year && isoWeek(monday) === week ? monday : null;
+}

@@ -84,6 +84,7 @@ export function DataGrid({ columns, rows, errors, onChange, onCommit, caption, s
                     <input
                       data-r={r}
                       data-c={c}
+                      data-col={col.key}
                       aria-label={label}
                       readOnly={col.readOnly}
                       aria-invalid={err ? true : undefined}

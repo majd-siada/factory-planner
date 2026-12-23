@@ -6,6 +6,7 @@ import { sanitizeColumnMap } from "./column-map";
 import { defaultPlanDate, factoryNow, isValidDate } from "./dates";
 import type { Lang } from "./i18n";
 import { cartonCountsOf, paramsFromRegister } from "./inventory-model";
+import { learnedInputs } from "./learn";
 import { computeKpis } from "./kpi";
 import { parseKpiQuery } from "./kpi-request";
 import { planResponseBody } from "./plan-response";
@@ -100,7 +101,13 @@ export function computePlanRun(input: PlanEngineInput): PlanRun {
   if (columns.errors.length > 0) throw new SettingsInvalidError(columns.errors);
   const basis: QuantityBasis = input.basis === "orders" ? "orders" : "suggestion";
   const groupOverrides: GroupOverrides = { ...(pick(input.groupOverride1) ? { 1: pick(input.groupOverride1) } : {}), ...(pick(input.groupOverride2) ? { 2: pick(input.groupOverride2) } : {}) };
-  const result = planWithRegister(input.sheets, planDate, (p) => resolveInfo(register, p.id, p.name), lookahead, basis, register, groupOverrides, { params: paramsFromRegister(register), cartonCounts: cartonCountsOf(register), columnMap: columns.map }, settings);
+  const { learnedParams, lineOf } = learnedInputs(settings.learned, register);
+  const infoFor = (p: { id: string; name: string }) => {
+    const info = resolveInfo(register, p.id, p.name);
+    const learnedLine = lineOf(p.id);
+    return learnedLine !== undefined ? { ...info, line: learnedLine } : info;
+  };
+  const result = planWithRegister(input.sheets, planDate, infoFor, lookahead, basis, register, groupOverrides, { params: paramsFromRegister(register), cartonCounts: cartonCountsOf(register), learnedParams, columnMap: columns.map }, settings);
   return { id: 0, createdAt: now.toISOString(), planDate, trigger: "manual", status: "ok", error: null, sourceLabel: input.sourceLabel ?? null, sourceVersion: null, result };
 }
 

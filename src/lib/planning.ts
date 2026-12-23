@@ -15,7 +15,7 @@ import { explainFinal } from "./final-quantities";
 import { addDays, isoWeek, isoWeekYear, weekdayOf } from "./dates";
 import type { ProductInfo } from "./products";
 import type { ColumnMap, ColumnMapField } from "./column-map";
-import { computeInventory } from "./inventory-model";
+import { computeInventory, type LearnedParams } from "./inventory-model";
 import { explainFill } from "./capacity";
 import { HINKAR_LINE, isHinkarName } from "./lines";
 import { explain, type Movement, type ProductParams } from "./inventory";
@@ -89,7 +89,7 @@ export interface PlanItem {
   /** Cartons per pallet used for the rounding. */
   palletSize?: number;
   /** Where palletSize comes from: explicit setting, the register's cartonCount, or a data-derived default. */
-  batchSource?: "setting" | "register" | "default";
+  batchSource?: "setting" | "register" | "learned" | "default";
   /** true = palletSize is a data-derived default: show "assumed, confirm". */
   assumed?: boolean;
   // numbers behind the explanation
@@ -178,7 +178,7 @@ export function parseCartons(v: Cell): number | null {
 
 /** Headers right of the last day block that are not customers: weekly totals, prices, kg figures.
  *  Whole-word matches only, so a customer called "Prisma" or "Totalt Mat" is still a customer. */
-const NON_CUSTOMER_HEADER = /^(order|order\s*total(t)?\.?|total(t)?\s*order|ordersum(ma)?\.?|total(t)?|tot\.?|summa|sum|utpris|pris|pris\/?kg|prislista|kg|kg\/(kartong|dfp|st)|vikt|vikt\/(kartong|dfp)|saldo( \w+)?|inv\.?( \w+)?|plan( \w+)?|v[äa]rde|cd)$/i;
+const NON_CUSTOMER_HEADER = /^(antal|order|order\s*total(t)?\.?|total(t)?\s*order|ordersum(ma)?\.?|total(t)?|tot\.?|summa|sum|utpris|pris|pris\/?kg|prislista|kg|kg\/(kartong|dfp|st)|vikt|vikt\/(kartong|dfp)|saldo( \w+)?|inv\.?( \w+)?|plan( \w+)?|v[äa]rde|cd)$/i;
 
 /** Where the trailing block of price / sum / weight columns starts (right of the weekly "Order" total). Customers never come after it. */
 const TRAILING_BLOCK_START = /^(utpris|ny\s*pris|pris|summa|sum|kg|anm\w*)\b/i;
@@ -208,7 +208,11 @@ export function parseWeekSheet(sheetName: string, rows: Cell[][], columnMap?: Co
     }
     return index;
   };
-  const idCol = mapped("id", find((h) => h === "artikelnr"));
+  // Two "Artikelnr" columns (the real sheets: a text label first, the numeric article number second): the one holding the most numbers wins; a tie keeps the first.
+  const idCandidates = header.flatMap((c, i) => (lower(c) === "artikelnr" ? [i] : []));
+  const numericIds = (col: number) => rows.slice(headerIndex + 1).filter((r) => /^\d+$/.test(norm(r[col]))).length;
+  const autoId = idCandidates.length > 1 ? idCandidates.reduce((best, col) => (numericIds(col) > numericIds(best) ? col : best)) : (idCandidates[0] ?? -1);
+  const idCol = mapped("id", autoId);
   const nameCol = mapped("name", find((h) => h === "artikel"));
   const stockCol = mapped("stock", find((h) => /^inv\.?\s*jeeves/.test(h)));
   if (idCol === -1) return { products: [], problems: unmatched.has("id") ? problems : [{ kind: "header_missing", sheet: sheetName, column: "Artikelnr" }, ...problems] };
@@ -317,6 +321,8 @@ export interface PlanInventoryData {
   params?: Record<string, ProductParams>;
   /** The register's cartons per pallet by article number: production is rounded UP to whole pallets of this size. */
   cartonCounts?: Record<string, number>;
+  /** Learned / accepted parameters from the history (precedence in inventory-model.ts). */
+  learnedParams?: LearnedParams;
   /** Manual forecast adjustments (the browser's settings): the same ones the inventory view uses. */
   adjustments?: Adjustment[];
   /** Manual column mapping for sheets whose headers are not found automatically (see column-map.ts). */
@@ -373,6 +379,7 @@ export function planForDateDetailed(
     defaultCoverageDays: lookaheadDays + 1,
     horizonDays: 1,
     cartonCounts: inventory.cartonCounts,
+    learnedParams: inventory.learnedParams,
     adjustments: inventory.adjustments,
     columnMap: inventory.columnMap,
     lineFor: (id) => infoByProduct(id),

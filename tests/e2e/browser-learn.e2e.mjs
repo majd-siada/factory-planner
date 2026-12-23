@@ -21,7 +21,7 @@ for (const lang of ["sv", "en"]) for (const [vp, viewport] of [["desktop", { wid
   const page = await ctx.newPage(); const reqs = [], errs = [];
   page.on("request", (r) => { if (r.method() !== "GET") reqs.push(r.url().split(new URL(base).host)[1] + ":" + (r.postDataBuffer()?.length ?? 0)); });
   page.on("console", (m) => m.type() === "error" && errs.push(m.text().slice(0, 140))); page.on("pageerror", (e) => errs.push(String(e).slice(0, 140)));
-  const importFile = async (file) => { await page.goto(`${base}/workbook`); await page.waitForLoadState("networkidle"); const t0 = Date.now(); await page.locator('input[type="file"]').setInputFiles(file); await page.locator('a[href="/lines"].btn').waitFor({ timeout: 180000 }); await page.waitForTimeout(800); return Date.now() - t0; };
+  const importFile = async (file) => { await page.goto(`${base}/workbook`); await page.waitForLoadState("networkidle"); const t0 = Date.now(); await page.locator('input[type="file"]').setInputFiles(file); await page.locator('a[href="/lines"].btn').waitFor({ timeout: 180000 }); await page.waitForTimeout(4000); return Date.now() - t0; };
 
   // 1) first load of the partial file, then the full file => a "what changed" card with new/stopped/reactivated
   await importFile(part);
@@ -37,15 +37,15 @@ for (const lang of ["sv", "en"]) for (const [vp, viewport] of [["desktop", { wid
   check(`${tag} register is filled without typing`, rows >= 30, `${rows} rows; ${summary.slice(0, 80)}`);
   check(`${tag} what-changed card present`, (await page.getByTestId("lh-changed").count()) > 0, (await page.getByTestId("lh-changed").first().innerText().catch(() => "")).replace(/\n+/g, " | ").slice(0, 200));
   const gone = page.getByText("Hummus Gone 275gx6", { exact: false });
-  await page.getByRole("radio", { name: t.inactive }).check(); await page.waitForTimeout(300);
+  await page.locator('input[name="lh-filter"][value="inactive"]').check(); await page.waitForTimeout(300);
   check(`${tag} inactive filter lists the stopped product`, (await gone.count()) > 0 && (await page.locator(".lh-table tbody tr").count()) < rows, `${await page.locator(".lh-table tbody tr").count()} rows`);
-  await page.getByRole("radio", { name: t.unreliable }).check(); await page.waitForTimeout(300);
+  await page.locator('input[name="lh-filter"][value="unreliable"]').check(); await page.waitForTimeout(300);
   check(`${tag} unreliable filter lists thin products`, (await page.getByText("Tzatziki Thin One 500gx4").count()) > 0);
   const sel = page.locator(".lh-field select"); check(`${tag} "unreliable in" field select appears`, (await sel.count()) === 1);
   if (await sel.count()) { const opts = await sel.locator("option").allInnerTexts(); await sel.focus(); await page.keyboard.press("ArrowDown"); await page.waitForTimeout(300); check(`${tag} field select works by keyboard and counts update`, /\d+ (av|of) \d+/.test(await page.locator('[role="status"]').filter({ hasText: /\d+ (av|of) \d+/ }).first().innerText()), opts.join(" / ").slice(0, 120)); }
   const palBtn = page.getByRole("button", { name: PAL[lang] }).first();
   if (await palBtn.count()) { await palBtn.focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(300); check(`${tag} "type cartons per pallet" button moves focus`, await page.evaluate(() => document.activeElement && document.activeElement !== document.body && document.activeElement.tagName !== "BUTTON"), await page.evaluate(() => document.activeElement?.tagName + ":" + (document.activeElement?.getAttribute("aria-label") ?? "").slice(0, 60))); }
-  await page.getByRole("radio", { name: t.all }).check(); await page.waitForTimeout(300);
+  await page.locator('input[name="lh-filter"][value="all"]').check(); await page.waitForTimeout(300);
   check(`${tag} register axe`, (await axe(page)).length === 0, (await axe(page)).join(","));
   const ovf = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); check(`${tag} register no horizontal page overflow`, ovf <= 1, `${ovf}px`);
   await page.screenshot({ path: shot("register"), fullPage: false });

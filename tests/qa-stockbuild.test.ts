@@ -56,7 +56,8 @@ describe("make to stock, end to end", () => {
     expect(item(plan(none, "2026-12-21", reg({ productionType: "stock" })))?.quantity ?? 0).toBe(0);
   });
   it("Friday: the target covers fridayTarget x next week's expected orders (next week Mon 400 + Tue 200 = 600; 0.9 -> 540 -> 600)", () => {
-    const two = [week("651", [{ ...A, inv: 0, orders: [0, 0, 0, 0, 0] }]), week("652", [{ ...A, orders: [400, 200, 0, 0, 0] }])];
+    // Friday has its own orders (100: stock 0 is short after them) so the coverage trigger fires; next week Mon 400 + Tue 200
+    const two = [week("651", [{ ...A, inv: 0, orders: [0, 0, 0, 0, 100] }]), week("652", [{ ...A, orders: [400, 200, 0, 0, 0] }])];
     const r = item(plan(two, "2026-12-18", reg({ productionType: "stock", buildDays: 1, fridayTarget: 0.9 })));
     expect(r?.quantity).toBeGreaterThanOrEqual(400);
     const low = item(plan(two, "2026-12-18", reg({ productionType: "stock", buildDays: 1, fridayTarget: 0.5 })));

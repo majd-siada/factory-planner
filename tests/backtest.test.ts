@@ -202,14 +202,18 @@ describe("volume: the engine's cartons come from its OWN stock trajectory", () =
 });
 
 describe("freeze guards: no line, parameters at the edge of their range", () => {
-  it("a product with no line (no register line, no name rule) is left out of the numbers and counted, never silently in the top errors", () => {
+  it("a product with no line (no register line, no name rule) stays in the numbers on the default line, flagged, counted, with its carton share", () => {
     const X: SynthProduct = { id: 11, name: "Mystisk sak 1kg", at: (w, wd) => ({ orders: 50, plan: wd === 3 ? 100 : 0 }) };
     const rr = runBacktest(sheetsFor([S, O, X], { weeks: WEEKS, helpers: false }), { now: NOW });
     expect(rr.productsWithoutLine).toBe(1);
-    expect(rr.byProduct!.map((b) => b.productId)).not.toContain("11");
-    expect(rr.topErrors!.map((b) => b.productId)).not.toContain("11");
+    const bp = rr.byProduct!.find((b) => b.productId === "11")!;
+    expect(bp.line).toBe(1);
+    expect(bp.lineDefaulted).toBe(true);
+    expect(rr.productsWithoutLineCartonShare!).toBeGreaterThan(0);
+    expect(rr.productsWithoutLineCartonShare!).toBeLessThan(1);
     const withLine = runBacktest(sheetsFor([S, O, X], { weeks: WEEKS, helpers: false }), { now: NOW, register: { "11": { line: 3 } } });
     expect(withLine.productsWithoutLine).toBe(0);
+    expect(withLine.byProduct!.find((b) => b.productId === "11")!.lineDefaulted).toBeUndefined();
     expect(withLine.byProduct!.map((b) => b.productId)).toContain("11");
   });
   it("edgeDemoted is reported; no product keeps a trigger / build days / Friday target at the top of its range unless the user typed its type", () => {

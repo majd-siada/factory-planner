@@ -120,6 +120,9 @@ class Acc {
 
 // ---------- the history of one product ----------
 
+/** Line given to a product that has none (register or name rules) so the backtest still counts what the planner produces. */
+const DEFAULT_BACKTEST_LINE: LineId = 1;
+
 function productsOf(weeks: { monday: string; products: ProductWeek[] }[], register: Register): Prod[] {
   const byId = new Map<string, Prod>();
   const carried = new Map<string, number>();
@@ -322,15 +325,19 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
   const topErrors: NonNullable<BacktestReport["topErrors"]> = [];
   const byProduct: NonNullable<BacktestReport["byProduct"]> = [];
   let noLine = 0;
+  let noLineCartons = 0;
+  let totalCartons = 0;
   let edgeDemoted = 0;
 
   const allProducts = productsOf(parsed, register);
   let done = 0;
   for (const prod of allProducts) {
     opts.onProgress?.(done++, allProducts.length);
-    if (!prod.line) {
-      noLine++; // no line (neither the register nor the name rules): left out and counted, never silently in the numbers
-      continue;
+    // No line (neither the register nor the name rules): the planner produces it all the same, so it stays in the numbers on the default line, flagged and counted.
+    const lineDefaulted = !prod.line;
+    if (lineDefaulted) {
+      prod.line = DEFAULT_BACKTEST_LINE;
+      noLine++;
     }
     const l = learned.get(prod.id);
     const saved = own(register, prod.id);
@@ -348,7 +355,7 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     let tuned = runs >= minRuns ? calibrate(trainDays, s, base) : chooseRule(trainDays, s, base, saved?.productionType !== undefined);
     // A parameter sitting at the EDGE of its range (trigger 5, build days 10, Friday target 1.5) means the data did not decide it (the search ran into the wall, or the
     // learned default was never tuned): never leave such a value silently: the product falls back to the coverage rule (a typed type is never demoted).
-    if (tuned.type !== "coverage" && saved?.productionType === undefined && (tuned.triggerDays >= TRIGGER_DAYS_RANGE.max || tuned.buildDays >= BUILD_DAYS_RANGE.max || tuned.fridayTarget >= FRIDAY_TARGET_RANGE.max)) {
+    if (tuned.type === "stock" && saved?.productionType === undefined && (tuned.triggerDays >= TRIGGER_DAYS_RANGE.max || tuned.buildDays >= BUILD_DAYS_RANGE.max || tuned.fridayTarget >= FRIDAY_TARGET_RANGE.max)) {
       tuned = { ...tuned, type: "coverage" };
       edgeDemoted++;
     }
@@ -367,7 +374,9 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     const single = new Acc();
     replay(holdDays, ruleOf(tuned), s, single);
     const om = single.metrics();
-    byProduct.push({ productId: prod.id, productionType: asType, coverage: tuned.type === "coverage", line: prod.line, n: om.n, produceAgreement: om.produceAgreement, cartonsEngine: om.cartonsEngine, cartonsPlanner: om.cartonsPlanner, buildDays: tuned.buildDays, fridayTarget: tuned.fridayTarget, triggerDays: tuned.triggerDays });
+    if (lineDefaulted) noLineCartons += om.cartonsPlanner;
+    totalCartons += om.cartonsPlanner;
+    byProduct.push({ ...(lineDefaulted ? { lineDefaulted: true } : {}), productId: prod.id, productionType: asType, coverage: tuned.type === "coverage", line: prod.line, n: om.n, produceAgreement: om.produceAgreement, cartonsEngine: om.cartonsEngine, cartonsPlanner: om.cartonsPlanner, buildDays: tuned.buildDays, fridayTarget: tuned.fridayTarget, triggerDays: tuned.triggerDays });
     topErrors.push({ productId: prod.id, productionType: asType, coverage: tuned.type === "coverage", line: prod.line, engine: om.cartonsEngine, planner: om.cartonsPlanner });
     calibrated.push({ productId: prod.id, productionType: asType, coverage: tuned.type === "coverage", buildDays: tuned.buildDays, fridayTarget: tuned.fridayTarget, triggerDays: tuned.triggerDays, minNeed: tuned.trigger * Math.max(1, batch) });
   }
@@ -390,6 +399,7 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
     topErrors: topErrors.sort((a, b) => Math.abs(b.engine - b.planner) - Math.abs(a.engine - a.planner)).slice(0, 10),
     byProduct,
     productsWithoutLine: noLine,
+    productsWithoutLineCartonShare: totalCartons > 0 ? noLineCartons / totalCartons : 0,
     edgeDemoted,
     recommendation,
     ...(excludedWeeks.length > 0 ? { excludedWeeks } : {}),

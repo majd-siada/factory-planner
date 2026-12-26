@@ -252,6 +252,7 @@ export function sanitizeLearned(input: unknown): { learned: LearnedStore | undef
         recommendation: own(btIn, "recommendation") === "calibrated" || own(btIn, "recommendation") === "defaults" ? (own(btIn, "recommendation") as "calibrated" | "defaults") : "coverage",
         ranAt: typeof ranAt === "string" ? ranAt : "",
         ...(own(btIn, "productsWithoutLine") !== undefined ? { productsWithoutLine: num(own(btIn, "productsWithoutLine"), "backtest.productsWithoutLine", 100_000) ?? 0 } : {}),
+        ...(own(btIn, "productsWithoutLineCartonShare") !== undefined ? { productsWithoutLineCartonShare: num(own(btIn, "productsWithoutLineCartonShare"), "backtest.productsWithoutLineCartonShare", 1) ?? 0 } : {}),
         ...(own(btIn, "edgeDemoted") !== undefined ? { edgeDemoted: num(own(btIn, "edgeDemoted"), "backtest.edgeDemoted", 100_000) ?? 0 } : {}),
         ...(Array.isArray(own(btIn, "excludedWeeks")) ? { excludedWeeks: (own(btIn, "excludedWeeks") as unknown[]).filter((w): w is string => typeof w === "string" && WEEK_KEY.test(w)).slice(0, 20) } : {}),
       };

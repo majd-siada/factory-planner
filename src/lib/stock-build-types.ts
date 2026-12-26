@@ -107,14 +107,16 @@ export interface BacktestReport {
   byLine: Partial<Record<LineId, Metrics>>;
   /** Calibrated parameters per product (suggestions, never forced over user values). */
   /** Hold-out numbers per product (calibrated rule): the 10 largest errors are `topErrors`; the whole list is for diagnostics and is not stored with the settings. */
-  byProduct?: { productId: string; productionType: ProductionType; /** the old coverage rule imitated this product best */ coverage: boolean; line: LineId | null; n: number; produceAgreement: number | null; cartonsEngine: number; cartonsPlanner: number; buildDays: number; fridayTarget: number; triggerDays: number }[];
+  byProduct?: { /** the product had no line: the default line is used in the backtest */ lineDefaulted?: boolean; productId: string; productionType: ProductionType; /** the old coverage rule imitated this product best */ coverage: boolean; line: LineId | null; n: number; produceAgreement: number | null; cartonsEngine: number; cartonsPlanner: number; buildDays: number; fridayTarget: number; triggerDays: number }[];
   /** The 10 products with the largest absolute difference between the engine's and the planner's cartons on the hold-out weeks (calibrated rule). */
   topErrors?: { productId: string; productionType: ProductionType; coverage: boolean; line: LineId | null; engine: number; planner: number }[];
   /** What the hold-out says to use: "calibrated" only when the calibrated stock-build rule beats BOTH the learned defaults and the old coverage rule on the weeks it never saw
    *  (produce agreement, by more than 1 point); else "defaults" (the learned defaults beat the coverage rule) or "coverage" (keep the old rule: building did not help). */
   recommendation: "calibrated" | "defaults" | "coverage";
-  /** Products with no line (neither the register nor the name rules give one): left out of the backtest and counted here; the Register shows them with a "no line" warning. */
+  /** Products with no line (neither the register nor the name rules give one): kept in the backtest on the default line 1 and counted here; the Register shows them with a "no line" warning. */
   productsWithoutLine?: number;
+  /** Their share (0..1) of the planner's cartons on the hold-out weeks. */
+  productsWithoutLineCartonShare?: number;
   /** Products whose calibrated trigger / build days / Friday target sat at the edge of its range and were demoted to the coverage rule. */
   edgeDemoted?: number;
   /** Weeks at the end of the file left out because they are not filled in yet (their Plan is far below the weeks before). */

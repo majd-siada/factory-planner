@@ -11,7 +11,7 @@ import { parseWeekSheet, suggestLine, DEFAULT_LOOKAHEAD_DAYS, type Cell, type Pr
 import { own, type Register } from "./products";
 import { saldoSeries } from "./saldo";
 import type { LineId } from "./settings-types";
-import { demandFromHistory, requirementFor } from "./stock-build";
+import { demandFromHistory, productionFor } from "./stock-build";
 import { BUILD_DAYS_RANGE, DEFAULT_BUILD_DAYS, DEFAULT_FRIDAY_TARGET, DEFAULT_TRIGGER_DAYS, FRIDAY_TARGET_RANGE, TRIGGER_DAYS_RANGE, type BacktestReport, type Metrics, type ProductionType } from "./stock-build-types";
 
 export interface BacktestOptions {
@@ -21,9 +21,14 @@ export interface BacktestOptions {
   confirmedDays?: number;
   register?: Register;
   now?: Date;
-  /** Calibrate only products with at least this many production runs in the older weeks (default 4); the others keep the learned defaults. */
+  /** Calibrate (search the parameters of) only products with at least this many production runs in the older weeks (default 8); the others only choose their rule. */
   minRuns?: number;
+  /** Called after every product: the worker shows "Calibrating ... (n of N)". */
+  onProgress?: (done: number, total: number) => void;
 }
+
+/** The calibrated rule is recommended when it beats BOTH the learned defaults and the old coverage rule on the hold-out by MORE than this share of produce agreement (0.5 point). */
+export const RECOMMENDATION_MARGIN = 0.005;
 
 interface PDay {
   date: string;
@@ -44,10 +49,11 @@ interface Prod {
 }
 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
-const BUILD_GRID = [1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8, 10]; // build days: 1 to 10 in halves; the grid covers the useful part
-const FRIDAY_GRID = [0.3, 0.5, 0.7, 0.9, 1.1, 1.3, 1.5];
-const TRIGGER_DAYS_GRID = [0.5, 1, 1.5, 2, 3];
-const TRIGGER_GRID = [0, 0.5, 1]; // x one pallet (x 1 carton without a pallet size)
+// The grids are kept small on purpose (calibration cost: one scored replay per candidate per product); the ends (build days 10, Friday target 1.5, trigger 5) are edges.
+const BUILD_GRID = [1, 1.5, 2, 3, 4, 6, 10]; // build days: 1 to 10 in halves
+const FRIDAY_GRID = [0.5, 0.9, 1.3, 1.5];
+const TRIGGER_DAYS_GRID = [0.5, 1, 2, 3];
+const TRIGGER_GRID = [0, 1]; // x one pallet (x 1 carton without a pallet size)
 
 // ---------- metrics ----------
 
@@ -163,7 +169,7 @@ interface Static {
 }
 
 const build = (p: Params, s: Static, day: PDay, saldo: number, demand: DemandDay[]) =>
-  p.type === "coverage" ? legacy(s, saldo + day.orders, demand) : requirementFor({ date: day.date, type: p.type, saldo, demand, buildDays: p.buildDays, fridayTarget: p.fridayTarget, triggerDays: p.triggerDays, safety: 0, reserve: s.reserve, batchSize: s.batch, capacity: null, minNeed: p.trigger * Math.max(1, s.batch) }).production;
+  p.type === "coverage" ? legacy(s, saldo + day.orders, demand) : productionFor({ date: day.date, type: p.type, saldo, demand, buildDays: p.buildDays, fridayTarget: p.fridayTarget, triggerDays: p.triggerDays, safety: 0, reserve: s.reserve, batchSize: s.batch, capacity: null, minNeed: p.trigger * Math.max(1, s.batch) });
 
 const legacy = (s: Static, start: number, demand: DemandDay[]) => {
   const coverage = DEFAULT_LOOKAHEAD_DAYS + 1;
@@ -233,12 +239,20 @@ const better = (a: Score, b: Score): boolean => {
 };
 
 /** The best candidate by `better`; the incumbent stays unless a candidate is better by it (so noise is not fitted). */
-function pickBest(days: { day: PDay; demand: DemandDay[] }[], s: Static, incumbent: Params, cands: Params[]): Params {
+function pickBest(days: { day: PDay; demand: DemandDay[] }[], s: Static, incumbent: Params, cands: Params[], cache: Map<string, Score> = new Map()): Params {
   const rule = (p: Params): Rule => (day, st, demand) => build(p, s, { ...day, start: st.start }, st.start - day.orders, demand);
+  const scored = (p: Params): Score => {
+    const key = `${p.type}|${p.buildDays}|${p.fridayTarget}|${p.triggerDays}|${p.trigger}`;
+    let sc = cache.get(key);
+    if (!sc) cache.set(key, (sc = scoreOf(days, rule(p), s)));
+    return sc;
+  };
   let best = incumbent;
-  let bestScore = scoreOf(days, rule(incumbent), s);
+  let bestScore = scored(incumbent);
+  // early exit: the incumbent already agrees with the planner almost every day and its volume is right: nothing to search
+  if (bestScore.agree >= 0.98 && bestScore.gap <= 0.05) return incumbent;
   for (const c of cands) {
-    const sc = scoreOf(days, rule(c), s);
+    const sc = scored(c);
     if (better(sc, bestScore)) (best = c), (bestScore = sc);
   }
   return best;
@@ -255,19 +269,20 @@ function chooseRule(days: { day: PDay; demand: DemandDay[] }[], s: Static, base:
 /** Coordinate search per product: build days, Friday target and trigger for make to stock, the trigger for make to order, the old coverage rule as a third candidate.
  *  Agreement with the planner decides first; within a point of it the volume closest to the planner's; a change must beat the incumbent (the learned defaults). */
 function calibrate(days: { day: PDay; demand: DemandDay[] }[], s: Static, base: Params): Params {
+  const cache = new Map<string, Score>(); // a candidate is replayed once per product
   const tune = (start: Params): Params => {
-    let p = pickBest(days, s, start, BUILD_GRID.map((buildDays) => ({ ...start, buildDays })));
+    let p = pickBest(days, s, start, BUILD_GRID.map((buildDays) => ({ ...start, buildDays })), cache);
     if (start.type === "stock") {
-      p = pickBest(days, s, p, TRIGGER_DAYS_GRID.map((triggerDays) => ({ ...p, triggerDays })));
-      p = pickBest(days, s, p, FRIDAY_GRID.map((fridayTarget) => ({ ...p, fridayTarget })));
+      p = pickBest(days, s, p, TRIGGER_DAYS_GRID.map((triggerDays) => ({ ...p, triggerDays })), cache);
+      p = pickBest(days, s, p, FRIDAY_GRID.map((fridayTarget) => ({ ...p, fridayTarget })), cache);
     }
-    return pickBest(days, s, p, TRIGGER_GRID.map((trigger) => ({ ...p, trigger })));
+    return pickBest(days, s, p, TRIGGER_GRID.map((trigger) => ({ ...p, trigger })), cache);
   };
   const asStock = tune({ ...base, type: "stock" });
-  const asOrder = pickBest(days, s, { ...base, type: "order" }, TRIGGER_GRID.map((trigger) => ({ ...base, type: "order" as const, trigger })));
+  const asOrder = pickBest(days, s, { ...base, type: "order" }, TRIGGER_GRID.map((trigger) => ({ ...base, type: "order" as const, trigger })), cache);
   const first = base.type === "order" ? asOrder : asStock;
   const second = base.type === "order" ? asStock : asOrder;
-  return pickBest(days, s, first, [second, { ...base, type: "coverage" }]);
+  return pickBest(days, s, first, [second, { ...base, type: "coverage" }], cache);
 }
 
 // ---------- the report ----------
@@ -276,7 +291,7 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
   const register = opts.register ?? {};
   const now = opts.now ?? new Date();
   const confirmed = opts.confirmedDays ?? 3;
-  const minRuns = opts.minRuns ?? 4;
+  const minRuns = opts.minRuns ?? 8;
   const all = weekSheetsOf(sheets, now);
   const allParsed = all.map(({ sheet, monday }) => ({ monday, products: parseWeekSheet(sheet.name, sheet.rows).products }));
   // The last weeks of a file are often not filled in yet (the Plan is still empty): they would count as "the planner did not produce". Dropped from the tail
@@ -309,7 +324,10 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
   let noLine = 0;
   let edgeDemoted = 0;
 
-  for (const prod of productsOf(parsed, register)) {
+  const allProducts = productsOf(parsed, register);
+  let done = 0;
+  for (const prod of allProducts) {
+    opts.onProgress?.(done++, allProducts.length);
     if (!prod.line) {
       noLine++; // no line (neither the register nor the name rules): left out and counted, never silently in the numbers
       continue;
@@ -355,7 +373,7 @@ export function runBacktest(sheets: { name: string; rows: Cell[][] }[], opts: Ba
   }
   const score = (m: Metrics) => m.produceAgreement ?? -1;
   const [mBefore, mAfter, mDefaults] = [before.hold.metrics(), after.hold.metrics(), defaults.hold.metrics()];
-  const recommendation: BacktestReport["recommendation"] = score(mAfter) > Math.max(score(mBefore), score(mDefaults)) + 0.01 ? "calibrated" : score(mDefaults) > score(mBefore) + 0.01 ? "defaults" : "coverage";
+  const recommendation: BacktestReport["recommendation"] = score(mAfter) > Math.max(score(mBefore), score(mDefaults)) + RECOMMENDATION_MARGIN ? "calibrated" : score(mDefaults) > score(mBefore) + RECOMMENDATION_MARGIN ? "defaults" : "coverage";
   const week = (i: number) => (parsed[i] ? weekKeyOf(parsed[i].monday) : "");
   return {
     train: { fromWeek: week(0), toWeek: week(split - 1) },

@@ -220,3 +220,15 @@ describe("freeze guards: no line, parameters at the edge of their range", () => 
     expect(typed.calibrated.find((c) => c.productId === "1")!.productionType).toBe("stock"); // a typed type is never demoted
   });
 });
+
+describe("recommendation margin, progress", () => {
+  it("the margin is half a point (documented constant) and onProgress is called once per product", async () => {
+    const { RECOMMENDATION_MARGIN } = await import("@/lib/backtest");
+    expect(RECOMMENDATION_MARGIN).toBe(0.005);
+    const calls: [number, number][] = [];
+    runBacktest(sheets, { now: NOW, onProgress: (d, t) => calls.push([d, t]) });
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    expect(calls[0][0]).toBe(0);
+    expect(new Set(calls.map((c) => c[1])).size).toBe(1);
+  });
+});

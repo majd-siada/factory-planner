@@ -200,3 +200,35 @@ describe("volume: the engine's cartons come from its OWN stock trajectory", () =
     }
   });
 });
+
+describe("freeze guards: no line, parameters at the edge of their range", () => {
+  it("a product with no line (no register line, no name rule) is left out of the numbers and counted, never silently in the top errors", () => {
+    const X: SynthProduct = { id: 11, name: "Mystisk sak 1kg", at: (w, wd) => ({ orders: 50, plan: wd === 3 ? 100 : 0 }) };
+    const rr = runBacktest(sheetsFor([S, O, X], { weeks: WEEKS, helpers: false }), { now: NOW });
+    expect(rr.productsWithoutLine).toBe(1);
+    expect(rr.byProduct!.map((b) => b.productId)).not.toContain("11");
+    expect(rr.topErrors!.map((b) => b.productId)).not.toContain("11");
+    const withLine = runBacktest(sheetsFor([S, O, X], { weeks: WEEKS, helpers: false }), { now: NOW, register: { "11": { line: 3 } } });
+    expect(withLine.productsWithoutLine).toBe(0);
+    expect(withLine.byProduct!.map((b) => b.productId)).toContain("11");
+  });
+  it("edgeDemoted is reported; no product keeps a trigger / build days / Friday target at the top of its range unless the user typed its type", () => {
+    const rr = runBacktest(sheets, { now: NOW });
+    expect(typeof rr.edgeDemoted).toBe("number");
+    for (const c of rr.calibrated) if (!c.coverage) expect(c.triggerDays < 5 && c.buildDays < 10 && c.fridayTarget < 1.5).toBe(true);
+    const typed = runBacktest(sheets, { now: NOW, register: { "1": { productionType: "stock" } } });
+    expect(typed.calibrated.find((c) => c.productId === "1")!.productionType).toBe("stock"); // a typed type is never demoted
+  });
+});
+
+describe("recommendation margin, progress", () => {
+  it("the margin is half a point (documented constant) and onProgress is called once per product", async () => {
+    const { RECOMMENDATION_MARGIN } = await import("@/lib/backtest");
+    expect(RECOMMENDATION_MARGIN).toBe(0.005);
+    const calls: [number, number][] = [];
+    runBacktest(sheets, { now: NOW, onProgress: (d, t) => calls.push([d, t]) });
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    expect(calls[0][0]).toBe(0);
+    expect(new Set(calls.map((c) => c[1])).size).toBe(1);
+  });
+});

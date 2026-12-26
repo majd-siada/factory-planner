@@ -69,6 +69,27 @@ export function demandFromHistory(orders: Map<string, number>, date: string, tod
 const source = (d: DemandDay): "confirmed" | "estimated" => (d.source === "confirmed" ? "confirmed" : "estimated");
 const sundayOf = (date: string) => addDays(date, (7 - weekdayOf(date)) % 7);
 
+/** The produce trigger (make to stock). CALENDAR days: the planner's rule on the real file is "the stock after today's orders does not cover tomorrow's demand" (the orders
+ *  beside the next day's Plan), so a day without orders counts as a day (a weekend does not pull the trigger forward to the next order-day). */
+function triggerCheck(input: BuildInput, ahead: DemandDay[]): { triggerDemand: number; triggered: boolean } {
+  let left = Math.max(0.5, input.triggerDays ?? DEFAULT_TRIGGER_DAYS);
+  let demandSum = 0;
+  for (const d of ahead) {
+    if (left <= 0) break;
+    const share = Math.min(1, left);
+    demandSum += d.orders * share;
+    left -= share;
+  }
+  const triggerDemand = Math.ceil(demandSum);
+  return { triggerDemand, triggered: input.saldo < triggerDemand + Math.max(0, input.safety) + Math.max(0, input.reserve) };
+}
+
+/** Only the quantity (the backtest asks for it millions of times): a make-to-stock product that is not triggered is answered without building the explanation. */
+export function productionFor(input: BuildInput): number {
+  if (input.type === "stock" && !triggerCheck(input, input.demand.slice(1, BUILD_LOOKAHEAD_DAYS + 1)).triggered) return 0;
+  return requirementFor(input).production;
+}
+
 /** The requirement of one product on one day. */
 export function requirementFor(input: BuildInput): BuildResult {
   const { date, type, saldo, batchSize } = input;
@@ -123,18 +144,9 @@ export function requirementFor(input: BuildInput): BuildResult {
   let triggered: boolean | undefined;
   const triggerDays = type === "stock" ? Math.max(0.5, input.triggerDays ?? DEFAULT_TRIGGER_DAYS) : undefined;
   if (type === "stock" && triggerDays !== undefined) {
-    // CALENDAR days: the planner's rule on the real file is "the stock after today's orders does not cover tomorrow's demand" (the orders beside the next day's Plan),
-    // so a day without orders counts as a day (a weekend does not pull the trigger forward to the next order-day).
-    let left = triggerDays;
-    let demandSum = 0;
-    for (const d of ahead) {
-      if (left <= 0) break;
-      const share = Math.min(1, left);
-      demandSum += d.orders * share;
-      left -= share;
-    }
-    triggerDemand = Math.ceil(demandSum);
-    triggered = saldo < triggerDemand + safety + reserve;
+    const t = triggerCheck(input, ahead);
+    triggerDemand = t.triggerDemand;
+    triggered = t.triggered;
   }
   const needed = type === "order" && orderDays.length === 0 ? 0 : triggered === false ? 0 : Math.max(0, Math.ceil(target - saldo));
   const rounded = needed > 0 && needed < (input.minNeed ?? 0) ? 0 : roundToBatch(needed, batchSize);
